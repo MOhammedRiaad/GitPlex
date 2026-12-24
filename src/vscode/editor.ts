@@ -1,0 +1,102 @@
+import { basename, join } from 'node:path';
+import * as vscode from 'vscode';
+import type { Repository } from '../core/git/repository';
+import type { Editor, HostSettings } from '../host/controller';
+import type { Params } from '../shared/protocol';
+import type { Mode } from '../shared/types';
+import { BlobProvider } from './blobs';
+
+export class VsCodeEditor implements Editor {
+  constructor(private readonly log: vscode.LogOutputChannel) {}
+
+  settings(): HostSettings {
+    const config = vscode.workspace.getConfiguration('gitUi');
+    return {
+      mode: config.get<Mode>('mode', 'beginner'),
+      preview: config.get<HostSettings['preview']>('preview', 'auto'),
+      maxFileSize: config.get<number>('restorePoints.maxFileSizeMB', 10) * 1024 * 1024,
+    };
+  }
+
+  async setMode(mode: Mode): Promise<void> {
+    await vscode.workspace.getConfiguration('gitUi').update('mode', mode, vscode.ConfigurationTarget.Global);
+  }
+
+  folders(): string[] {
+    return (vscode.workspace.workspaceFolders ?? [])
+      .filter((folder) => folder.uri.scheme === 'file')
+      .map((folder) => folder.uri.fsPath);
+  }
+
+  async openDiff(repository: Repository, { path, origPath, side, commit }: Params<'openDiff'>): Promise<void> {
+    const name = basename(path);
+    const onDisk = vscode.Uri.file(join(repository.root, path));
+    const at = (revision: string | null, file = path) => BlobProvider.uri(repository, revision, file);
+    const exists = async (uri: vscode.Uri) =>
+      vscode.workspace.fs.stat(uri).then(
+        () => true,
+        () => false,
+      );
+    const orEmpty = async (uri: vscode.Uri) => ((await exists(uri)) ? uri : at(null));
+
+    if (side === 'conflicted') {
+      await vscode.window.showTextDocument(onDisk);
+      return;
+    }
+    let left: vscode.Uri;
+    let right: vscode.Uri;
+    let title: string;
+    if (commit) {
+      const parent = await repository.resolve(`${commit}^`);
+      left = parent ? await orEmpty(at(parent, origPath)) : at(null);
+      right = await orEmpty(at(commit));
+      title = `${name} (${commit.slice(0, 7)})`;
+    } else if (side === 'staged') {
+      left = await orEmpty(at('HEAD', origPath));
+      right = await orEmpty(at(''));
+      title = `${name} (staged)`;
+    } else {
+      left = await orEmpty(at(''));
+      right = await orEmpty(onDisk);
+      title = `${name} (not staged)`;
+    }
+    await vscode.commands.executeCommand('vscode.diff', left, right, title, { preview: true });
+  }
+
+  async openGraph(): Promise<void> {
+    await vscode.commands.executeCommand('gitUi.openGraph');
+  }
+
+  async pickRepository(repositories: Repository[]): Promise<Repository | undefined> {
+    const items = repositories.map((repository) => ({
+      label: repository.name,
+      description: repository.root,
+      repository,
+    }));
+    const choice = await vscode.window.showQuickPick(items, { placeHolder: 'Choose a repository' });
+    return choice?.repository;
+  }
+
+  async initRepository(): Promise<void> {
+    await vscode.commands.executeCommand('git.init');
+  }
+
+  async cloneRepository(): Promise<void> {
+    await vscode.commands.executeCommand('git.clone');
+  }
+
+  showLog(): void {
+    this.log.show();
+  }
+
+  async withProgress<T>(title: string, task: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    return vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title, cancellable: true },
+      (_progress, token) => {
+        const controller = new AbortController();
+        token.onCancellationRequested(() => controller.abort());
+        return task(controller.signal);
+      },
+    );
+  }
+}

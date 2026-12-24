@@ -1,0 +1,742 @@
+import { createHash } from 'node:crypto';
+import { branchNameConflict, branchNameProblem } from '../../shared/branchName';
+import type {
+  InProgressKind,
+  OperationPlan,
+  OperationRequest,
+  PlanStep,
+  Ref,
+  RepoState,
+  Risk,
+} from '../../shared/types';
+import { formatCommand } from '../../shared/quote';
+import { isObjectId } from '../git/repository';
+import { type CommitList, findMergeable, findRef, type PlanContext } from './context';
+
+/** A plan plus what the service needs to run it. */
+export interface PlannedOperation {
+  plan: OperationPlan;
+  /** Names the action in the undo history, such as “Merge login”. */
+  label: string;
+  /** Shown when it worked. */
+  doneMessage: string;
+  /** Whether to take a restore point around it. */
+  restorePoint: boolean;
+}
+
+export type Planned = { ok: true; operation: PlannedOperation } | { ok: false; problem: string; suggestion?: string };
+
+/** Undo and redo depend on restore points, so the undo service plans them. */
+export type PlannableRequest = Exclude<OperationRequest, { type: 'undo' | 'redo' }>;
+
+/** Windows limits a command line to about 32,000 characters. */
+const MAX_PATH_CHARACTERS = 20_000;
+
+const UNDO_YES = { available: true, note: 'You can undo this with one click.' };
+const UNDO_NOT_NEEDED = { available: false, note: 'This doesn’t change your files or branches.' };
+
+/** Decides what an action will do, or why it can’t be done. Doesn’t touch the repository. */
+export function planOperation(request: PlannableRequest, context: PlanContext): Planned {
+  const blocked = blockedByProgress(request, context.state);
+  if (blocked) return blocked;
+  switch (request.type) {
+    case 'stage':
+      return planStage(request.paths, context);
+    case 'unstage':
+      return planUnstage(request.paths, context);
+    case 'discard':
+      return planDiscard(request.paths, context);
+    case 'commit':
+      return planCommit(request, context);
+    case 'uncommit':
+      return planUncommit(context);
+    case 'createBranch':
+      return planCreateBranch(request, context);
+    case 'switchBranch':
+      return planSwitch(request.branch, context);
+    case 'trackBranch':
+      return planTrack(request.remoteBranch, context);
+    case 'checkoutCommit':
+      return planCheckoutCommit(request.commit, context);
+    case 'renameBranch':
+      return planRename(request.from, request.to, context);
+    case 'deleteBranch':
+      return planDelete(request.branch, context);
+    case 'merge':
+      return planMerge(request, context);
+    case 'revert':
+      return planRevert(request.commit, context);
+    case 'fetch':
+      return planFetch(request.prune, context);
+    case 'pull':
+      return planPull(request.strategy, context);
+    case 'push':
+      return planPush(request, context);
+    case 'continue':
+      return planContinue(context);
+    case 'abort':
+      return planAbort(context);
+  }
+}
+
+function blockedByProgress(request: PlannableRequest, state: RepoState): Planned | null {
+  const { inProgress } = state;
+  if (!inProgress) return null;
+  const allowed = ['stage', 'unstage', 'discard', 'fetch', 'continue', 'abort'].includes(request.type);
+  const finishesMerge = request.type === 'commit' && inProgress === 'merge' && !request.amend;
+  if (allowed || finishesMerge) return null;
+  return refuse(`A ${inProgress} is in progress.`, `Finish or abort the ${inProgress} first.`);
+}
+
+// Files
+
+function planStage(paths: string[], { state, markers }: PlanContext): Planned {
+  const known = new Set([...state.unstaged, ...state.conflicted].map((file) => file.path));
+  const wanted = paths.filter((path) => known.has(path));
+  if (wanted.length === 0) return refuse('There’s nothing to stage.');
+  return accept({
+    title: `Stage ${countFiles(wanted)}`,
+    summary: 'Marks these changes to be part of your next commit.',
+    steps: withPaths(['add', '--all', '--'], wanted, 'Adds the current version of the files to the staging area.'),
+    risk: markers.length > 0 ? 'caution' : 'routine',
+    warnings: markers.length > 0 ? ['These files still contain conflict markers (<<<<<<< and >>>>>>>).'] : [],
+    ...(markers.length > 0 ? { files: { heading: 'Files with conflict markers', paths: markers } } : {}),
+    undo: { available: false, note: 'You can unstage the files at any time.' },
+    confirmLabel: markers.length > 0 ? 'Stage anyway' : 'Stage',
+    doneMessage: `Staged ${countFiles(wanted)}.`,
+    restorePoint: false,
+    state,
+  });
+}
+
+function planUnstage(paths: string[], { state }: PlanContext): Planned {
+  const requested = new Set(paths);
+  const files = state.staged.filter((file) => requested.has(file.path));
+  if (files.length === 0) return refuse('There’s nothing to unstage.');
+  // A staged rename is two entries, and unstaging only one would leave half of it behind.
+  const wanted = files.flatMap((file) => (file.kind === 'renamed' ? [file.origPath!, file.path] : [file.path]));
+  const command = state.head.oid ? ['restore', '--staged', '--'] : ['rm', '--cached', '--quiet', '--'];
+  return accept({
+    title: `Unstage ${countFiles(files)}`,
+    summary: 'Leaves these changes out of your next commit. The files themselves don’t change.',
+    steps: withPaths(command, wanted, 'Takes the files out of the staging area.'),
+    risk: 'routine',
+    undo: { available: false, note: 'You can stage the files again at any time.' },
+    confirmLabel: 'Unstage',
+    doneMessage: `Unstaged ${countFiles(files)}.`,
+    restorePoint: false,
+    state,
+  });
+}
+
+function planDiscard(paths: string[], { state, unrecoverable }: PlanContext): Planned {
+  const requested = new Set(paths);
+  const files = state.unstaged.filter((file) => requested.has(file.path));
+  if (files.length === 0) return refuse('There are no changes to discard.');
+  const nested = files.find((file) => file.path.endsWith('/'));
+  if (nested) {
+    return refuse(`“${nested.path}” contains another Git repository.`, 'Delete that folder yourself if you don’t need it.');
+  }
+  const untracked = files.filter((file) => file.kind === 'untracked').map((file) => file.path);
+  const tracked = files.filter((file) => file.kind !== 'untracked').map((file) => file.path);
+  const lost = untracked.filter((path) => unrecoverable.includes(path));
+  const steps = [
+    ...withPaths(['restore', '--'], tracked, 'Puts back the last staged or committed version of the files.'),
+    ...withPaths(['clean', '--force', '--'], untracked, 'Deletes the new files that Git isn’t tracking yet.'),
+  ];
+  return accept({
+    title: `Discard changes in ${countFiles(files)}`,
+    summary:
+      untracked.length === 0
+        ? 'Removes your unstaged edits from these files.'
+        : tracked.length === 0
+          ? 'Deletes these new files.'
+          : 'Removes your unstaged edits, and deletes the files that are new.',
+    steps,
+    risk: 'danger',
+    warnings:
+      lost.length > 0
+        ? [`Undo can’t bring back ${lost.join(', ')}, because it’s larger than the restore point limit.`]
+        : [],
+    files: { heading: 'Files affected', paths: files.map((file) => file.path) },
+    undo: state.inProgress
+      ? { available: false, note: `Undo isn’t available during a ${state.inProgress}.` }
+      : lost.length > 0
+        ? { available: true, note: 'You can undo this, except for the large files named above.' }
+        : UNDO_YES,
+    confirmLabel: 'Discard changes',
+    label: `Discard changes in ${countFiles(files)}`,
+    doneMessage: `Discarded changes in ${countFiles(files)}.`,
+    state,
+  });
+}
+
+// Commits
+
+function planCommit(
+  request: { message: string; amend: boolean; all: boolean },
+  { state, headCommit }: PlanContext,
+): Planned {
+  const message = request.message.trim();
+  if (state.conflicted.length > 0) {
+    return refuse('Some files still have conflicts.', 'Resolve and stage them first.');
+  }
+  if (request.amend && !headCommit) return refuse('There’s no commit to amend yet.');
+  if (!message && !request.amend) return refuse('Write a commit message first.');
+  const stagesEverything = request.all && state.unstaged.length > 0;
+  if (state.staged.length === 0 && !stagesEverything && !request.amend && state.inProgress !== 'merge') {
+    return state.unstaged.length > 0
+      ? refuse('Nothing is staged.', 'Stage the changes you want in this commit.')
+      : refuse('There’s nothing to commit.');
+  }
+  const published = request.amend && headCommit!.published;
+  const subject = message.split('\n')[0]! || headCommit?.subject || '';
+  return accept({
+    title: request.amend ? 'Amend the last commit' : 'Commit',
+    summary: request.amend
+      ? 'Replaces the last commit with a new one that includes your staged changes.'
+      : 'Saves your staged changes as a new step in the history.',
+    steps: [
+      ...(stagesEverything ? [step(['add', '--all'], 'Stages every change.')] : []),
+      step(
+        ['commit', ...(request.amend ? ['--amend'] : []), ...(message ? ['--message', message] : ['--no-edit'])],
+        request.amend ? 'Rewrites the last commit.' : 'Creates the commit.',
+      ),
+    ],
+    risk: request.amend ? 'caution' : 'routine',
+    warnings: published ? [PUBLISHED_WARNING] : [],
+    undo: UNDO_YES,
+    confirmLabel: request.amend ? 'Amend commit' : 'Commit',
+    label: `${request.amend ? 'Amend' : 'Commit'} “${shorten(subject)}”`,
+    doneMessage: request.amend ? 'Amended the last commit.' : `Committed “${shorten(subject)}”.`,
+    state,
+  });
+}
+
+const PUBLISHED_WARNING =
+  'This commit is already on a remote. Rewriting it means a force push, which affects anyone who has it. Reverting is safer.';
+
+function planUncommit({ state, headCommit }: PlanContext): Planned {
+  if (!headCommit) return refuse('There’s no commit to take back.');
+  if (headCommit.parents.length === 0) return refuse('This is the first commit, so there’s nothing to go back to.');
+  if (headCommit.parents.length > 1) {
+    return refuse('The last commit is a merge.', 'Revert it instead, or use Undo if you just made it here.');
+  }
+  return accept({
+    title: 'Take back the last commit',
+    summary: `Removes “${shorten(headCommit.subject)}” from the history and keeps its changes staged, so you can fix and commit them again.`,
+    steps: [step(['reset', '--soft', 'HEAD~1'], 'Moves the branch back one commit without touching your files.')],
+    risk: 'caution',
+    warnings: headCommit.published ? [PUBLISHED_WARNING] : [],
+    undo: UNDO_YES,
+    confirmLabel: 'Take back commit',
+    label: `Take back “${shorten(headCommit.subject)}”`,
+    doneMessage: 'Took back the last commit. Its changes are staged.',
+    state,
+  });
+}
+
+function planRevert(commit: string, { state, target }: PlanContext): Planned {
+  if (!isObjectId(commit) || !target) return refuse('That commit wasn’t found.');
+  if (!target.inHead) {
+    return refuse('That commit isn’t part of the current branch.', 'Switch to a branch that contains it first.');
+  }
+  const isMerge = target.parents.length > 1;
+  return accept({
+    title: 'Revert a commit',
+    summary: `Adds a new commit that does the opposite of “${shorten(target.subject)}”. The original stays in the history, so this is safe on shared branches.`,
+    steps: [
+      step(
+        ['revert', '--no-edit', ...(isMerge ? ['--mainline', '1'] : []), commit],
+        isMerge
+          ? 'Creates a commit that removes everything the merge brought in.'
+          : 'Creates a commit that reverses the change.',
+      ),
+    ],
+    risk: 'safe',
+    undo: UNDO_YES,
+    confirmLabel: 'Revert commit',
+    label: `Revert “${shorten(target.subject)}”`,
+    doneMessage: `Reverted “${shorten(target.subject)}”.`,
+    state,
+  });
+}
+
+// Branches
+
+function planCreateBranch(
+  request: { name: string; startPoint?: string; checkout: boolean },
+  { state, target }: PlanContext,
+): Planned {
+  const problem = branchNameProblem(request.name) ?? branchNameConflict(request.name, localNames(state));
+  if (problem) return refuse(problem);
+  if (request.startPoint && !target) return refuse('The starting point wasn’t found.');
+  if (!state.head.oid) return refuse('Make your first commit before creating branches.');
+  const start = request.startPoint ? [startArgument(state, request.startPoint)] : [];
+  // Starting from origin/main would otherwise make a plain push go to main.
+  const fromRemote = request.startPoint !== undefined && findRef(state, 'remote', request.startPoint) !== null;
+  const noTrack = fromRemote ? ['--no-track'] : [];
+  return accept({
+    title: 'Create a branch',
+    summary: request.checkout
+      ? `Creates “${request.name}” and switches to it. New commits go there and leave other branches alone.`
+      : `Creates “${request.name}” and stays where you are.`,
+    steps: [
+      request.checkout
+        ? step(['switch', ...noTrack, '--create', request.name, ...start], 'Creates the branch and switches to it.')
+        : step(['branch', ...noTrack, request.name, ...start], 'Creates the branch.'),
+    ],
+    risk: 'safe',
+    undo: UNDO_YES,
+    confirmLabel: 'Create branch',
+    label: `Create branch ${request.name}`,
+    doneMessage: request.checkout ? `Created and switched to ${request.name}.` : `Created ${request.name}.`,
+    state,
+  });
+}
+
+function planSwitch(branch: string, context: PlanContext): Planned {
+  const { state } = context;
+  if (!findRef(state, 'local', branch)) return refuse(`There’s no branch named “${branch}”.`);
+  if (state.head.branch === branch) return refuse(`You’re already on “${branch}”.`);
+  return accept({
+    title: 'Switch branch',
+    summary: `Changes your files to match “${branch}”.${carriesChanges(state)}`,
+    steps: [step(['switch', branch], 'Updates your files and moves you to the branch.')],
+    ...orphanNotice(context.orphans, 'safe'),
+    undo: UNDO_YES,
+    confirmLabel: 'Switch',
+    label: `Switch to ${branch}`,
+    doneMessage: `Switched to ${branch}.`,
+    state,
+  });
+}
+
+function planTrack(remoteBranch: string, context: PlanContext): Planned {
+  const { state } = context;
+  if (!findRef(state, 'remote', remoteBranch)) return refuse(`There’s no remote branch named “${remoteBranch}”.`);
+  const parts = splitRemoteBranch(state, remoteBranch);
+  if (!parts) return refuse(`The remote for “${remoteBranch}” no longer exists.`);
+  const conflict = branchNameConflict(parts.branch, localNames(state));
+  if (conflict) return refuse(conflict, `Switch to your local “${parts.branch}” instead.`);
+  return accept({
+    title: 'Work on a remote branch',
+    summary: `Creates your own “${parts.branch}” that follows “${remoteBranch}”, and switches to it.${carriesChanges(state)}`,
+    steps: [
+      step(
+        ['switch', '--create', parts.branch, '--track', remoteBranch],
+        'Creates a local branch linked to the remote one and switches to it.',
+      ),
+    ],
+    ...orphanNotice(context.orphans, 'safe'),
+    undo: UNDO_YES,
+    confirmLabel: 'Create and switch',
+    label: `Switch to ${remoteBranch}`,
+    doneMessage: `Switched to ${parts.branch}, which follows ${remoteBranch}.`,
+    state,
+  });
+}
+
+function planCheckoutCommit(commit: string, context: PlanContext): Planned {
+  const { state, target } = context;
+  if (!isObjectId(commit) || !target) return refuse('That commit wasn’t found.');
+  const notice = orphanNotice(context.orphans, 'caution');
+  return accept({
+    title: 'Look at an older version',
+    summary: `Changes your files to how they were at “${shorten(target.subject)}”. You won’t be on any branch (Git calls this a detached HEAD).${carriesChanges(state)}`,
+    steps: [step(['switch', '--detach', commit], 'Moves to the commit without a branch.')],
+    ...notice,
+    warnings: [...notice.warnings, 'To keep any commits you make there, create a branch first.'],
+    undo: UNDO_YES,
+    confirmLabel: 'Go to commit',
+    label: `Go to commit ${commit.slice(0, 7)}`,
+    doneMessage: `Now at commit ${commit.slice(0, 7)}, without a branch.`,
+    state,
+  });
+}
+
+function planRename(from: string, to: string, { state }: PlanContext): Planned {
+  const ref = findRef(state, 'local', from);
+  if (!ref) return refuse(`There’s no branch named “${from}”.`);
+  const problem =
+    branchNameProblem(to) ?? (to === from ? 'Enter a different name.' : branchNameConflict(to, localNames(state)));
+  if (problem) return refuse(problem);
+  return accept({
+    title: 'Rename a branch',
+    summary: `Renames “${from}” to “${to}” on this computer.`,
+    steps: [step(['branch', '--move', from, to], 'Renames the branch.')],
+    risk: 'safe',
+    warnings: ref.upstream ? [`The remote branch keeps its name, “${ref.upstream}”.`] : [],
+    undo: UNDO_YES,
+    confirmLabel: 'Rename',
+    label: `Rename ${from} to ${to}`,
+    doneMessage: `Renamed ${from} to ${to}.`,
+    state,
+  });
+}
+
+function planDelete(branch: string, { state, orphans }: PlanContext): Planned {
+  const ref = findRef(state, 'local', branch);
+  if (!ref) return refuse(`There’s no branch named “${branch}”.`);
+  if (state.head.branch === branch) {
+    return refuse('You’re on this branch right now.', 'Switch to another branch, then delete it.');
+  }
+  const losesCommits = orphans.total > 0;
+  return accept({
+    title: 'Delete a branch',
+    summary: losesCommits
+      ? `Deletes “${branch}”, including ${countCommits(orphans.total)} that exist nowhere else.`
+      : `Deletes “${branch}”. All of its commits are still on another branch or tag.`,
+    steps: [
+      step(
+        ['branch', '--delete', '--force', branch],
+        losesCommits
+          ? 'Deletes the branch even though it isn’t merged.'
+          : 'Deletes the branch. The check above already confirmed its commits are safe.',
+      ),
+    ],
+    risk: losesCommits ? 'danger' : 'safe',
+    warnings: ref.upstream && !ref.upstreamGone ? [`The remote branch “${ref.upstream}” isn’t deleted.`] : [],
+    ...(losesCommits ? { commits: { heading: 'Commits only on this branch', ...orphans } } : {}),
+    undo: UNDO_YES,
+    confirmLabel: 'Delete branch',
+    label: `Delete branch ${branch}`,
+    doneMessage: `Deleted ${branch}.`,
+    state,
+  });
+}
+
+function planMerge(
+  request: { source: string; strategy: 'auto' | 'no-ff' | 'ff-only' | 'squash' },
+  { state, target, incoming, predictedConflicts }: PlanContext,
+): Planned {
+  const source = findMergeable(state, request.source);
+  if (!source || !target) return refuse(`There’s no branch named “${request.source}”.`);
+  if (!state.head.oid) return refuse('Make your first commit before merging.');
+  if (source.kind === 'local' && source.name === state.head.branch) {
+    return refuse('You can’t merge a branch into itself.');
+  }
+  const into = state.head.branch ? `“${state.head.branch}”` : 'the current commit';
+  if (target.inHead) return refuse(`${into} already has everything from “${source.name}”.`);
+  if (request.strategy === 'ff-only' && !target.containsHead) {
+    return refuse('Both branches have new commits, so a fast-forward isn’t possible.', 'Choose another way to merge.');
+  }
+  const flags = { auto: [], 'no-ff': ['--no-ff'], 'ff-only': ['--ff-only'], squash: ['--squash'] }[request.strategy];
+  const fastForward = target.containsHead && (request.strategy === 'auto' || request.strategy === 'ff-only');
+  const squash = request.strategy === 'squash';
+  const summary = squash
+    ? `Stages everything from “${source.name}” as one change. You write the commit yourself afterwards.`
+    : fastForward
+      ? `Moves ${into} forward to include ${countCommits(incoming.total)} from “${source.name}”. No merge commit is needed.`
+      : `Combines ${countCommits(incoming.total)} from “${source.name}” into ${into} with a merge commit.`;
+  return accept({
+    title: 'Merge a branch',
+    summary,
+    steps: [
+      step(
+        ['merge', ...flags, ...(squash || fastForward ? [] : ['--no-edit']), refArgument(state, source)],
+        squash ? 'Stages the combined changes without committing.' : 'Brings the changes into your branch.',
+      ),
+    ],
+    ...conflictNotice(predictedConflicts),
+    commits: { heading: 'Commits you’ll get', ...incoming },
+    undo: UNDO_YES,
+    confirmLabel: 'Merge',
+    label: `Merge ${source.name}`,
+    doneMessage: squash ? `Staged the changes from ${source.name}. Commit them when ready.` : `Merged ${source.name}.`,
+    state,
+  });
+}
+
+// Remotes
+
+function planFetch(prune: boolean, { state }: PlanContext): Planned {
+  if (state.remotes.length === 0) return refuse('This repository has no remote to fetch from.');
+  return accept({
+    title: 'Fetch',
+    summary: 'Checks the remote for new commits. Your files and branches stay the same.',
+    steps: [
+      step(
+        ['fetch', '--all', ...(prune ? ['--prune'] : [])],
+        prune
+          ? 'Downloads new commits and forgets remote branches that were deleted.'
+          : 'Downloads new commits from every remote.',
+      ),
+    ],
+    risk: 'routine',
+    undo: UNDO_NOT_NEEDED,
+    confirmLabel: 'Fetch',
+    doneMessage: 'Fetched the latest commits.',
+    restorePoint: false,
+    state,
+  });
+}
+
+function planPull(strategy: 'merge' | 'rebase' | 'ff-only', context: PlanContext): Planned {
+  const { state, incoming, outgoing, target, predictedConflicts } = context;
+  if (!state.head.branch) return refuse('You’re not on a branch.', 'Switch to a branch first.');
+  if (!state.head.upstream) {
+    return refuse('This branch isn’t linked to a remote branch yet.', 'Push it once to create the link.');
+  }
+  if (!target) return refuse(`The remote branch “${state.head.upstream}” no longer exists.`);
+  const flag = { merge: '--no-rebase', rebase: '--rebase', 'ff-only': '--ff-only' }[strategy];
+  const explanation = {
+    merge: 'Downloads new commits and merges them into your branch.',
+    rebase: 'Downloads new commits, then replays your own commits on top of them.',
+    'ff-only': 'Downloads new commits and adds them only if you have none of your own.',
+  }[strategy];
+  const rewrites = strategy === 'rebase' && outgoing.total > 0;
+  const notice = conflictNotice(predictedConflicts);
+  return accept({
+    title: 'Pull',
+    summary: `Gets new commits from “${state.head.upstream}” and combines them with yours.`,
+    steps: [step(['pull', flag, ...(strategy === 'merge' ? ['--no-edit'] : [])], explanation)],
+    risk: notice.risk,
+    warnings: [
+      ...notice.warnings,
+      ...(rewrites ? [`Your ${countCommits(outgoing.total)} not yet pushed will get new IDs.`] : []),
+    ],
+    ...(notice.files ? { files: notice.files } : {}),
+    ...(incoming.total > 0 ? { commits: { heading: 'New on the remote at the last fetch', ...incoming } } : {}),
+    undo: UNDO_YES,
+    confirmLabel: 'Pull',
+    label: `Pull ${state.head.upstream}`,
+    doneMessage: `Pulled from ${state.head.upstream}.`,
+    state,
+  });
+}
+
+function planPush(request: { force: boolean; remote?: string }, context: PlanContext): Planned {
+  const { state, incoming, outgoing, target } = context;
+  const { branch, upstream } = state.head;
+  if (!state.head.oid) return refuse('Make your first commit before pushing.');
+  if (!branch) return refuse('You’re not on a branch.', 'Create a branch for these commits, then push it.');
+  if (state.remotes.length === 0) {
+    return refuse('This repository has no remote to push to.', 'Add one with “git remote add origin <address>”.');
+  }
+  const undo = {
+    available: false,
+    note: 'Undo can’t take back a push, because other people may already have it. You can revert commits instead.',
+  };
+  const source = refArgument(state, findRef(state, 'local', branch)!);
+
+  if (!target || !upstream) {
+    const previous = upstream ? splitRemoteBranch(state, upstream) : null;
+    const remote = request.remote ?? previous?.remote ?? (state.remotes.includes('origin') ? 'origin' : state.remotes[0]!);
+    if (!state.remotes.includes(remote)) return refuse(`There’s no remote named “${remote}”.`);
+    return accept({
+      title: 'Publish branch',
+      summary: `Uploads “${branch}” to “${remote}” for the first time and links the two.`,
+      steps: [step(['push', '--set-upstream', remote, source], 'Uploads the branch and remembers where it goes.')],
+      risk: 'safe',
+      ...(outgoing.total > 0 ? { commits: { heading: 'Commits to upload', ...outgoing } } : {}),
+      undo,
+      confirmLabel: 'Publish branch',
+      doneMessage: `Published ${branch} to ${remote}.`,
+      restorePoint: false,
+      state,
+    });
+  }
+
+  const destination = splitRemoteBranch(state, upstream);
+  if (!destination) return refuse(`The remote for “${upstream}” no longer exists.`);
+  if (outgoing.total === 0 && incoming.total === 0) return refuse('Everything is already pushed.');
+  if (incoming.total > 0 && !request.force) {
+    return outgoing.total === 0
+      ? refuse('You have nothing to push, and the remote has new commits.', 'Pull to get them.')
+      : refuse(`The remote has ${countCommits(incoming.total)} you don’t have.`, 'Pull first, then push again.');
+  }
+  const sameName = destination.branch === branch;
+  const refspec = sameName ? source : `${source}:refs/heads/${destination.branch}`;
+  const overwrites = incoming.total > 0;
+  // Naming the exact commit means a background fetch can’t quietly widen what gets overwritten.
+  const lease = overwrites ? [`--force-with-lease=${destination.branch}:${target.oid}`] : [];
+  return accept({
+    title: overwrites ? 'Force push' : 'Push',
+    summary: overwrites
+      ? `Replaces “${upstream}” with your version and removes ${countCommits(incoming.total)} from it.`
+      : `Uploads ${countCommits(outgoing.total)} to “${upstream}”.`,
+    steps: [
+      step(
+        ['push', ...lease, destination.remote, refspec],
+        overwrites
+          ? 'Overwrites the remote branch, but only if nobody pushed since your last fetch.'
+          : 'Uploads your commits.',
+      ),
+    ],
+    risk: overwrites ? 'danger' : sameName ? 'safe' : 'caution',
+    warnings: [
+      ...(overwrites ? ['Anyone who has these commits will have trouble with their next pull. Tell them first.'] : []),
+      ...(sameName ? [] : [`Your branch “${branch}” goes to a branch with another name, “${upstream}”.`]),
+    ],
+    commits: overwrites
+      ? { heading: 'Commits removed from the remote', ...incoming }
+      : { heading: 'Commits to upload', ...outgoing },
+    undo,
+    confirmLabel: overwrites ? 'Force push' : 'Push',
+    doneMessage: overwrites ? `Replaced ${upstream} with your version.` : `Pushed to ${upstream}.`,
+    restorePoint: false,
+    state,
+  });
+}
+
+// Actions that stopped halfway
+
+function planContinue({ state }: PlanContext): Planned {
+  const kind = state.inProgress;
+  if (!kind) return refuse('There’s nothing to continue.');
+  if (state.conflicted.length > 0) {
+    return refuse(
+      `${countFiles(state.conflicted)} still ${state.conflicted.length === 1 ? 'has' : 'have'} conflicts.`,
+      'Resolve and stage them first.',
+    );
+  }
+  return accept({
+    title: `Finish the ${kind}`,
+    summary: `Completes the ${kind} with the choices you staged.`,
+    steps: [
+      kind === 'merge'
+        ? step(['commit', '--no-edit'], 'Creates the merge commit.')
+        : step([kind, '--continue'], `Carries on with the ${kind}.`),
+    ],
+    risk: 'routine',
+    undo: UNDO_YES,
+    confirmLabel: `Finish ${kind}`,
+    label: `Finish ${kind}`,
+    doneMessage: `Finished the ${kind}.`,
+    state,
+  });
+}
+
+function planAbort({ state }: PlanContext): Planned {
+  const kind: InProgressKind | null = state.inProgress;
+  if (!kind) return refuse('There’s nothing to abort.');
+  return accept({
+    title: `Abort the ${kind}`,
+    summary: `Goes back to how things were before the ${kind} started. Conflicts you already resolved are thrown away.`,
+    steps: [step([kind, '--abort'], `Stops the ${kind} and restores your branch.`)],
+    risk: 'caution',
+    undo: { available: false, note: `To try again, start the ${kind} again.` },
+    confirmLabel: `Abort ${kind}`,
+    label: `Abort ${kind}`,
+    doneMessage: `Aborted the ${kind}.`,
+    state,
+  });
+}
+
+// Helpers
+
+interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
+  warnings?: string[];
+  label?: string;
+  doneMessage: string;
+  restorePoint?: boolean;
+  state: RepoState;
+}
+
+function accept(draft: Draft): Planned {
+  const { label, doneMessage, restorePoint = true, state, warnings = [], ...rest } = draft;
+  const plan = { ...rest, warnings };
+  return {
+    ok: true,
+    operation: {
+      plan: { ...plan, fingerprint: fingerprint(plan, state.head) },
+      label: label ?? draft.title,
+      doneMessage,
+      restorePoint,
+    },
+  };
+}
+
+function refuse(problem: string, suggestion?: string): Planned {
+  return { ok: false, problem, ...(suggestion ? { suggestion } : {}) };
+}
+
+export function fingerprint(...parts: unknown[]): string {
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
+}
+
+export function step(args: string[], explanation: string): PlanStep {
+  return { args, command: formatCommand(args), explanation };
+}
+
+function withPaths(command: string[], paths: string[], explanation: string): PlanStep[] {
+  const steps: PlanStep[] = [];
+  let batch: string[] = [];
+  let size = 0;
+  for (const path of paths) {
+    if (batch.length > 0 && size + path.length > MAX_PATH_CHARACTERS) {
+      steps.push(step([...command, ...batch], explanation));
+      batch = [];
+      size = 0;
+    }
+    batch.push(path);
+    size += path.length + 3;
+  }
+  if (batch.length > 0) steps.push(step([...command, ...batch], explanation));
+  return steps;
+}
+
+function localNames(state: RepoState): string[] {
+  return state.refs.filter((ref) => ref.kind === 'local').map((ref) => ref.name);
+}
+
+/** The short name, or the full one when another ref has the same short name. */
+export function refArgument(state: RepoState, ref: Ref): string {
+  const ambiguous = state.refs.some((other) => other.name === ref.name && other.fullName !== ref.fullName);
+  return ambiguous ? ref.fullName : ref.name;
+}
+
+function startArgument(state: RepoState, startPoint: string): string {
+  const ref = findMergeable(state, startPoint);
+  return ref ? refArgument(state, ref) : startPoint;
+}
+
+export function splitRemoteBranch(state: RepoState, name: string): { remote: string; branch: string } | null {
+  const remote = state.remotes
+    .filter((candidate) => name.startsWith(`${candidate}/`))
+    .sort((a, b) => b.length - a.length)[0];
+  return remote ? { remote, branch: name.slice(remote.length + 1) } : null;
+}
+
+function carriesChanges(state: RepoState): string {
+  return state.staged.length + state.unstaged.length > 0
+    ? ' Your uncommitted changes come along if they don’t clash.'
+    : '';
+}
+
+function orphanNotice(
+  orphans: CommitList,
+  risk: Risk,
+): Pick<OperationPlan, 'risk' | 'warnings'> & Partial<Pick<OperationPlan, 'commits'>> {
+  if (orphans.total === 0) return { risk, warnings: [] };
+  return {
+    risk: 'caution',
+    warnings: [`You’ll leave behind ${countCommits(orphans.total)} that no branch holds. Create a branch to keep them.`],
+    commits: { heading: 'Commits not on any branch', ...orphans },
+  };
+}
+
+function conflictNotice(
+  predicted: string[] | null,
+): Pick<OperationPlan, 'risk' | 'warnings'> & Partial<Pick<OperationPlan, 'files'>> {
+  if (!predicted || predicted.length === 0) return { risk: 'safe', warnings: [] };
+  return {
+    risk: 'caution',
+    warnings: [`Expect conflicts in ${countFiles(predicted)}. You’ll choose what to keep, or you can abort.`],
+    files: { heading: 'Likely conflicts', paths: predicted },
+  };
+}
+
+function countFiles(files: readonly unknown[]): string {
+  return files.length === 1 ? '1 file' : `${files.length} files`;
+}
+
+function countCommits(total: number): string {
+  return total === 1 ? '1 commit' : `${total} commits`;
+}
+
+function shorten(text: string, length = 50): string {
+  return text.length <= length ? text : `${text.slice(0, length - 1).trimEnd()}…`;
+}
+

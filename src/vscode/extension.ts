@@ -1,0 +1,91 @@
+import * as vscode from 'vscode';
+import { formatCommand } from '../shared/quote';
+import type { Repository } from '../core/git/repository';
+import { GitRunner } from '../core/git/runner';
+import { Controller } from '../host/controller';
+import { debounce } from '../host/debounce';
+import { isOwnGitFile, isInsideGitFolder } from '../host/watching';
+import { BlobProvider } from './blobs';
+import { VsCodeEditor } from './editor';
+import { Views } from './views';
+
+/** Returns internals only to the end-to-end tests. */
+export async function activate(context: vscode.ExtensionContext): Promise<{ controller: Controller } | undefined> {
+  const log = vscode.window.createOutputChannel('Git UI', { log: true });
+  const runner = new GitRunner({
+    gitPath: configuredGitPath(),
+    onCommand: ({ args, code, durationMs, stderr }) => {
+      const line = `${formatCommand(args)} [${durationMs} ms]`;
+      if (code === 0) log.debug(line);
+      else log.info(`${line} exit code ${code}\n${stderr.trim()}`);
+    },
+  });
+  const editor = new VsCodeEditor(log);
+  const controller = new Controller(runner, editor);
+  const views = new Views(context.extensionUri, controller);
+
+  const refresh = debounce(() => void controller.refresh(), 300, 2000);
+  let watchers: vscode.Disposable[] = [];
+  controller.onRepositoryChange((repository) => {
+    for (const watcher of watchers) watcher.dispose();
+    watchers = repository ? watchRepository(repository, () => refresh.call()) : [];
+  });
+
+  const command = (name: string, run: () => unknown) => vscode.commands.registerCommand(`gitUi.${name}`, run);
+  const startInSidebar = async (type: 'undo' | 'redo') => {
+    await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
+    controller.requestOperation({ type });
+  };
+  context.subscriptions.push(
+    log,
+    refresh,
+    { dispose: () => watchers.forEach((watcher) => watcher.dispose()) },
+    BlobProvider.register(controller),
+    vscode.window.registerWebviewViewProvider(Views.sidebarId, views),
+    command('openGraph', () => views.openGraph()),
+    command('refresh', () => controller.discover()),
+    command('undo', () => startInSidebar('undo')),
+    command('redo', () => startInSidebar('redo')),
+    command('selectRepository', () => controller.selectRepository()),
+    command('toggleMode', () => editor.setMode(editor.settings().mode === 'beginner' ? 'expert' : 'beginner')),
+    command('showLog', () => log.show()),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => controller.discover()),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration('gitUi')) refresh.call();
+    }),
+    vscode.window.onDidChangeWindowState((state) => {
+      if (state.focused) refresh.call();
+    }),
+  );
+  await controller.discover();
+  return context.extensionMode === vscode.ExtensionMode.Test ? { controller } : undefined;
+}
+
+export function deactivate(): void {}
+
+function configuredGitPath(): string | undefined {
+  const path = vscode.workspace.getConfiguration('git').get<string | string[] | null>('path');
+  return (Array.isArray(path) ? path[0] : path) || undefined;
+}
+
+/** Notices edits, and Git commands that run outside this extension. */
+function watchRepository(repository: Repository, onChange: () => void): vscode.Disposable[] {
+  const watch = (folder: string, pattern: string, ignore: (path: string) => boolean) => {
+    const watcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(vscode.Uri.file(folder), pattern),
+    );
+    const handle = (uri: vscode.Uri) => {
+      if (!ignore(uri.fsPath)) onChange();
+    };
+    watcher.onDidChange(handle);
+    watcher.onDidCreate(handle);
+    watcher.onDidDelete(handle);
+    return watcher;
+  };
+  const gitFiles = '{HEAD,index,packed-refs,config,MERGE_HEAD,CHERRY_PICK_HEAD,REVERT_HEAD,rebase-merge,rebase-apply,refs/**}';
+  return [
+    watch(repository.root, '**', (path) => isInsideGitFolder(repository.root, path)),
+    watch(repository.gitDir, gitFiles, isOwnGitFile),
+    ...(repository.commonDir === repository.gitDir ? [] : [watch(repository.commonDir, gitFiles, isOwnGitFile)]),
+  ];
+}

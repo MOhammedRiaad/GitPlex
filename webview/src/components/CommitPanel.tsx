@@ -1,0 +1,141 @@
+import { useEffect, useState } from 'react';
+import type { CommitDetails, Ref, RepoState } from '../../../src/shared/types';
+import { fullDate, plural } from '../lib/format';
+import { useClient } from '../lib/host';
+import { useOperations } from '../lib/operations';
+import { FileList } from './FileList';
+import { RefLabel } from './Graph';
+import { IconButton } from './Icon';
+
+/** The selected commit: its message, its files, and what can be done with it. */
+export function CommitPanel({
+  oid,
+  repo,
+  refs,
+  expert,
+  onClose,
+}: {
+  oid: string;
+  repo: RepoState;
+  refs: Ref[];
+  expert: boolean;
+  onClose: () => void;
+}) {
+  const client = useClient();
+  const { start, busy } = useOperations();
+  const [commit, setCommit] = useState<CommitDetails | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    client.request('getCommit', { oid }).then(
+      (details) => current && setCommit(details),
+      (reason: Error) => current && setError(reason.message),
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, oid]);
+
+  const isHead = oid === repo.head.oid;
+  const branches = refs.filter((ref) => ref.kind !== 'tag' && !(ref.kind === 'local' && ref.name === repo.head.branch));
+  return (
+    <aside className="commit-panel" aria-label="Commit details">
+      <div className="title-row">
+        <h2>{commit ? commit.subject || '(no message)' : error ? 'Commit' : 'Loading…'}</h2>
+        <IconButton icon="close" label="Close details" onClick={onClose} />
+      </div>
+      {error && <p className="hint">{error}</p>}
+      {commit && (
+        <>
+          {commit.body && <p className="commit-body">{commit.body}</p>}
+          <dl>
+            <dt>Author</dt>
+            <dd title={commit.email}>{commit.author}</dd>
+            <dt>Date</dt>
+            <dd>{fullDate(commit.date)}</dd>
+            <dt>ID</dt>
+            <dd>
+              <code title={commit.oid}>{commit.oid.slice(0, 10)}</code>
+            </dd>
+          </dl>
+          <div className="button-row">
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void start({ type: 'createBranch', name: '', startPoint: oid, checkout: true })}
+            >
+              New branch here
+            </button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'revert', commit: oid })}>
+              Revert commit
+            </button>
+            {isHead && (
+              <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'uncommit' })}>
+                Take back commit
+              </button>
+            )}
+            {expert && !isHead && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => void start({ type: 'checkoutCommit', commit: oid })}
+              >
+                Go to commit
+              </button>
+            )}
+          </div>
+          {branches.length > 0 && (
+            <ul className="file-list" aria-label="Branches at this commit">
+              {branches.map((ref) => (
+                <li key={ref.fullName} className="row">
+                  <span className="row-main">
+                    <RefLabel name={ref.name} kind={ref.kind} current={false} />
+                  </span>
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={busy}
+                    aria-label={`Switch to ${ref.name}`}
+                    onClick={() =>
+                      void start(
+                        ref.kind === 'local'
+                          ? { type: 'switchBranch', branch: ref.name }
+                          : { type: 'trackBranch', remoteBranch: ref.name },
+                      )
+                    }
+                  >
+                    Switch
+                  </button>
+                  <button
+                    type="button"
+                    className="link"
+                    disabled={busy}
+                    aria-label={`Merge ${ref.name} into the current branch`}
+                    onClick={() => void start({ type: 'merge', source: ref.name, strategy: 'auto' })}
+                  >
+                    Merge
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <h3>{plural(commit.files.length, 'file')} changed</h3>
+          <FileList
+            label="Changed files"
+            files={commit.files}
+            onOpen={(file) =>
+              void client.request('openDiff', {
+                path: file.path,
+                commit: oid,
+                ...(file.origPath ? { origPath: file.origPath } : {}),
+              })
+            }
+          />
+        </>
+      )}
+    </aside>
+  );
+}

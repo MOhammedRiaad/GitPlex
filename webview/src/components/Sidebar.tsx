@@ -1,0 +1,352 @@
+import { type ReactNode, useState } from 'react';
+import { formatCommand } from '../../../src/shared/quote';
+import type { DiffSide } from '../../../src/shared/protocol';
+import type { FileChange, Mode, RepoState } from '../../../src/shared/types';
+import { describeSync, plural } from '../lib/format';
+import { useClient } from '../lib/host';
+import { useOperations } from '../lib/operations';
+import { Branches } from './Branches';
+import { type FileAction, FileList } from './FileList';
+import { Icon, IconButton } from './Icon';
+
+export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode: Mode; repositoryCount: number }) {
+  const client = useClient();
+  const beginner = mode === 'beginner';
+  return (
+    <main className="sidebar">
+      <Header repo={repo} repositoryCount={repositoryCount} beginner={beginner} />
+      {repo.inProgress && <InProgress repo={repo} />}
+      <CommitBox repo={repo} beginner={beginner} />
+      <Changes repo={repo} beginner={beginner} />
+      <Branches repo={repo} />
+      <footer>
+        <button
+          type="button"
+          className="link"
+          onClick={() => void client.request('setMode', { mode: beginner ? 'expert' : 'beginner' })}
+        >
+          {beginner ? 'Switch to Expert mode' : 'Switch to Beginner mode'}
+        </button>
+      </footer>
+    </main>
+  );
+}
+
+function Header({ repo, repositoryCount, beginner }: { repo: RepoState; repositoryCount: number; beginner: boolean }) {
+  const client = useClient();
+  const { start, busy } = useOperations();
+  const { head, remotes, undo, redo } = repo;
+  const hasRemote = remotes.length > 0;
+  const published = head.upstream !== null && !head.upstreamGone;
+  return (
+    <header>
+      <div className="title-row">
+        <h1 title={repo.root}>{repo.name}</h1>
+        {repositoryCount > 1 && (
+          <button type="button" className="link" onClick={() => void client.request('selectRepository', {})}>
+            Change
+          </button>
+        )}
+        <button type="button" className="link" onClick={() => void client.request('openGraph', {})}>
+          Commit graph
+        </button>
+      </div>
+      <p className="current-branch">
+        <Icon name={head.branch ? 'git-branch' : 'git-commit'} />
+        <span className="visually-hidden">Current branch: </span>
+        <strong>{head.branch ?? (head.oid ? `Commit ${head.oid.slice(0, 7)}` : 'No branch')}</strong>
+      </p>
+      <p className="hint">{head.oid ? describeSync(head, hasRemote) : 'No commits yet. Stage some files to make the first one.'}</p>
+      {hasRemote && (
+        <div className="button-row">
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            title="Check the remote for new commits"
+            onClick={() => void start({ type: 'fetch', prune: !beginner })}
+          >
+            Fetch
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !published}
+            title="Get new commits from the remote"
+            onClick={() => void start({ type: 'pull', strategy: 'merge' })}
+          >
+            {head.behind > 0 ? `Pull ${head.behind}` : 'Pull'}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !head.branch || !head.oid}
+            title="Upload your commits to the remote"
+            onClick={() => void start({ type: 'push', force: false })}
+          >
+            {!published ? 'Publish branch' : head.ahead > 0 ? `Push ${head.ahead}` : 'Push'}
+          </button>
+          {!beginner && head.ahead > 0 && head.behind > 0 && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void start({ type: 'push', force: true })}
+            >
+              Force push
+            </button>
+          )}
+        </div>
+      )}
+      <div className="undo-row">
+        <button
+          type="button"
+          className="undo-button"
+          disabled={busy || !undo}
+          title={undo ? `Undo ${undo.label}` : 'Nothing to undo'}
+          onClick={() => void start({ type: 'undo' })}
+        >
+          <Icon name="discard" />
+          <span>{undo ? `Undo: ${undo.label}` : 'Nothing to undo'}</span>
+        </button>
+        {redo && (
+          <IconButton
+            icon="redo"
+            label={`Redo: ${redo.label}`}
+            disabled={busy}
+            onClick={() => void start({ type: 'redo' })}
+          />
+        )}
+      </div>
+    </header>
+  );
+}
+
+function InProgress({ repo }: { repo: RepoState }) {
+  const { start, busy } = useOperations();
+  const left = repo.conflicted.length;
+  return (
+    <section className="banner" aria-label={`${repo.inProgress} in progress`}>
+      <p>
+        <strong>A {repo.inProgress} is in progress.</strong>{' '}
+        {left > 0
+          ? `${plural(left, 'file')} ${left === 1 ? 'needs' : 'need'} your decision. Open each one, choose what to keep, then stage it.`
+          : 'All conflicts are resolved. Finish when you’re ready.'}
+      </p>
+      <div className="button-row">
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || left > 0}
+          onClick={() => void start({ type: 'continue' })}
+        >
+          Finish {repo.inProgress}
+        </button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'abort' })}>
+          Abort {repo.inProgress}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
+  const client = useClient();
+  const { start, busy } = useOperations();
+  const [message, setMessage] = useState(() => client.loadDraft());
+  const [amend, setAmend] = useState(false);
+
+  const canAmend = !beginner && repo.head.oid !== null && repo.inProgress === null;
+  const amending = amend && canAmend;
+  const all = repo.staged.length === 0 && repo.unstaged.length > 0 && !amending;
+  const hasChanges = repo.staged.length > 0 || repo.unstaged.length > 0 || amending;
+  const ready = hasChanges && repo.conflicted.length === 0 && (message.trim() !== '' || amending);
+
+  const update = (text: string) => {
+    setMessage(text);
+    client.saveDraft(text);
+  };
+  const commit = async () => {
+    if (!ready || busy) return;
+    const result = await start({ type: 'commit', message, amend: amending, all });
+    if (result?.status !== 'done') return;
+    update('');
+    setAmend(false);
+  };
+
+  const subject = message.trim().split('\n')[0]!;
+  const preview = [
+    ...(all ? ['git add --all'] : []),
+    formatCommand([
+      'commit',
+      ...(amending ? ['--amend'] : []),
+      ...(subject || !amending ? ['--message', subject || '…'] : ['--no-edit']),
+    ]),
+  ];
+  return (
+    <section aria-label="Commit">
+      <label htmlFor="commit-message">Commit message</label>
+      <textarea
+        id="commit-message"
+        rows={3}
+        value={message}
+        placeholder={amending ? 'Leave empty to keep the current message' : 'What did you change, and why?'}
+        onChange={(event) => update(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void commit();
+        }}
+      />
+      {canAmend && (
+        <label className="checkbox">
+          <input type="checkbox" checked={amend} onChange={(event) => setAmend(event.target.checked)} />
+          Amend the last commit
+        </label>
+      )}
+      <button type="button" className="primary wide" disabled={!ready || busy} onClick={() => void commit()}>
+        {amending ? 'Amend commit' : all ? 'Stage all and commit' : 'Commit'}
+      </button>
+      {hasChanges && (
+        <p className="command-preview">
+          <span className="visually-hidden">Git command: </span>
+          {preview.map((line) => (
+            <code key={line}>{line}</code>
+          ))}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
+  const client = useClient();
+  const { start, busy } = useOperations();
+  const { staged, unstaged, conflicted } = repo;
+  const paths = (files: FileChange[]) => files.map((file) => file.path);
+
+  const openFrom = (side: DiffSide) => (file: FileChange) => {
+    const origPath = file.origPath ? { origPath: file.origPath } : {};
+    void client.request('openDiff', { path: file.path, side, ...origPath });
+  };
+  const stage: FileAction = { icon: 'add', verb: 'Stage', run: (f) => void start({ type: 'stage', paths: [f.path] }) };
+  const unstage: FileAction = {
+    icon: 'remove',
+    verb: 'Unstage',
+    run: (f) => void start({ type: 'unstage', paths: [f.path] }),
+  };
+  const discard: FileAction = {
+    icon: 'discard',
+    verb: 'Discard changes in',
+    run: (f) => void start({ type: 'discard', paths: [f.path] }),
+  };
+
+  if (staged.length + unstaged.length + conflicted.length === 0) {
+    return (
+      <section aria-label="Changes">
+        <h2>Changes</h2>
+        <p className="hint">No changes. Edit a file and it shows up here.</p>
+      </section>
+    );
+  }
+  return (
+    <>
+      {conflicted.length > 0 && (
+        <Group title="Conflicts" count={conflicted.length} hint={beginner && 'Changed in both places. Choose what to keep.'}>
+          <FileList
+            label="Files with conflicts"
+            files={conflicted}
+            onOpen={openFrom('conflicted')}
+            actions={[{ ...stage, icon: 'check', verb: 'Mark as resolved:' }]}
+            disabled={busy}
+          />
+        </Group>
+      )}
+      {staged.length > 0 && (
+        <Group
+          title="Staged"
+          count={staged.length}
+          hint={beginner && 'These go into your next commit.'}
+          actions={
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              onClick={() => void start({ type: 'unstage', paths: paths(staged) })}
+            >
+              Unstage all
+            </button>
+          }
+        >
+          <FileList
+            label="Staged files"
+            files={staged}
+            onOpen={openFrom('staged')}
+            actions={[unstage]}
+            disabled={busy}
+          />
+        </Group>
+      )}
+      {unstaged.length > 0 && (
+        <Group
+          title="Not staged"
+          count={unstaged.length}
+          hint={beginner && 'Stage the ones you want in your next commit.'}
+          actions={
+            <>
+              <button
+                type="button"
+                className="link"
+                disabled={busy}
+                onClick={() => void start({ type: 'stage', paths: paths(unstaged) })}
+              >
+                Stage all
+              </button>
+              <button
+                type="button"
+                className="link"
+                disabled={busy}
+                onClick={() => void start({ type: 'discard', paths: paths(unstaged) })}
+              >
+                Discard all
+              </button>
+            </>
+          }
+        >
+          <FileList
+            label="Files not staged"
+            files={unstaged}
+            onOpen={openFrom('unstaged')}
+            actions={[discard, stage]}
+            disabled={busy}
+          />
+        </Group>
+      )}
+    </>
+  );
+}
+
+function Group({
+  title,
+  count,
+  hint,
+  actions,
+  children,
+}: {
+  title: string;
+  count: number;
+  hint?: string | false;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={title}>
+      <div className="title-row">
+        <h2>
+          {title} <span className="count">{count}</span>
+        </h2>
+        {actions}
+      </div>
+      {hint && <p className="hint">{hint}</p>}
+      {children}
+    </section>
+  );
+}

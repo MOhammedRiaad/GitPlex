@@ -1,0 +1,209 @@
+{
+  "name": "git-ui",
+  "displayName": "Git UI: Safe Visual Git",
+  "description": "Use Git from a friendly interface. See what every action will do before it runs, learn the command behind it, and undo it with one click.",
+  "version": "0.1.0",
+  "publisher": "git-ui-dev",
+  "private": true,
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Visualization",
+    "Education"
+  ],
+  "keywords": [
+    "git",
+    "commit graph",
+    "undo",
+    "merge",
+    "branch"
+  ],
+  "main": "./dist/extension.js",
+  "icon": "media/icon.png",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Git can run programs that a repository configures, such as hooks, so Git UI only runs in trusted workspaces."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Git UI needs a repository on disk."
+    }
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "gitUi",
+          "title": "Git UI",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "gitUi": [
+        {
+          "id": "gitUi.sidebar",
+          "name": "Repository",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "gitUi.openGraph",
+        "title": "Open Commit Graph",
+        "category": "Git UI",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "gitUi.refresh",
+        "title": "Refresh",
+        "category": "Git UI",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "gitUi.undo",
+        "title": "Undo Last Git Action",
+        "category": "Git UI",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "gitUi.redo",
+        "title": "Redo Git Action",
+        "category": "Git UI",
+        "icon": "$(redo)"
+      },
+      {
+        "command": "gitUi.selectRepository",
+        "title": "Select Repository",
+        "category": "Git UI",
+        "icon": "$(repo)"
+      },
+      {
+        "command": "gitUi.toggleMode",
+        "title": "Switch Between Beginner and Expert Mode",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.showLog",
+        "title": "Show Command Log",
+        "category": "Git UI",
+        "icon": "$(output)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "gitUi.openGraph",
+          "when": "view == gitUi.sidebar",
+          "group": "navigation@1"
+        },
+        {
+          "command": "gitUi.refresh",
+          "when": "view == gitUi.sidebar",
+          "group": "navigation@2"
+        },
+        {
+          "command": "gitUi.selectRepository",
+          "when": "view == gitUi.sidebar",
+          "group": "1_repo@1"
+        },
+        {
+          "command": "gitUi.toggleMode",
+          "when": "view == gitUi.sidebar",
+          "group": "1_repo@2"
+        },
+        {
+          "command": "gitUi.showLog",
+          "when": "view == gitUi.sidebar",
+          "group": "1_repo@3"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Git UI",
+      "properties": {
+        "gitUi.mode": {
+          "type": "string",
+          "enum": [
+            "beginner",
+            "expert"
+          ],
+          "enumDescriptions": [
+            "Plain-language labels, with a preview before every action that changes history or branches.",
+            "All options and Git terms, with a preview only before risky actions."
+          ],
+          "default": "beginner",
+          "description": "How much guidance Git UI gives you."
+        },
+        "gitUi.preview": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "always",
+            "risky"
+          ],
+          "enumDescriptions": [
+            "Follow the mode: everything in Beginner, only risky actions in Expert.",
+            "Preview every action except staging, fetching and plain commits.",
+            "Preview only risky actions."
+          ],
+          "default": "auto",
+          "description": "When to show a preview before running an action."
+        },
+        "gitUi.restorePoints.maxFileSizeMB": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "description": "Untracked files larger than this are left out of restore points, so undo cannot bring them back. Git UI warns you before discarding one."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs --production",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc -p tsconfig.json && tsc -p webview/tsconfig.json",
+    "lint": "eslint .",
+    "test": "node test/run.mjs run",
+    "test:watch": "node test/run.mjs",
+    "test:coverage": "node test/run.mjs run --coverage",
+    "test:e2e": "npm run build && node test/e2e/run.mjs",
+    "check": "npm run typecheck && npm run lint && npm run test:coverage",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/vscode": "~1.96.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "@vscode/codicons": "^0.0.46-24",
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
+    "axe-core": "^4.14.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "fast-check": "^5.0.1",
+    "jsdom": "^31.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}

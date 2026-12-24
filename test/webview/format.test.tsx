@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { describeSync, plural, splitPath, timeAgo } from '../../webview/src/lib/format';
+import { repoState } from '../helpers/state';
+
+describe('timeAgo', () => {
+  const now = 1_700_000_000_000;
+  it.each([
+    [5, 'just now'],
+    [60, '1 minute ago'],
+    [7200, '2 hours ago'],
+    [86_400, 'yesterday'],
+    [86_400 * 14, '2 weeks ago'],
+    [86_400 * 400, 'last year'],
+    [-7200, 'in 2 hours'],
+  ])('%i seconds: %s', (seconds, expected) => {
+    expect(timeAgo(now / 1000 - seconds, now)).toBe(expected);
+  });
+});
+
+describe('describeSync', () => {
+  const head = (overrides: object) => ({ ...repoState().head, ...overrides });
+  it.each([
+    [{}, true, 'Up to date with origin/main.'],
+    [{ ahead: 1 }, true, 'You have 1 commit to push.'],
+    [{ behind: 2 }, true, 'The remote has 2 new commits.'],
+    [{ ahead: 2, behind: 1 }, true, 'You have 2 commits to push, and the remote has 1 new commit.'],
+    [{ upstream: null }, true, 'This branch is only on your computer.'],
+    [{ upstreamGone: true }, true, '“origin/main” was deleted from the remote.'],
+    [{ branch: null }, true, 'You’re looking at a commit, not working on a branch.'],
+    [{}, false, 'This repository isn’t connected to a remote.'],
+  ])('%j', (overrides, hasRemote, expected) => {
+    expect(describeSync(head(overrides), hasRemote)).toBe(expected);
+  });
+});
+
+describe('small helpers', () => {
+  it('splits paths, including folders', () => {
+    expect(splitPath('a/b/c.txt')).toEqual({ name: 'c.txt', folder: 'a/b' });
+    expect(splitPath('c.txt')).toEqual({ name: 'c.txt', folder: '' });
+    expect(splitPath('libs/vendor/')).toEqual({ name: 'vendor/', folder: 'libs' });
+  });
+
+  it('counts things', () => {
+    expect([plural(1, 'file'), plural(0, 'file'), plural(2, 'match', 'matches')]).toEqual(['1 file', '0 files', '2 matches']);
+  });
+});

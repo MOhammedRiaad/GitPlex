@@ -1,0 +1,201 @@
+import { lstat, realpath, rm, rmdir } from 'node:fs/promises';
+import { dirname, join, sep } from 'node:path';
+import { parseRawDiff, type TreeChange } from '../git/parsers';
+import type { Repository } from '../git/repository';
+import { type Moment, runInternal, withTemporaryIndex } from './moment';
+import type { PointTrees, RestorePoint } from './restorePoints';
+
+const ABSENT = '000000';
+const SUBMODULE = '160000';
+
+export interface Reversal {
+  point: RestorePoint;
+  now: Moment;
+  /** Files to put back, with the content they get. */
+  files: TreeChange[];
+  /** Files the action touched that were edited again since. Reversing replaces those edits. */
+  edited: string[];
+}
+
+export type ReversalCheck = { ok: true; reversal: Reversal } | { ok: false; problem: string; suggestion: string };
+
+/** Works out how to go from the end of `point` back to its start, without changing anything. */
+export async function prepareReversal(
+  repo: Repository,
+  point: RestorePoint,
+  now: Moment,
+): Promise<ReversalCheck> {
+  const { trees } = point;
+  if (now.inProgress !== null && point.after.inProgress !== now.inProgress) {
+    return {
+      ok: false,
+      problem: `A ${now.inProgress} is in progress.`,
+      suggestion: `Finish or abort the ${now.inProgress} first.`,
+    };
+  }
+  const movedRef = point.refs.find((change) => (now.refs.get(change.ref) ?? null) !== change.after);
+  const headMoved = now.headRef !== point.after.headRef || now.headOid !== point.after.headOid;
+  if (movedRef || headMoved || now.inProgress !== point.after.inProgress) {
+    return {
+      ok: false,
+      problem: 'The repository changed after this action, so it can’t be undone safely.',
+      suggestion: 'Something outside Git UI, such as a terminal command, moved a branch.',
+    };
+  }
+
+  const [files, editedFiles, indexChanges, editedIndex] = await Promise.all([
+    diffTrees(repo, trees.afterWorktree, trees.beforeWorktree),
+    diffTrees(repo, trees.afterWorktree, now.worktreeTree),
+    trees.afterIndex && trees.beforeIndex ? diffTrees(repo, trees.afterIndex, trees.beforeIndex) : [],
+    trees.afterIndex && now.indexTree ? diffTrees(repo, trees.afterIndex, now.indexTree) : [],
+  ]);
+
+  const edited = new Set([
+    ...overlapping(files, editedFiles),
+    ...overlapping(indexChanges, editedIndex),
+    ...(await blockedByHiddenFiles(repo, files)),
+  ]);
+  return { ok: true, reversal: { point, now, files, edited: [...edited].sort() } };
+}
+
+/** Carries out a reversal. Files come first, so a file that can’t be written leaves branches alone. */
+export async function applyReversal(repo: Repository, reversal: Reversal): Promise<void> {
+  const { point, now } = reversal;
+  const { trees } = point;
+  await restoreFiles(repo, trees.beforeWorktree, reversal.files);
+  await restoreIndex(repo, trees, now);
+  if (now.inProgress) await runInternal(repo, [now.inProgress, '--quit']);
+  await restoreRefs(repo, point);
+  await repo.run(['update-index', '-q', '--refresh'], { okCodes: [0, 1] });
+}
+
+export async function diffTrees(repo: Repository, from: string, to: string): Promise<TreeChange[]> {
+  if (from === to) return [];
+  const { stdout } = await repo.read(['diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', from, to]);
+  return parseRawDiff(stdout);
+}
+
+/** Paths in `changes` that are also in `others`, counting a file and a folder of the same name. */
+export function overlapping(changes: readonly { path: string }[], others: readonly { path: string }[]): string[] {
+  const exact = new Set(others.map((o) => o.path));
+  const folders = new Set(others.flatMap((o) => parentFolders(o.path)));
+  return changes
+    .map((c) => c.path)
+    .filter((path) => exact.has(path) || folders.has(path) || parentFolders(path).some((folder) => exact.has(folder)));
+}
+
+function parentFolders(path: string): string[] {
+  const parts = path.split('/');
+  return parts.slice(1).map((_, index) => parts.slice(0, index + 1).join('/'));
+}
+
+/** Ignored files aren’t in any restore point, so check the disk before putting a file in their place. */
+async function blockedByHiddenFiles(repo: Repository, files: readonly TreeChange[]): Promise<string[]> {
+  const created = files.filter((file) => file.oldMode === ABSENT && file.mode !== SUBMODULE);
+  const exists = await Promise.all(
+    created.map((file) =>
+      lstat(join(repo.root, file.path)).then(
+        (info) => !info.isDirectory(),
+        () => false,
+      ),
+    ),
+  );
+  return created.filter((_, index) => exists[index]).map((file) => file.path);
+}
+
+async function restoreFiles(repo: Repository, tree: string, files: readonly TreeChange[]): Promise<void> {
+  const root = await realpath(repo.root);
+  const relevant = files.filter((file) => file.mode !== SUBMODULE && file.oldMode !== SUBMODULE);
+  for (const file of relevant) {
+    if (file.mode === ABSENT) await removeFile(root, file.path);
+  }
+  const written = relevant.filter((file) => file.mode !== ABSENT);
+  if (written.length === 0) return;
+  await withTemporaryIndex(
+    repo,
+    async (env) => {
+      await runInternal(repo, ['read-tree', tree], { env });
+      await runInternal(repo, ['checkout-index', '--force', '-z', '--stdin'], {
+        env,
+        stdin: written.map((file) => file.path + '\0').join(''),
+      });
+    },
+    { empty: true },
+  );
+}
+
+async function removeFile(root: string, path: string): Promise<void> {
+  const target = join(root, path);
+  const folder = await realpath(dirname(target)).catch(() => null);
+  if (folder === null) return;
+  if (folder !== root && !folder.startsWith(root + sep)) {
+    throw new Error(`“${path}” is behind a link that leads outside the repository.`);
+  }
+  await rm(target, { force: true });
+  // Git doesn’t track folders, so remove the ones this leaves empty.
+  for (let parent = dirname(target); parent !== root; parent = dirname(parent)) {
+    try {
+      await rmdir(parent);
+    } catch {
+      return;
+    }
+  }
+}
+
+async function restoreIndex(repo: Repository, trees: PointTrees, now: Moment): Promise<void> {
+  if (trees.beforeIndex === null) return;
+  if (trees.afterIndex === null || now.indexTree === null || now.indexTree === trees.afterIndex) {
+    if (now.indexTree !== trees.beforeIndex) await runInternal(repo, ['read-tree', trees.beforeIndex]);
+    return;
+  }
+  // Something else was staged since. Put back only the entries the action changed.
+  const changes = await diffTrees(repo, trees.afterIndex, trees.beforeIndex);
+  if (changes.length === 0) return;
+  const removals = changes.filter((c) => c.mode === ABSENT);
+  const updates = changes.filter((c) => c.mode !== ABSENT);
+  const stdin = [...removals, ...updates].map((c) => `${c.mode} ${c.oid}\t${c.path}\0`).join('');
+  await runInternal(repo, ['update-index', '-z', '--index-info'], { stdin });
+}
+
+async function restoreRefs(repo: Repository, point: RestorePoint): Promise<void> {
+  const message = `git-ui: ${point.kind === 'undo' ? 'redo' : 'undo'} ${point.label}`;
+  const transaction = async (commands: string[]) => {
+    if (commands.length === 0) return;
+    await runInternal(repo, ['update-ref', '-m', message, '-z', '--stdin'], { stdin: commands.join('') });
+  };
+  await transaction(
+    point.refs
+      .filter((change) => change.before !== null)
+      .map((change) =>
+        change.after === null
+          ? `create ${change.ref}\0${change.before}\0`
+          : `update ${change.ref}\0${change.before}\0${change.after}\0`,
+      ),
+  );
+  // Move HEAD before deleting refs, because the current branch may be one of them.
+  if (point.before.headRef !== null) {
+    if (point.before.headRef !== point.after.headRef) {
+      await runInternal(repo, ['symbolic-ref', '-m', message, 'HEAD', point.before.headRef]);
+    }
+  } else if (point.before.headOid !== null) {
+    await runInternal(repo, ['update-ref', '--no-deref', '-m', message, 'HEAD', point.before.headOid]);
+  }
+  const deleted = point.refs.filter((change) => change.before === null);
+  await transaction(deleted.map((change) => `delete ${change.ref}\0${change.after}\0`));
+
+  for (const { ref } of deleted) {
+    if (!ref.startsWith('refs/heads/')) continue;
+    // Fails when the branch had no settings, which is fine.
+    await runInternal(repo, ['config', '--local', '--remove-section', `branch.${ref.slice(11)}`], {
+      okCodes: [0, 1, 5, 128],
+    });
+  }
+  const recreated = new Set(
+    point.refs.filter((c) => c.after === null && c.ref.startsWith('refs/heads/')).map((c) => c.ref.slice(11)),
+  );
+  for (const [branch, key, value] of point.settings) {
+    if (recreated.has(branch)) {
+      await runInternal(repo, ['config', '--local', '--add', `branch.${branch}.${key}`, value]);
+    }
+  }
+}

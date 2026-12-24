@@ -1,0 +1,61 @@
+# Git UI: Safe Visual Git
+
+Use Git from a friendly interface inside VS Code. See what every action will do before it runs, learn the command behind it, and undo it with one click.
+
+## What you can do
+
+- **See your history as a graph.** Every branch, tag and merge, with search and full keyboard support.
+- **Do everyday work without the terminal.** Stage, commit, amend, branch, merge, revert, fetch, pull and push.
+- **Preview before anything happens.** The preview lists the commits you'll get, the files likely to conflict, and the exact Git command with an explanation.
+- **Undo.** Git UI takes a restore point before each action on this computer. Undo puts back branches, staged changes and files, including new files that were never committed. Redo works too.
+- **Get through conflicts.** Git UI lists the files that need a decision, warns if conflict markers are left, and lets you finish or abort. A whole merge or rebase can be undone as one action.
+- **Choose your level.** Beginner mode explains each step and previews every action. Expert mode adds more options and previews only the risky ones.
+
+## Getting started
+
+1. Open a folder that contains a Git repository.
+2. Select the Git UI icon in the activity bar.
+3. Change a file, write a message, and commit.
+
+You need Git 2.25 or newer. Conflict prediction needs Git 2.38 or newer.
+
+## What undo can't do
+
+- **Pushes.** Other people may already have the commits. Revert them instead.
+- **Ignored files.** Restore points leave out files that `.gitignore` excludes.
+- **Large new files.** Untracked files over 10 MB are left out. Git UI warns you before discarding one, and you can change the limit.
+- **Changes made outside Git UI.** If a terminal command moved a branch, Git UI refuses to undo rather than guess.
+
+Restore points are stored inside your repository under `refs/worktree/git-ui/`. Git UI keeps the newest 50 and never pushes them. They do appear in `git log --all`.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `gitUi.mode` | `beginner` | How much guidance you get |
+| `gitUi.preview` | `auto` | When to preview an action |
+| `gitUi.restorePoints.maxFileSizeMB` | `10` | Size limit for untracked files in restore points |
+
+## Privacy
+
+Git UI has no telemetry. It runs the Git on your computer, and only uses the network when you fetch, pull, push or clone.
+
+## Development
+
+```sh
+npm install
+npm run build        # then press F5 in VS Code to try it
+npm run check        # types, lint, and all unit, integration and component tests
+npm run test:e2e     # runs the extension inside a separate copy of VS Code
+```
+
+| Folder | Contents |
+|---|---|
+| `src/core` | Git engine: running and parsing Git, planning actions, restore points |
+| `src/shared` | Types and logic used on both sides, such as the graph layout |
+| `src/host` | Answers the interface. Doesn't depend on VS Code, so tests can run it directly |
+| `src/vscode` | The thin layer that connects to VS Code |
+| `webview` | The interface, in React |
+| `test` | Unit, integration (real Git repositories), webview and end-to-end tests |
+
+To add an action, describe it in `src/shared/types.ts`, validate it in `src/host/validate.ts`, and plan it in `src/core/operations/planner.ts`. Preview, undo and error messages then work without extra code.

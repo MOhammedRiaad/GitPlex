@@ -1,0 +1,80 @@
+import { z } from 'zod';
+import type { WebviewMessage } from '../shared/protocol';
+
+/** Messages come from a web page, so check their shape before acting on them. */
+
+const text = z.string().max(100_000);
+const path = z
+  .string()
+  .min(1)
+  .max(10_000)
+  .refine((value) => !value.includes('\0') && !value.split(/[\\/]/).includes('..') && !/^([a-zA-Z]:|[\\/])/.test(value));
+const paths = z.array(path).min(1);
+const revision = z.string().min(1).max(1000).refine((value) => !value.startsWith('-') && !value.includes('\0'));
+const oid = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
+
+export const operationSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('stage'), paths }),
+  z.strictObject({ type: z.literal('unstage'), paths }),
+  z.strictObject({ type: z.literal('discard'), paths }),
+  z.strictObject({ type: z.literal('commit'), message: text, amend: z.boolean(), all: z.boolean() }),
+  z.strictObject({ type: z.literal('uncommit') }),
+  // Names are checked by the planner, which explains what's wrong with them.
+  z.strictObject({
+    type: z.literal('createBranch'),
+    name: text,
+    startPoint: revision.optional(),
+    checkout: z.boolean(),
+  }),
+  z.strictObject({ type: z.literal('switchBranch'), branch: revision }),
+  z.strictObject({ type: z.literal('trackBranch'), remoteBranch: revision }),
+  z.strictObject({ type: z.literal('checkoutCommit'), commit: oid }),
+  z.strictObject({ type: z.literal('renameBranch'), from: revision, to: text }),
+  z.strictObject({ type: z.literal('deleteBranch'), branch: revision, force: z.boolean() }),
+  z.strictObject({
+    type: z.literal('merge'),
+    source: revision,
+    strategy: z.enum(['auto', 'no-ff', 'ff-only', 'squash']),
+  }),
+  z.strictObject({ type: z.literal('revert'), commit: oid }),
+  z.strictObject({ type: z.literal('fetch'), prune: z.boolean() }),
+  z.strictObject({ type: z.literal('pull'), strategy: z.enum(['merge', 'rebase', 'ff-only']) }),
+  z.strictObject({ type: z.literal('push'), force: z.boolean(), remote: revision.optional() }),
+  z.strictObject({ type: z.literal('continue') }),
+  z.strictObject({ type: z.literal('abort') }),
+  z.strictObject({ type: z.literal('undo') }),
+  z.strictObject({ type: z.literal('redo') }),
+]);
+
+const empty = z.strictObject({});
+const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
+  z.strictObject({ kind: z.literal('request'), id: z.number().int(), method: z.literal(method), params });
+
+const messageSchema = z.discriminatedUnion('method', [
+  request('getState', empty),
+  request('getLog', z.strictObject({ limit: z.number().int().min(1).max(100_000) })),
+  request('getCommit', z.strictObject({ oid })),
+  request('plan', z.strictObject({ operation: operationSchema })),
+  request('execute', z.strictObject({ operation: operationSchema, fingerprint: z.string().max(100) })),
+  request(
+    'openDiff',
+    z.strictObject({
+      path,
+      origPath: path.optional(),
+      side: z.enum(['staged', 'unstaged', 'conflicted']).optional(),
+      commit: oid.optional(),
+    }),
+  ),
+  request('openGraph', empty),
+  request('setMode', z.strictObject({ mode: z.enum(['beginner', 'expert']) })),
+  request('selectRepository', empty),
+  request('initRepository', empty),
+  request('cloneRepository', empty),
+  request('showLog', empty),
+]);
+
+/** The message, or null when it isn’t one we know. */
+export function parseWebviewMessage(value: unknown): WebviewMessage | null {
+  const result = messageSchema.safeParse(value);
+  return result.success ? (result.data as WebviewMessage) : null;
+}

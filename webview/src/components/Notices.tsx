@@ -1,0 +1,54 @@
+import { Icon, IconButton } from './Icon';
+
+export interface Notice {
+  id: number;
+  tone: 'success' | 'info' | 'warning' | 'error';
+  message: string;
+  suggestion?: string | undefined;
+  canUndo?: boolean;
+  hasLog?: boolean;
+}
+
+const ICONS = { success: 'check', info: 'info', warning: 'warning', error: 'error' };
+
+/** The outcome of the last action. Stays until the next one, so there’s time to read it and undo. */
+export function Notices({
+  notices,
+  onDismiss,
+  onUndo,
+  onShowLog,
+}: {
+  notices: Notice[];
+  onDismiss: () => void;
+  onUndo: () => void;
+  onShowLog: () => void;
+}) {
+  return (
+    <div className="notices" role="status">
+      {notices.map((notice) => (
+        <div key={notice.id} className={`notice notice-${notice.tone}`}>
+          <Icon name={ICONS[notice.tone]} />
+          <div className="notice-text">
+            <p>{notice.message}</p>
+            {notice.suggestion && <p className="hint">{notice.suggestion}</p>}
+            {(notice.canUndo || notice.hasLog) && (
+              <p>
+                {notice.canUndo && (
+                  <button type="button" className="link" onClick={onUndo}>
+                    Undo
+                  </button>
+                )}
+                {notice.hasLog && (
+                  <button type="button" className="link" onClick={onShowLog}>
+                    Show log
+                  </button>
+                )}
+              </p>
+            )}
+          </div>
+          <IconButton icon="close" label="Dismiss" onClick={onDismiss} />
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,118 @@
+const assert = require('node:assert/strict');
+const vscode = require('vscode');
+
+async function until(description, check) {
+  const deadline = Date.now() + 20_000;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > deadline) throw new Error(`Timed out waiting until ${description}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+const tests = {
+  'activates and finds the repository'({ controller }) {
+    assert.ok(controller.repository);
+    assert.equal(controller.repository.name, 'project');
+  },
+
+  async 'registers every command it declares'({ extension }) {
+    const registered = new Set(await vscode.commands.getCommands(true));
+    for (const { command } of extension.packageJSON.contributes.commands) assert.ok(registered.has(command), command);
+  },
+
+  async 'loads the graph, which asks for history'({ requests }) {
+    await vscode.commands.executeCommand('gitUi.openGraph');
+    await until('the graph asks for history', () => requests.includes('getLog'));
+    const labels = vscode.window.tabGroups.all.flatMap((group) => group.tabs.map((tab) => tab.label));
+    assert.ok(labels.includes('Commit Graph'));
+  },
+
+  async 'shows both versions of a changed file'({ controller, ask }) {
+    await ask('openDiff', { path: 'README.md', side: 'unstaged' });
+    const tab = await until('the comparison opens', () => {
+      const active = vscode.window.tabGroups.activeTabGroup.activeTab;
+      return active?.input instanceof vscode.TabInputTextDiff && active;
+    });
+    const text = async (uri) => (await vscode.workspace.openTextDocument(uri)).getText().trim();
+    assert.equal(await text(tab.input.original), 'first');
+    assert.equal(await text(tab.input.modified), 'second');
+    assert.ok(controller.repository);
+  },
+
+  async 'notices edits and Git commands made elsewhere'({ controller, states }) {
+    const file = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'new.txt');
+    await vscode.workspace.fs.writeFile(file, Buffer.from('new'));
+    await until('the new file is listed', () =>
+      states.at(-1)?.repo?.unstaged.some((change) => change.path === 'new.txt'),
+    );
+    await controller.repository.run(['branch', 'made-elsewhere']);
+    await until('the new branch is listed', () =>
+      states.at(-1)?.repo?.refs.some((ref) => ref.name === 'made-elsewhere'),
+    );
+  },
+
+  async 'runs an action and undoes it'({ ask, states }) {
+    const perform = async (operation) => {
+      const planned = await ask('plan', { operation });
+      assert.ok(planned.ok, planned.problem);
+      return ask('execute', { operation, fingerprint: planned.plan.fingerprint });
+    };
+    assert.equal((await perform({ type: 'createBranch', name: 'topic', checkout: true })).status, 'done');
+    assert.equal(states.at(-1).repo.head.branch, 'topic');
+    assert.equal((await perform({ type: 'undo' })).status, 'done');
+    assert.equal(states.at(-1).repo.head.branch, 'main');
+  },
+
+  async 'opens the sidebar for undo from the command palette'({ requests }) {
+    requests.length = 0;
+    await vscode.commands.executeCommand('gitUi.undo');
+    // The sidebar loads, asks for the state, and then plans the undo it was handed.
+    await until('the sidebar plans the undo', () => requests.includes('getState') && requests.includes('plan'));
+  },
+
+  async 'remembers the mode'() {
+    await vscode.commands.executeCommand('gitUi.toggleMode');
+    assert.equal(vscode.workspace.getConfiguration('gitUi').get('mode'), 'expert');
+  },
+};
+
+exports.run = async function run() {
+  const extension = vscode.extensions.all.find((candidate) => candidate.packageJSON.name === 'git-ui');
+  assert.ok(extension, 'The extension is installed');
+  const { controller } = await extension.activate();
+
+  const requests = [];
+  const receive = controller.receive.bind(controller);
+  controller.receive = (message, post) => {
+    requests.push(message.method);
+    return receive(message, post);
+  };
+  const states = [];
+  const answers = new Map();
+  const post = (message) => {
+    if (message.kind === 'state') states.push(message.state);
+    if (message.kind === 'response') answers.set(message.id, message);
+  };
+  controller.connect(post, { primary: false });
+  let id = 0;
+  const ask = async (method, params) => {
+    await receive({ kind: 'request', id: ++id, method, params }, post);
+    const answer = answers.get(id);
+    assert.ok(answer?.ok, answer?.error?.message ?? `No answer to ${method}`);
+    return answer.result;
+  };
+
+  let failures = 0;
+  for (const [name, test] of Object.entries(tests)) {
+    try {
+      await test({ extension, controller, requests, states, ask });
+      console.log(`  ✓ ${name}`);
+    } catch (error) {
+      failures++;
+      console.error(`  ✗ ${name}\n`, error);
+    }
+  }
+  if (failures > 0) throw new Error(`${failures} end-to-end tests failed`);
+};

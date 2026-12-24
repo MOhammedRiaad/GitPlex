@@ -1,0 +1,163 @@
+import { copyFile, lstat, rm, stat, utimes } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import type { FileChange, InProgressKind } from '../../shared/types';
+import type { Repository } from '../git/repository';
+import type { RunOptions } from '../git/runner';
+
+/** One `branch.<name>.<key>` setting. */
+export type BranchSetting = [branch: string, key: string, value: string];
+
+/** Everything needed to return a repository to how it was at one point in time. */
+export interface Moment {
+  /** Full name of the checked-out branch, or null when HEAD is detached. */
+  headRef: string | null;
+  headOid: string | null;
+  /** Branches and tags, by full name. */
+  refs: Map<string, string>;
+  settings: BranchSetting[];
+  inProgress: InProgressKind | null;
+  /** Staged content, or null while there are unresolved conflicts. */
+  indexTree: string | null;
+  /** Content of the files on disk, including untracked ones but not ignored ones. */
+  worktreeTree: string;
+  /** Untracked files that were too large to include. */
+  skipped: string[];
+}
+
+/** Settings for our own bookkeeping, so it can’t trigger hooks or depend on user settings. */
+export const INTERNAL_CONFIG = [
+  '-c',
+  'core.hooksPath=/dev/null',
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  'core.safecrlf=false',
+  '-c',
+  'i18n.commitEncoding=UTF-8',
+] as const;
+
+export function runInternal(repo: Repository, args: readonly string[], options?: RunOptions) {
+  return repo.run([...INTERNAL_CONFIG, ...args], options);
+}
+
+/** Records the current state without changing any file, the index or any branch. */
+export async function captureMoment(repo: Repository, maxFileSize: number): Promise<Moment> {
+  const [status, refs, settings, inProgress] = await Promise.all([
+    repo.status(),
+    readRefs(repo),
+    readSettings(repo),
+    repo.inProgress(),
+  ]);
+  const { head, unstaged, conflicted } = status;
+  const { include, skipped } = await splitBySize(repo, untrackedPaths(unstaged), maxFileSize);
+  const hasEdits = conflicted.length > 0 || unstaged.some((file) => file.kind !== 'untracked');
+
+  const [indexTree, editedTree] = await Promise.all([
+    conflicted.length > 0 ? null : writeTree(repo),
+    hasEdits || include.length > 0 ? writeTree(repo, { hasEdits, untracked: include }) : null,
+  ]);
+  return {
+    headRef: head.branch === null ? null : `refs/heads/${head.branch}`,
+    headOid: head.oid,
+    refs,
+    settings,
+    inProgress,
+    indexTree,
+    // With no edits, the files on disk are what the index says.
+    worktreeTree: editedTree ?? indexTree!,
+    skipped,
+  };
+}
+
+async function readRefs(repo: Repository): Promise<Map<string, string>> {
+  const { stdout } = await repo.read([
+    'for-each-ref',
+    '--format=%(objectname) %(refname) %(symref)',
+    'refs/heads',
+    'refs/tags',
+  ]);
+  const refs = new Map<string, string>();
+  for (const line of stdout.split('\n')) {
+    const [oid, name, symref] = line.split(' ');
+    if (oid && name && !symref) refs.set(name, oid);
+  }
+  return refs;
+}
+
+async function readSettings(repo: Repository): Promise<BranchSetting[]> {
+  const { stdout } = await repo.read(['config', '--local', '-z', '--get-regexp', '^branch\\.'], { okCodes: [0, 1] });
+  const settings: BranchSetting[] = [];
+  for (const entry of stdout.split('\0')) {
+    const newline = entry.indexOf('\n');
+    const key = newline === -1 ? entry : entry.slice(0, newline);
+    const match = /^branch\.(.+)\.([^.]+)$/s.exec(key);
+    if (match) settings.push([match[1]!, match[2]!, newline === -1 ? 'true' : entry.slice(newline + 1)]);
+  }
+  return settings;
+}
+
+/** Writes the index as a tree, optionally with the edits and new files on disk added to it. */
+async function writeTree(
+  repo: Repository,
+  worktree?: { hasEdits: boolean; untracked: readonly string[] },
+): Promise<string> {
+  return withTemporaryIndex(repo, async (env) => {
+    if (worktree?.hasEdits) await runInternal(repo, ['add', '--update'], { env });
+    if (worktree && worktree.untracked.length > 0) {
+      const stdin = worktree.untracked.join('\0') + '\0';
+      await runInternal(repo, ['update-index', '--add', '-z', '--stdin'], { env, stdin });
+    }
+    return (await runInternal(repo, ['write-tree'], { env })).stdout.trim();
+  });
+}
+
+export function untrackedPaths(unstaged: readonly FileChange[]): string[] {
+  return unstaged.filter((file) => file.kind === 'untracked').map((file) => file.path);
+}
+
+/** Splits untracked files by whether a restore point includes them. */
+export async function splitBySize(
+  repo: Repository,
+  paths: readonly string[],
+  maxFileSize: number,
+): Promise<{ include: string[]; skipped: string[] }> {
+  const include: string[] = [];
+  const skipped: string[] = [];
+  await Promise.all(
+    paths.map(async (path) => {
+      // A trailing slash marks a nested repository, which can’t be stored as files.
+      if (path.endsWith('/')) return void skipped.push(path);
+      const info = await lstat(join(repo.root, path)).catch(() => null);
+      if (info) (info.size > maxFileSize ? skipped : include).push(path);
+    }),
+  );
+  return { include: include.sort(), skipped: skipped.sort() };
+}
+
+/** Runs `action` on a private copy of the index, so the real one is never touched. */
+export async function withTemporaryIndex<T>(
+  repo: Repository,
+  action: (env: Record<string, string>) => Promise<T>,
+  options: { empty?: boolean } = {},
+): Promise<T> {
+  const original = join(repo.gitDir, 'index');
+  const temporary = join(repo.gitDir, `git-ui-index-${randomUUID()}`);
+  if (!options.empty) {
+    const info = await stat(original).catch(() => null);
+    if (info) {
+      await copyFile(original, temporary);
+      // Git rechecks files that changed at or after the time the index was written. A copy looks
+      // newer than the original, which would hide a change made right after the last Git command.
+      const time = Math.floor(info.mtimeMs / 1000) - 1;
+      await utimes(temporary, time, time);
+    }
+  }
+  try {
+    return await action({ GIT_INDEX_FILE: temporary });
+  } finally {
+    await rm(temporary, { force: true });
+    await rm(`${temporary}.lock`, { force: true });
+  }
+}
+

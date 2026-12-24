@@ -1,0 +1,58 @@
+import type { FileChangeKind, HeadState } from '../../../src/shared/types';
+
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['year', 31_536_000],
+  ['month', 2_592_000],
+  ['week', 604_800],
+  ['day', 86_400],
+  ['hour', 3600],
+  ['minute', 60],
+];
+const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+
+export function timeAgo(unixSeconds: number, now = Date.now()): string {
+  const elapsed = Math.round(now / 1000) - unixSeconds;
+  for (const [unit, seconds] of UNITS) {
+    if (Math.abs(elapsed) >= seconds) return relative.format(-Math.trunc(elapsed / seconds), unit);
+  }
+  return 'just now';
+}
+
+export function fullDate(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+export function splitPath(path: string): { name: string; folder: string } {
+  const slash = path.lastIndexOf('/', path.length - 2);
+  return { name: path.slice(slash + 1), folder: slash === -1 ? '' : path.slice(0, slash) };
+}
+
+export const KIND_LABEL: Record<FileChangeKind, { letter: string; name: string }> = {
+  added: { letter: 'A', name: 'Added' },
+  modified: { letter: 'M', name: 'Modified' },
+  deleted: { letter: 'D', name: 'Deleted' },
+  renamed: { letter: 'R', name: 'Renamed' },
+  copied: { letter: 'C', name: 'Copied' },
+  typechange: { letter: 'T', name: 'Type changed' },
+  untracked: { letter: 'U', name: 'New' },
+  conflicted: { letter: '!', name: 'Conflict' },
+};
+
+/** Says in one sentence how the branch compares with its remote. */
+export function describeSync(head: HeadState, hasRemote: boolean): string {
+  if (!hasRemote) return 'This repository isn’t connected to a remote.';
+  if (head.branch === null) return 'You’re looking at a commit, not working on a branch.';
+  if (head.upstream === null) return 'This branch is only on your computer.';
+  if (head.upstreamGone) return `“${head.upstream}” was deleted from the remote.`;
+  const { ahead, behind } = head;
+  if (ahead > 0 && behind > 0) {
+    return `You have ${plural(ahead, 'commit')} to push, and the remote has ${plural(behind, 'new commit')}.`;
+  }
+  if (ahead > 0) return `You have ${plural(ahead, 'commit')} to push.`;
+  if (behind > 0) return `The remote has ${plural(behind, 'new commit')}.`;
+  return `Up to date with ${head.upstream}.`;
+}

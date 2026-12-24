@@ -1,0 +1,21 @@
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { isInsideGitFolder, isOwnGitFile } from '../../src/host/watching';
+
+describe('deciding which file changes matter', () => {
+  // A folder name like this once made every change look like our own.
+  const root = join('/work', 'git-ui-project');
+
+  it('separates the .git folder from the project', () => {
+    expect(isInsideGitFolder(root, join(root, '.git', 'index'))).toBe(true);
+    expect(isInsideGitFolder(root, join(root, 'src', 'a.ts'))).toBe(false);
+    expect(isInsideGitFolder(root, join(root, '.github', 'ci.yml'))).toBe(false);
+  });
+
+  it('ignores only locks and temporary indexes', () => {
+    expect(isOwnGitFile(join(root, '.git', 'index.lock'))).toBe(true);
+    expect(isOwnGitFile(join(root, '.git', 'git-ui-index-123'))).toBe(true);
+    expect(isOwnGitFile(join(root, '.git', 'refs', 'heads', 'git-ui'))).toBe(false);
+    expect(isOwnGitFile(join(root, '.git', 'HEAD'))).toBe(false);
+  });
+});

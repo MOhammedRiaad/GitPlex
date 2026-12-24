@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { operationSchema, parseWebviewMessage } from '../../src/host/validate';
+import type { OperationRequest } from '../../src/shared/types';
+import { OID } from '../helpers/state';
+
+const message = (method: string, params: unknown) => ({ kind: 'request', id: 1, method, params });
+
+describe('operation messages', () => {
+  const valid: OperationRequest[] = [
+    { type: 'stage', paths: ['a b.txt', '-dash', 'dir/ü.txt', '..hidden'] },
+    { type: 'unstage', paths: ['a'] },
+    { type: 'discard', paths: ['a'] },
+    { type: 'commit', message: '', amend: true, all: false },
+    { type: 'uncommit' },
+    { type: 'createBranch', name: '', checkout: true },
+    { type: 'createBranch', name: 'x', startPoint: OID('a'), checkout: false },
+    { type: 'switchBranch', branch: 'a/b' },
+    { type: 'trackBranch', remoteBranch: 'origin/a' },
+    { type: 'checkoutCommit', commit: OID('a') },
+    { type: 'renameBranch', from: 'a', to: '' },
+    { type: 'deleteBranch', branch: 'a', force: false },
+    { type: 'merge', source: 'a', strategy: 'squash' },
+    { type: 'revert', commit: 'a'.repeat(64) },
+    { type: 'fetch', prune: true },
+    { type: 'pull', strategy: 'rebase' },
+    { type: 'push', force: false, remote: 'origin' },
+    { type: 'continue' },
+    { type: 'abort' },
+    { type: 'undo' },
+    { type: 'redo' },
+  ];
+  it.each(valid)('accepts $type', (operation) => {
+    expect(parseWebviewMessage(message('plan', { operation }))).not.toBeNull();
+  });
+
+  it.each([
+    ['an unknown type', { type: 'exec', command: 'x' }],
+    ['no files', { type: 'stage', paths: [] }],
+    ['a path outside the repository', { type: 'discard', paths: ['../secret'] }],
+    ['a hidden way outside', { type: 'discard', paths: ['a\\..\\..\\secret'] }],
+    ['an absolute path', { type: 'discard', paths: ['/etc/passwd'] }],
+    ['a drive path', { type: 'discard', paths: ['C:\\x'] }],
+    ['an option instead of a branch', { type: 'switchBranch', branch: '--orphan' }],
+    ['an option instead of a remote', { type: 'push', force: false, remote: '--mirror' }],
+    ['an option instead of a source', { type: 'merge', source: '-X', strategy: 'auto' }],
+    ['a branch instead of an ID', { type: 'revert', commit: 'main' }],
+    ['an unknown strategy', { type: 'pull', strategy: 'octopus' }],
+    ['extra fields', { type: 'undo', force: true }],
+  ])('refuses %s', (_name, operation) => {
+    expect(operationSchema.safeParse(operation).success).toBe(false);
+  });
+});
+
+describe('other messages', () => {
+  it.each([
+    ['getState', {}],
+    ['getLog', { limit: 300 }],
+    ['getCommit', { oid: OID('b') }],
+    ['execute', { operation: { type: 'undo' }, fingerprint: 'x' }],
+    ['openDiff', { path: 'a', side: 'staged' }],
+    ['setMode', { mode: 'expert' }],
+    ['showLog', {}],
+  ])('accepts %s', (method, params) => {
+    expect(parseWebviewMessage(message(method, params))).toEqual(message(method, params));
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['text', 'getState'],
+    ['an unknown method', message('eval', {})],
+    ['a wrong limit', message('getLog', { limit: -1 })],
+    ['a wrong mode', message('setMode', { mode: 'god' })],
+    ['a missing id', { kind: 'request', method: 'getState', params: {} }],
+  ])('refuses %s', (_name, value) => {
+    expect(parseWebviewMessage(value)).toBeNull();
+  });
+});
