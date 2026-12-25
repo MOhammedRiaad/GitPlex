@@ -189,7 +189,7 @@ describe('finding the commit that changes belong to', () => {
 
   it('stops at a merge, and has nothing before the first commit', async () => {
     const empty = await TestRepo.create({ commit: false });
-    expect(await readOlderCommits(empty.repo)).toEqual({ commits: [], suggested: null });
+    expect(await readOlderCommits(empty.repo)).toEqual({ commits: [], suggested: null, oldestLocal: null });
     const test = await TestRepo.create();
     await test.git('switch', '--quiet', '-c', 'side');
     await test.commitFile('side.txt', '1\n');

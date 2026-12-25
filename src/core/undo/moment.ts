@@ -64,12 +64,12 @@ export function runInternal(repo: Repository, args: readonly string[], options?:
  *
  * An action can change which files Git ignores, for example with another .gitignore. Files that are
  * only ignored now, or not anymore, didn’t come or go. So after an action, `before` decides which of
- * them count.
+ * them count. `stays` names files that Git tracked, and only stops tracking.
  */
 export async function captureMoment(
   repo: Repository,
   maxFileSize: number,
-  { also = [], before }: { also?: readonly string[]; before?: Moment | undefined } = {},
+  { also = [], stays = [], before }: { also?: readonly string[]; stays?: readonly string[]; before?: Moment | undefined } = {},
 ): Promise<Moment> {
   const [status, refs, settings, inProgress, stashes, bisect, hidden, ignored, ignoredSince] = await Promise.all([
     repo.status(),
@@ -85,7 +85,12 @@ export async function captureMoment(
   const { head, unstaged, conflicted } = status;
   const wasIgnored = isInside(before?.ignored ?? []);
   const untracked = untrackedPaths(unstaged).filter((path) => !wasIgnored(path));
-  const { include, skipped } = await splitBySize(repo, [...untracked, ...ignoredSince, ...also], maxFileSize);
+  const [{ include: limited, skipped }, kept] = await Promise.all([
+    splitBySize(repo, [...untracked, ...ignoredSince, ...also].filter((path) => !stays.includes(path)), maxFileSize),
+    // These were in restore points before, whatever their size is.
+    splitBySize(repo, stays, Infinity),
+  ]);
+  const include = [...limited, ...kept.include];
   const hasEdits = conflicted.length > 0 || unstaged.some((file) => file.kind !== 'untracked');
 
   const [indexTree, editedTree] = await Promise.all([

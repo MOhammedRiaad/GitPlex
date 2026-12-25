@@ -7,6 +7,8 @@ import { SUBMODULE } from '../git/trees';
 import type { SubmoduleFacts } from '../git/submodules';
 import { changedFile, isLinesRequest, linesSide } from './planLines';
 import type { VersionFacts } from './planVersion';
+import { type IgnoreFacts, readIgnoring } from '../git/ignoring';
+import type { PatchFacts } from '../git/patchFiles';
 import { type FilesInTheWay, findFilesInTheWay, NOTHING_IN_THE_WAY } from './filesInTheWay';
 import { defaultFolder, type FolderFacts } from './planWorktrees';
 import { splitRemoteBranch } from './planning';
@@ -64,6 +66,10 @@ export interface PlanContext {
   inTheWay: FilesInTheWay;
   /** The files to get from another commit. */
   version: VersionFacts | null;
+  ignoring: IgnoreFacts | null;
+  patch: PatchFacts | null;
+  /** Whether the target is on the line of first parents, and didn’t come in with a merge. */
+  onMainLine: boolean;
   /** The folder to create or remove. */
   folder: FolderFacts | null;
   /** Files to commit that most servers refuse because of their size. */
@@ -111,6 +117,9 @@ export function emptyContext(state: RepoState): PlanContext {
     conflict: null,
     inTheWay: NOTHING_IN_THE_WAY,
     version: null,
+    ignoring: null,
+    patch: null,
+    onMainLine: false,
     folder: null,
     huge: [],
     submodules: [],
@@ -134,8 +143,9 @@ export async function buildContext(
   state: RepoState,
   request: OperationRequest,
   maxFileSize: number,
+  known: Partial<PlanContext> = {},
 ): Promise<PlanContext> {
-  const context = { ...emptyContext(state), ...(await setupContext(repo, state, request)), gitVersion: repo.gitVersion };
+  const context = { ...emptyContext(state), ...known, ...(await setupContext(repo, state, request)), gitVersion: repo.gitVersion };
   const head = state.head.oid;
   if (head && ['commit', 'uncommit'].includes(request.type)) {
     context.headCommit = await repo.commit(head);
@@ -287,6 +297,23 @@ export async function buildContext(
       context.rewritesPublished = published;
       break;
     }
+    case 'moveCommits': {
+      if (!head || !summary || !context.target!.inHead) break;
+      const own = [head, ...(summary.parents[0] ? [`^${summary.parents[0]}`] : [])];
+      const [moving, notPublished, line] = await Promise.all([
+        repo.commits(own),
+        repo.commits([...own, '--not', '--remotes'], 1),
+        // Everything on that line from the target on. The last one is the target itself.
+        repo.read(['rev-list', '--first-parent', head, ...summary.parents.map((parent) => `^${parent}`)]),
+      ]);
+      context.outgoing = moving;
+      context.rewritesPublished = notPublished.total < moving.total;
+      context.onMainLine = line.stdout.trim().split('\n').at(-1) === summary.oid;
+      break;
+    }
+    case 'ignore':
+      context.ignoring = await readIgnoring(repo, request.path, request.shared);
+      break;
     case 'takeVersion': {
       if (!summary) break;
       const untracked = untrackedPaths(state.unstaged).filter((path) => request.paths.includes(path));
@@ -387,6 +414,7 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
     case 'takeVersion':
       return request.commit;
     case 'addToCommit':
+    case 'moveCommits':
       return request.commit || null;
     case 'bisectStart':
       return knownVersion(state, request.good.trim());

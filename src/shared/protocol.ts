@@ -12,6 +12,7 @@ import type {
   OlderCommits,
   OperationRequest,
   OperationResult,
+  PatchSource,
   PlanResult,
   ProjectSetup,
   Recovery,
@@ -88,6 +89,10 @@ export interface Methods {
   /** Shows a file with conflicts, to settle them place by place. */
   openConflict: [{ path: string }, null];
   openCompare: [{ left: string; right: string }, null];
+  /** Saves a patch where the user wants it. */
+  savePatch: [{ source: PatchSource }, null];
+  /** Lets the user pick a patch, and then plans to apply it. */
+  choosePatch: [Record<string, never>, null];
   openWorktree: [{ path: string }, null];
   openSetup: [Record<string, never>, null];
   /** Opens the folder of a submodule in its own window. */

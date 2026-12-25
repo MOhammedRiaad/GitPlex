@@ -234,7 +234,12 @@ export interface OlderCommits {
   commits: CommitSummary[];
   /** The newest one that touched the same lines, or null when there’s none among them. */
   suggested: string | null;
+  /** The oldest one that isn’t on a remote yet, or the newest commit when there’s no remote. */
+  oldestLocal: string | null;
 }
+
+/** What a patch is made from. `after` is the commit before the first one. Without it, only `last`. */
+export type PatchSource = { staged: true } | { last: string; after: string | null };
 
 /** Another repository inside this one, which Git calls a submodule. */
 export interface Submodule {
@@ -479,6 +484,12 @@ export type OperationRequest =
   | { type: 'splitCommit'; commit: string; paths: string[]; lines?: ChosenLines[]; first: string; second: string }
   /** Adds what’s staged to a commit that’s already there. Empty until one is chosen. */
   | { type: 'addToCommit'; commit: string }
+  /** Moves `commit` and everything newer to a new branch. Empty until one is chosen. */
+  | { type: 'moveCommits'; commit: string; name: string }
+  /** `file` is one that was picked before. Commits keep their messages and authors. */
+  | { type: 'applyPatch'; file: string; as: 'commits' | 'changes' }
+  /** `pattern` is one of the choices for the path. Without `shared`, only this computer gets the rule. Folders end with a slash. */
+  | { type: 'ignore'; path: string; pattern: string; shared: boolean }
   /** Gets files as they are in another commit. */
   | { type: 'takeVersion'; commit: string; paths: string[] }
   /** `untracked` includes new files. With `paths`, only those files, whether they’re new or not. */

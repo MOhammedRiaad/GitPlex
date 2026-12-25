@@ -119,6 +119,26 @@
         "category": "Git UI"
       },
       {
+        "command": "gitUi.moveCommits",
+        "title": "Move Commits to a New Branch",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.ignore",
+        "title": "Ignore or Stop Tracking",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.applyPatch",
+        "title": "Apply a Patch",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.savePatch",
+        "title": "Save Staged Changes as a Patch",
+        "category": "Git UI"
+      },
+      {
         "command": "gitUi.fileHistory",
         "title": "Show File History",
         "category": "Git UI"
@@ -189,9 +209,19 @@
           "group": "2_tools@2"
         },
         {
-          "command": "gitUi.openSetup",
+          "command": "gitUi.moveCommits",
           "when": "view == gitUi.sidebar",
           "group": "2_tools@3"
+        },
+        {
+          "command": "gitUi.applyPatch",
+          "when": "view == gitUi.sidebar",
+          "group": "2_tools@4"
+        },
+        {
+          "command": "gitUi.openSetup",
+          "when": "view == gitUi.sidebar",
+          "group": "2_tools@5"
         }
       ],
       "explorer/context": [
@@ -204,6 +234,16 @@
           "command": "gitUi.blame",
           "when": "resourceScheme == file && !explorerResourceIsFolder",
           "group": "4_timeline@10"
+        },
+        {
+          "command": "gitUi.ignore",
+          "when": "resourceScheme == file && !explorerResourceIsRoot",
+          "group": "7_modification@9"
+        },
+        {
+          "command": "gitUi.applyPatch",
+          "when": "resourceScheme == file && resourceExtname =~ /^\\.(patch|diff)$/",
+          "group": "4_timeline@11"
         }
       ],
       "editor/context": [

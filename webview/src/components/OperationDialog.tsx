@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { KeepChanges, OperationPlan, OperationRequest } from '../../../src/shared/types';
 import { patchLines, timeAgo } from '../lib/format';
+import { ignoreChoices } from '../../../src/shared/ignoreChoices';
 import { useClient } from '../lib/host';
 import type { FormLists } from '../lib/operations';
 import { CommitChoice } from './CommitChoice';
@@ -40,6 +41,9 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   rebase: 'Edit commits',
   splitCommit: 'Split a commit',
   addToCommit: 'Add changes to a commit',
+  moveCommits: 'Move commits to a new branch',
+  applyPatch: 'Apply a patch',
+  ignore: 'Ignore files',
   bisectStart: 'Find the commit that broke something',
   addWorktree: 'Open a branch in its own folder',
   addSubmodule: 'Add a repository inside this one',
@@ -63,6 +67,9 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   uncommit: 'undo',
   splitCommit: 'split-commit',
   addToCommit: 'add-to-commit',
+  moveCommits: 'move-branch',
+  applyPatch: 'code:diff',
+  ignore: 'code:eye-closed',
   takeVersion: 'code:insert',
   createBranch: 'branch',
   switchBranch: 'branch',
@@ -250,6 +257,7 @@ function startsEmpty(operation: OperationRequest): boolean {
   switch (operation.type) {
     case 'createBranch':
     case 'renameBranch':
+    case 'moveCommits':
     case 'bisectStart':
     case 'addSubmodule':
     case 'trackLargeFiles':
@@ -522,7 +530,48 @@ function renderFields(
         </>
       );
     case 'addToCommit':
-      return <CommitChoice commit={operation.commit} onChange={(commit) => change({ ...operation, commit })} />;
+      return <CommitChoice kind="add" commit={operation.commit} onChange={(commit) => change({ ...operation, commit })} />;
+    case 'moveCommits':
+      return (
+        <>
+          <TextField label="Name for the new branch" value={operation.name} onChange={(name) => change({ ...operation, name })} />
+          <CommitChoice kind="move" commit={operation.commit} onChange={(commit) => change({ ...operation, commit })} />
+        </>
+      );
+    case 'applyPatch':
+      return (
+        <Choice
+          label="How to add it"
+          value={operation.as}
+          onChange={(as) => change({ ...operation, as })}
+          options={[
+            ['commits', 'As commits'],
+            ['changes', 'As changes to commit myself'],
+          ]}
+        />
+      );
+    case 'ignore':
+      return (
+        <>
+          <Choice
+            label="What to ignore"
+            value={operation.pattern}
+            onChange={(pattern) => change({ ...operation, pattern })}
+            options={ignoreChoices(operation.path).map(({ pattern, label }) => [pattern, label] as const)}
+          />
+          {expert && (
+            <Choice
+              label="For whom"
+              value={operation.shared ? 'everyone' : 'me'}
+              onChange={(who) => change({ ...operation, shared: who === 'everyone' })}
+              options={[
+                ['everyone', 'Everyone on this project (.gitignore)'],
+                ['me', 'Only this computer'],
+              ]}
+            />
+          )}
+        </>
+      );
     case 'stash':
       return (
         <>

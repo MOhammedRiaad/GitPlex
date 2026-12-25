@@ -19,6 +19,9 @@ First version.
 - Compare two branches, tags or commits, and get single files from another version
 - Add staged changes to an older commit (fixup), with a suggestion for the right one
 - Keep ignored files that another branch would replace
+- Ignore files, for everyone or only on your computer, and stop tracking ones that were committed by mistake
+- Move commits from the wrong branch to a new one
+- Save commits or staged changes as a patch, and apply patches from others
 - Recover earlier versions of files, and commits that no branch holds anymore
 - Stage, unstage or discard single lines
 - Find the commit that broke something (bisect), one question at a time

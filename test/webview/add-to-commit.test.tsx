@@ -24,7 +24,7 @@ const start = async (user: ReturnType<typeof show>) => {
 
 describe('adding to an older commit', () => {
   it('starts with the commit that has the same lines', async () => {
-    const host = both({ commits, suggested: OID('b') });
+    const host = both({ commits, suggested: OID('b'), oldestLocal: null });
     const user = show(<App view="sidebar" />, host);
     const dialog = await start(user);
     await waitFor(() => expect(dialog.getByLabelText('Which commit')).toHaveValue(OID('b')));
@@ -34,7 +34,7 @@ describe('adding to an older commit', () => {
   });
 
   it('asks when it can’t tell', async () => {
-    const host = both({ commits, suggested: null });
+    const host = both({ commits, suggested: null, oldestLocal: null });
     const user = show(<App view="sidebar" />, host);
     const dialog = await start(user);
     expect(await dialog.findByText('Choose the commit these changes belong to.')).toBeVisible();
@@ -48,7 +48,7 @@ describe('adding to an older commit', () => {
   });
 
   it('isn’t offered without staged changes, during a merge or while amending', async () => {
-    const host = both({ commits, suggested: null }, { staged: [] });
+    const host = both({ commits, suggested: null, oldestLocal: null }, { staged: [] });
     show(<App view="sidebar" />, host);
     await screen.findByRole('heading', { name: 'project' });
     const offer = () => screen.queryByRole('button', { name: 'Add to an older commit' });
@@ -66,7 +66,7 @@ describe('adding to an older commit', () => {
       getState: () => ready({ staged }),
       getLog: () => ({ commits: [commit({ parents: [OID('d')] }), commit({ oid: OID('d'), parents: [], subject: 'Far back' })], hasMore: false }),
       getCommit: () => details,
-      getOlderCommits: () => ({ commits, suggested: OID('b') }),
+      getOlderCommits: () => ({ commits, suggested: OID('b'), oldestLocal: null }),
       plan: () => ({ ok: true, plan: plan({ confirmLabel: 'Go' }), needsConfirm: false }),
     });
     const user = show(<App view="graph" />, host);

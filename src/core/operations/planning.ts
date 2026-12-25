@@ -30,8 +30,10 @@ export interface PlannedOperation {
   rollback?: string[][];
   /** The commit to go back to then, with what’s staged as it was. */
   returnTo?: string;
-  /** A file to write before the steps run. */
+  /** A file to write before the steps run. The path starts at the top of the project, or is a full one. */
   writes?: { path: string; content: Buffer };
+  /** Files that Git stops tracking. Without this, restore points would take them for deleted. */
+  staysOnDisk?: string[];
   /** Ignored files that the restore point needs too. */
   alsoCapture?: string[];
 }
@@ -60,16 +62,19 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
   rollback?: string[][];
   returnTo?: string;
   writes?: { path: string; content: Buffer };
+  staysOnDisk?: string[];
+  /** Identifies content that the plan depends on and doesn’t show. */
+  seal?: string;
   state: RepoState;
 }
 
 export function accept(draft: Draft): Planned {
-  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, deletes, rollback, returnTo, writes, state, warnings = [], ...rest } = draft;
+  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, deletes, rollback, returnTo, writes, staysOnDisk, seal, state, warnings = [], ...rest } = draft;
   const plan = { ...rest, warnings };
   return {
     ok: true,
     operation: {
-      plan: { ...plan, fingerprint: fingerprint(plan, state.head, script) },
+      plan: { ...plan, fingerprint: fingerprint(plan, state.head, script, seal) },
       label: label ?? draft.title,
       doneMessage,
       restorePoint,
@@ -81,6 +86,7 @@ export function accept(draft: Draft): Planned {
       ...(rollback ? { rollback } : {}),
       ...(returnTo ? { returnTo } : {}),
       ...(writes ? { writes } : {}),
+      ...(staysOnDisk ? { staysOnDisk } : {}),
     },
   };
 }

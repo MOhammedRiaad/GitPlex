@@ -165,6 +165,11 @@ export class Repository {
     return null;
   }
 
+  /** Whether commits from a patch are being added. That isn’t something this extension leaves halfway. */
+  applying(): Promise<boolean> {
+    return exists(join(this.gitDir, 'rebase-apply/applying'));
+  }
+
   /** Newest first. */
   async stashes(): Promise<StoredStash[]> {
     // Most repositories have none, and looking for the file is much cheaper than starting Git.
@@ -392,11 +397,13 @@ export class Repository {
   }
 
   /** File contents at a revision. An empty revision means the index. */
-  async blob(revision: string, path: string): Promise<Buffer> {
-    const { stdout } = await this.runner.runBuffer(this.root, ['cat-file', '--filters', `${revision}:${path}`], {
-      env: { GIT_OPTIONAL_LOCKS: '0' },
-    });
-    return stdout;
+  blob(revision: string, path: string): Promise<Buffer> {
+    return this.readBuffer(['cat-file', '--filters', `${revision}:${path}`]);
+  }
+
+  /** Output that isn’t necessarily text. */
+  async readBuffer(args: readonly string[]): Promise<Buffer> {
+    return (await this.runner.runBuffer(this.root, args, { env: { GIT_OPTIONAL_LOCKS: '0' } })).stdout;
   }
 }
 

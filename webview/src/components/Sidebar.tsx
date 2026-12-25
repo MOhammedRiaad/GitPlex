@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { formatCommand } from '../../../src/shared/quote';
 import type { DiffSide } from '../../../src/shared/protocol';
 import type { FileChange, LineSide, Mode, RepoState } from '../../../src/shared/types';
+import { ignoreChoices } from '../../../src/shared/ignoreChoices';
 import { describeSync, plural } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
@@ -37,7 +38,10 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
       <Worktrees repo={repo} beginner={beginner} />
       <Recover repo={repo} />
       <footer>
-        <SetupLink sparse={repo.sparse} />
+        <div className="footer-links">
+          <SetupLink sparse={repo.sparse} />
+          {!beginner && <PatchLink />}
+        </div>
         <ModeSwitch mode={mode} />
       </footer>
     </main>
@@ -183,6 +187,17 @@ function SetupLink({ sparse }: { sparse: boolean }) {
       </button>
       {sparse && <p className="hint">Only some folders of this project are on your disk. You can change that in the setup.</p>}
     </>
+  );
+}
+
+function PatchLink() {
+  const client = useClient();
+  const { busy, report } = useOperations();
+  return (
+    <button type="button" className="link" disabled={busy} onClick={() => void client.request('choosePatch', {}).catch(report)}>
+      <Icon name="code:diff" />
+      Apply a patch
+    </button>
   );
 }
 
@@ -342,6 +357,12 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
     verb: 'Discard changes in',
     run: (f) => void start({ type: 'discard', paths: [f.path] }),
   };
+  const ignore: FileAction = {
+    icon: 'code:eye-closed',
+    verb: 'Ignore',
+    run: ({ path }) => void start({ type: 'ignore', path, pattern: ignoreChoices(path)[0]?.pattern ?? '', shared: true }),
+    applies: (file) => file.kind === 'untracked' && file.path !== '.gitignore',
+  };
 
   if (staged.length + unstaged.length === 0) {
     if (conflicted.length > 0) return null;
@@ -412,7 +433,7 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
             label="Files not staged"
             files={unstaged}
             onOpen={openFrom('unstaged')}
-            actions={[chooseLines('unstaged'), discard, stage]}
+            actions={[chooseLines('unstaged'), ignore, discard, stage]}
             disabled={busy}
           />
         </Group>

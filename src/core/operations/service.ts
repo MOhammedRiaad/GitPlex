@@ -1,5 +1,5 @@
-import { rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import type {
   Blame,
   CommitSummary,
@@ -15,6 +15,7 @@ import type {
   OperationPlan,
   OperationRequest,
   OperationResult,
+  PatchSource,
   PlanResult,
   ProjectSetup,
   Recovery,
@@ -33,6 +34,7 @@ import { changeHook, readHooks } from '../git/hooks';
 import { missingSubmodules } from '../git/submodules';
 import { ABSENT, diffTrees, SUBMODULE } from '../git/trees';
 import { readWorktrees } from '../git/worktrees';
+import { type PatchFile, readPatchFile, writePatch } from '../git/patchFiles';
 import { captureMoment, type Moment } from '../undo/moment';
 import {
   nextRedo,
@@ -67,6 +69,7 @@ const FILE_ACTIONS = new Set<OperationRequest['type']>([
   'restoreFiles',
   'takeVersion',
   'deleteIgnored',
+  'ignore',
 ]);
 /**
  * Makes a name such as “[a].txt” mean that file and not a pattern. Only for actions that name files,
@@ -94,6 +97,8 @@ export function needsConfirmation(risk: Risk, mode: Mode, preview: PreviewSettin
 export class OperationService {
   readonly points: RestorePointStore;
   private queue: Promise<unknown> = Promise.resolve();
+  /** Patches that the user picked. Messages from the interface can’t name any other file. */
+  private readonly picked = new Set<string>();
 
   constructor(
     private readonly repo: Repository,
@@ -184,6 +189,18 @@ export class OperationService {
     return readLineHistory(this.repo, range, limit);
   }
 
+  /** Changes or commits as a file for someone else. */
+  patch(source: PatchSource): Promise<PatchFile> {
+    return writePatch(this.repo, source);
+  }
+
+  /** The action that adds a patch, as commits if it has any. */
+  async patchRequest(file: string): Promise<OperationRequest> {
+    this.picked.add(file);
+    const { commits } = await readPatchFile(this.repo, file);
+    return { type: 'applyPatch', file, as: commits.length > 0 ? 'commits' : 'changes' };
+  }
+
   setup(): Promise<ProjectSetup> {
     return readSetup(this.repo);
   }
@@ -259,7 +276,8 @@ export class OperationService {
   private async prepare(request: OperationRequest): Promise<Prepared> {
     if (request.type === 'undo' || request.type === 'redo') return this.prepareReversal(request.type);
     const state = await this.state();
-    const context = await buildContext(this.repo, state, request, this.options.maxFileSize());
+    const patch = request.type === 'applyPatch' && this.picked.has(request.file) ? await readPatchFile(this.repo, request.file) : null;
+    const context = await buildContext(this.repo, state, request, this.options.maxFileSize(), { patch });
     if (request.type === 'restoreFiles') context.recovery = await this.findRecovery(request.entry);
     const planned = planOperation(request, context);
     if (!planned.ok) return planned;
@@ -280,7 +298,11 @@ export class OperationService {
     let failure: unknown = null;
     try {
       const { writes } = operation;
-      if (writes) await writeFile(join(this.repo.root, writes.path), writes.content);
+      if (writes) {
+        const target = resolve(this.repo.root, writes.path);
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, writes.content);
+      }
       const env = await this.environment(request, operation);
       const { okCodes } = operation;
       for (const { args } of operation.plan.steps) {
@@ -290,7 +312,7 @@ export class OperationService {
         await this.repo.run(args, { signal, env: { ...env, ...literal }, stdin, okCodes });
       }
       // “force” only means that a missing file is fine. Folders are never in this list.
-      for (const path of operation.deletes ?? []) await rm(join(this.repo.root, path), { force: true });
+      for (const path of operation.deletes ?? []) await rm(resolve(this.repo.root, path), { force: true });
       if (operation.hook) await changeHook((await readHooks(this.repo)).folder, operation.hook);
     } catch (error) {
       failure = error;
@@ -301,14 +323,17 @@ export class OperationService {
     if (failure !== null && before) await this.cleanUp(request, operation, before);
     let undoable = false;
     if (before) {
-      const after = await this.capture({ before });
+      const after = await this.capture({ before, stays: operation.staysOnDisk ?? [] });
       undoable = await this.record(request, operation.label, before, after);
+      if (failure === null && request.type === 'applyPatch' && sameMoment(before, after)) {
+        return { status: 'done', message: 'You already have these changes, so nothing is different.', undoable };
+      }
     }
     if (failure === null) return { status: 'done', message: operation.doneMessage, undoable };
 
     const [{ conflicted }, inProgress] = await Promise.all([this.repo.status(), this.repo.inProgress()]);
     // Squash merges and stashes can conflict too, but Git doesn’t count them as in progress.
-    if (conflicted.length > 0 && (inProgress !== null || ['merge', 'applyStash'].includes(request.type))) {
+    if (conflicted.length > 0 && (inProgress !== null || ['merge', 'applyStash', 'applyPatch'].includes(request.type))) {
       return {
         status: 'conflicts',
         message: 'Some files changed in both places. Choose what to keep in each one.',
@@ -316,12 +341,12 @@ export class OperationService {
       };
     }
     return (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeEmptyHalf(request, failure) ??
-      describeAdding(request, failure) ?? describeFailure(failure);
+      describeAdding(request, failure) ?? describePatch(request, failure) ?? describeFailure(failure);
   }
 
   /** Takes back what the first steps of a failed action did, where they’d leave the user in a strange place. */
   private async cleanUp(request: OperationRequest, operation: PlannedOperation, before: Moment): Promise<void> {
-    if (operation.rollback && before.inProgress === null && (await this.repo.inProgress()) !== null) {
+    if (operation.rollback && before.inProgress === null && ((await this.repo.inProgress()) !== null || (await this.repo.applying()))) {
       for (const args of operation.rollback) await this.repo.run(args);
     }
     const { returnTo } = operation;
@@ -406,7 +431,7 @@ export class OperationService {
     const points = await this.points.list();
     const point = type === 'undo' ? nextUndo(points) : nextRedo(points);
     if (!point) return { ok: false, problem: `There’s nothing to ${type}.` };
-    const check = await prepareReversal(this.repo, point, await this.capture());
+    const check = await prepareReversal(this.repo, point, await this.capture({ stays: await this.trackedAgain(point) }));
     if (!check.ok) return check;
     const { reversal } = check;
     if (type === 'redo' && reversal.edited.length > 0) {
@@ -421,6 +446,17 @@ export class OperationService {
       plan: await this.planReversal(type, reversal),
       run: () => (type === 'undo' ? this.undo(reversal) : this.redo(reversal)),
     };
+  }
+
+  /** Files that are on disk, that Git tracks again after the reversal. Until then it may ignore them. */
+  private async trackedAgain({ trees }: RestorePoint): Promise<string[]> {
+    if (!trees.beforeIndex || !trees.afterIndex) return [];
+    const [index, files] = await Promise.all([
+      diffTrees(this.repo, trees.afterIndex, trees.beforeIndex),
+      diffTrees(this.repo, trees.afterWorktree, trees.beforeWorktree),
+    ]);
+    const changes = new Set(files.map(({ path }) => path));
+    return index.filter(({ path, oldMode, mode }) => oldMode === ABSENT && mode !== SUBMODULE && !changes.has(path)).map(({ path }) => path);
   }
 
   private async planReversal(type: 'undo' | 'redo', { point, files, edited, now }: Reversal): Promise<OperationPlan> {
@@ -524,6 +560,14 @@ function describeAdding(request: OperationRequest, error: unknown): OperationRes
     'Choose a newer commit, or make a new one.',
     error.stderr,
   );
+}
+
+function describePatch(request: OperationRequest, error: unknown): OperationResult | null {
+  if (request.type !== 'applyPatch' || !(error instanceof GitError)) return null;
+  if (!['conflicts', 'unknown'].includes(error.kind)) return null;
+  return request.as === 'commits'
+    ? failed('The patch doesn’t fit your files, so nothing changed.', 'Try it as changes instead. Then you can settle the places that don’t fit.', error.stderr)
+    : failed('The patch doesn’t fit your files, so nothing changed.', 'It may be for another version of the project. Try it on the branch it was made for.', error.stderr);
 }
 
 function describeFailure(error: unknown): OperationResult {

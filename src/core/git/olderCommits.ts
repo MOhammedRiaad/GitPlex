@@ -11,12 +11,21 @@ const MAX_RANGES = 50;
 /** The commits that staged changes can be added to, newest first, and the one they most likely belong to. */
 export async function readOlderCommits(repo: Repository): Promise<OlderCommits> {
   const { head, staged } = await repo.status();
-  if (!head.oid) return { commits: [], suggested: null };
+  if (!head.oid) return { commits: [], suggested: null, oldestLocal: null };
   const { items } = await repo.commits(['--first-parent', head.oid], MAX_COMMITS);
   // Git can’t build a merge again, so nothing behind one can change.
   const merge = items.findIndex((commit) => commit.parents.length > 1);
   const commits = merge === -1 ? items : items.slice(0, Math.max(merge, 1));
-  return { commits, suggested: await suggest(repo, commits, staged) };
+  const [suggested, oldestLocal] = await Promise.all([suggest(repo, commits, staged), findOldestLocal(repo, commits)]);
+  return { commits, suggested, oldestLocal };
+}
+
+/** Where the commits begin that nobody else has. */
+async function findOldestLocal(repo: Repository, commits: readonly CommitSummary[]): Promise<string | null> {
+  if ((await repo.remotes()).length === 0) return commits[0]?.oid ?? null;
+  const { items } = await repo.commits(['--first-parent', commits[0]!.oid, '--not', '--remotes'], MAX_COMMITS);
+  const local = new Set(items.map((commit) => commit.oid));
+  return commits.findLast((commit) => local.has(commit.oid))?.oid ?? null;
 }
 
 /**

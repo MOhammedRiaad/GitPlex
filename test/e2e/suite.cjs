@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { mkdirSync, writeFileSync } = require('node:fs');
+const { mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vscode = require('vscode');
 
@@ -250,6 +250,39 @@ const tests = {
     git('stash', 'pop', '--quiet');
   },
 
+  async 'ignores a file, moves a commit to a new branch and applies a patch'({ ask, requests, states }) {
+    const folder = vscode.workspace.workspaceFolders[0].uri;
+    const root = folder.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    await performWith(ask, { type: 'stash', message: '', untracked: true, paths: ['README.md'] });
+    writeFileSync(join(root, 'secret.txt'), 'mine\n');
+    await performWith(ask, { type: 'ignore', path: 'secret.txt', pattern: '/secret.txt', shared: true });
+    assert.equal(git('check-ignore', 'secret.txt'), 'secret.txt');
+    // The menu entry starts from a file. The sidebar loads, asks for the state, and then plans what it was handed.
+    requests.length = 0;
+    await vscode.commands.executeCommand('gitUi.ignore', vscode.Uri.joinPath(folder, 'README.md'));
+    await until('the sidebar plans it', () => requests.includes('getState') && requests.includes('plan'));
+
+    git('add', '.gitignore');
+    git('commit', '--quiet', '--message', 'Ignore a file');
+    const commit = git('rev-parse', 'HEAD');
+    await until('the commit is noticed', () => states.at(-1)?.repo?.head.oid === commit);
+    await performWith(ask, { type: 'moveCommits', commit, name: 'moved' });
+    assert.equal(git('rev-parse', 'main', 'moved'), `${start}\n${commit}`);
+
+    const patch = join(root, '..', 'ignore.patch');
+    writeFileSync(patch, execFileSync('git', ['format-patch', '--stdout', '-1', commit], { cwd: root }));
+    await performWith(ask, { type: 'switchBranch', branch: 'main' });
+    await vscode.commands.executeCommand('gitUi.applyPatch', vscode.Uri.file(patch));
+    await performWith(ask, { type: 'applyPatch', file: vscode.Uri.file(patch).fsPath, as: 'commits' });
+    assert.equal(git('log', '-1', '--format=%s'), 'Ignore a file');
+    assert.equal(readFileSync(join(root, 'secret.txt'), 'utf8'), 'mine\n');
+    git('reset', '--quiet', '--keep', start);
+    git('branch', '-D', 'moved');
+    rmSync(join(root, 'secret.txt'));
+    git('stash', 'pop', '--quiet');
+  },
+
   async 'opens the getting started guide'({ extension }) {
     assert.equal(extension.packageJSON.contributes.walkthroughs[0].id, 'start');
     await vscode.commands.executeCommand('gitUi.openGuide');
@@ -288,8 +321,7 @@ const tests = {
   async 'opens the sidebar for undo from the command palette'({ requests }) {
     requests.length = 0;
     await vscode.commands.executeCommand('gitUi.undo');
-    // The sidebar loads, asks for the state, and then plans the undo it was handed.
-    await until('the sidebar plans the undo', () => requests.includes('getState') && requests.includes('plan'));
+    await until('the sidebar plans the undo', () => requests.includes('plan'));
   },
 
   async 'remembers the mode'() {

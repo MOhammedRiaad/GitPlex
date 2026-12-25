@@ -71,7 +71,7 @@ function Version({ label, value, refs, onChange }: { label: string; value: strin
 
 function Differences({ repo, left, right }: { repo: RepoState; left: string; right: string }) {
   const client = useClient();
-  const { start, busy } = useOperations();
+  const { start, busy, report } = useOperations();
   const [whole, setWhole] = useState(false);
   // Only moving a branch changes the answer, not every edited file.
   const tips = JSON.stringify(repo.refs.map((ref) => [ref.fullName, ref.oid]));
@@ -85,17 +85,32 @@ function Differences({ repo, left, right }: { repo: RepoState; left: string; rig
   return (
     <div className="compare-body">
       <p>{describe(names, onlyRight.total, onlyLeft.total, related)}</p>
-      {canMerge && (
-        <button
-          type="button"
-          className="secondary"
-          disabled={busy}
-          onClick={() => void start({ type: 'merge', source: branch.name, strategy: 'auto' })}
-        >
-          <Icon name="merge" />
-          Merge {names.right} into {names.left}
-        </button>
-      )}
+      <div className="button-row">
+        {canMerge && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => void start({ type: 'merge', source: branch.name, strategy: 'auto' })}
+          >
+            <Icon name="merge" />
+            Merge {names.right} into {names.left}
+          </button>
+        )}
+        {related && onlyRight.total > 0 && (
+          <button
+            type="button"
+            className="secondary"
+            title="A file that someone else can add to their copy of the project"
+            onClick={() =>
+              void client.request('savePatch', { source: { last: value.right.oid, after: value.left.oid } }).catch(report)
+            }
+          >
+            <Icon name="code:export" />
+            Save {plural(onlyRight.total, 'commit')} as a patch
+          </button>
+        )}
+      </div>
       <Commits title={`Only in ${names.right}`} page={onlyRight} open />
       <Commits title={`Only in ${names.left}`} page={onlyLeft} />
       <section aria-label="Files">

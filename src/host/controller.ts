@@ -9,7 +9,8 @@ import { readSubmodules } from '../core/git/submodules';
 import { listWorktrees } from '../core/git/worktrees';
 import { OperationService, type PreviewSetting } from '../core/operations/service';
 import type { BlameTarget, CompareTarget, ConflictTarget, GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, ViewState } from '../shared/protocol';
-import type { LogPage, Mode, OperationRequest, OperationResult } from '../shared/types';
+import type { LogPage, Mode, OperationRequest, OperationResult, PatchSource } from '../shared/types';
+import { ignoreChoices } from '../shared/ignoreChoices';
 import { parseWebviewMessage } from './validate';
 
 export interface HostSettings {
@@ -36,6 +37,10 @@ export interface Editor {
   openConflict(target: ConflictTarget): Promise<void>;
   /** Shows a tab with the differences between two branches, tags or commits. */
   openCompare(target: CompareTarget): Promise<void>;
+  /** Asks where to save a file, and saves it there. */
+  saveFile(name: string, content: Buffer): Promise<void>;
+  /** Lets the user pick a patch on this computer. */
+  pickPatch(): Promise<string | undefined>;
   /** Opens a file to edit. */
   openFile(path: string): Promise<void>;
   /** Opens a folder in a new window. */
@@ -200,6 +205,24 @@ export class Controller {
     await this.editor.openCompare({ root: repository.root, left: current, right: head.upstream && !head.upstreamGone ? `refs/remotes/${head.upstream}` : current });
   }
 
+  /** Plans to ignore a file or folder on disk, in the repository it belongs to. */
+  async startIgnoring(path: string, isFolder: boolean): Promise<void> {
+    const file = `${await this.fileInRepository(path)}${isFolder ? '/' : ''}`;
+    this.requestOperation({ type: 'ignore', path: file, pattern: ignoreChoices(file)[0]?.pattern ?? '', shared: true });
+  }
+
+  /** Plans to apply a patch. Without a path, the user picks one. */
+  async startPatch(path?: string): Promise<void> {
+    const { service } = this.session();
+    const file = path ?? (await this.editor.pickPatch());
+    if (file) this.requestOperation(await service.patchRequest(file));
+  }
+
+  async savePatch(source: PatchSource): Promise<void> {
+    const { name, content } = await this.session().service.patch(source);
+    await this.editor.saveFile(name, content);
+  }
+
   /** Switches to the repository that a file belongs to. Returns the path Git uses for the file. */
   private async fileInRepository(path: string): Promise<string> {
     const owners = this.sessions.flatMap((session) => {
@@ -301,6 +324,8 @@ export class Controller {
       openLines: ({ path, side }) => done(this.editor.openLines({ root: this.session().repository.root, path, side })),
       openConflict: ({ path }) => done(this.editor.openConflict({ root: this.session().repository.root, path })),
       openCompare: (versions) => done(this.editor.openCompare({ root: this.session().repository.root, ...versions })),
+      savePatch: ({ source }) => done(this.savePatch(source)),
+      choosePatch: () => done(this.startPatch()),
       openWorktree: ({ path }) => done(this.openWorktree(path)),
       openSetup: () => done(this.editor.openSetup()),
       openSubmodule: ({ path }) => done(this.openSubmodule(path)),

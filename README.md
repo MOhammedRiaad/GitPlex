@@ -18,6 +18,9 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Put changes aside.** Stash everything or only the files you choose, bring them back later, and undo either step, even after deleting a stash.
 - **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones. Split a commit that has too much in it, by file or by line, or copy one from another branch.
 - **Fix an older commit.** Forgot something? Stage it and add it to the commit it belongs to. Git UI suggests the one that touched the same lines.
+- **Leave files out.** Tell Git to ignore a file, a kind of file or a folder. If a file with a password was committed by mistake, stop tracking it without deleting it from your computer.
+- **Committed on the wrong branch?** Move your latest commits to a new branch in one step. Your files stay as they are.
+- **Send work without a server.** Save commits or staged changes as a patch file, and apply one that you got. Commits keep their messages and authors.
 - **Move your work onto another branch.** Put your commits on top of a branch (rebase), or move a branch to an earlier commit and choose what happens to the changes (reset).
 - **Tag versions.** Tag any commit, with or without a message, then push one tag or all of them, or delete a tag.
 - **Recover lost work.** Bring back single files from before any recorded action, and find commits that no branch holds anymore.
@@ -51,6 +54,7 @@ You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for mer
 - **Large new files.** Untracked files over 10 MB are left out. Git UI warns you before discarding one, and you can change the limit.
 - **Removing a folder.** Its branch stays, but its undo history and any ignored files in it are gone. The preview lists those files first, and Git UI never removes a folder with changes you haven't committed.
 - **Other repositories inside this one.** Undo brings back which version your project uses, not files or commits inside the other repository.
+- **A rule to ignore files only on this computer.** Delete its line in `.git/info/exclude` to take it back. Undo works for rules in `.gitignore`.
 - **Changes on the setup page to your name, remotes, Git settings, folders, checks and signing.** You can change each of them back there. Disconnecting from a remote also removes its branches from the graph, until you connect again and fetch. Hiding a folder deletes the ignored files in it. The preview lists those files first.
 - **Changes made outside Git UI.** If a terminal command moved a branch, Git UI refuses to undo rather than guess.
 

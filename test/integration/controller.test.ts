@@ -1,3 +1,4 @@
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GitRunner } from '../../src/core/git/runner';
@@ -22,6 +23,8 @@ function fakeEditor(folders: string[]) {
     openConflict: vi.fn(async () => undefined),
     openCompare: vi.fn(async () => undefined),
     openFolder: vi.fn(async () => undefined),
+    saveFile: vi.fn(async () => undefined),
+    pickPatch: vi.fn(async (): Promise<string | undefined> => undefined),
     pickRepository: vi.fn(async (repositories) => repositories.at(-1)),
     initRepository: vi.fn(async () => undefined),
     cloneRepository: vi.fn(async () => undefined),
@@ -284,6 +287,37 @@ describe('answering a view', () => {
     });
     await ask('openConflict', { path: 'shared.txt' });
     expect(editor.openConflict).toHaveBeenCalledWith({ root, path: 'shared.txt' });
+  });
+
+  it('plans to ignore files and to apply patches, and saves patches', async () => {
+    const test = await TestRepo.create();
+    await test.write('logs/a.log', '1\n');
+    const { controller, ask, editor, messages } = start([test.root]);
+    await controller.discover();
+    await ask('getState');
+    const opened = () => messages.flatMap((message) => (message.kind === 'openOperation' ? [message.operation] : [])).at(-1);
+    await controller.startIgnoring(join(test.root, 'logs'), true);
+    expect(opened()).toEqual({ type: 'ignore', path: 'logs/', pattern: '/logs/', shared: true });
+    await controller.startIgnoring(join(test.root, 'logs', 'a.log'), false);
+    expect(opened()).toEqual({ type: 'ignore', path: 'logs/a.log', pattern: '/logs/a.log', shared: true });
+    await expect(controller.startIgnoring(join(test.root, '..', 'x'), false)).rejects.toThrow('isn’t part of');
+
+    const last = await test.commitFile('a.txt', 'a\n', 'Add a');
+    await ask('savePatch', { source: { last, after: null } });
+    expect(editor.saveFile).toHaveBeenCalledWith('add-a.patch', expect.any(Buffer));
+    expect(await ask('savePatch', { source: { staged: true } })).toMatchObject({ ok: false, error: { message: expect.stringContaining('Nothing is staged') } });
+
+    const before = messages.length;
+    await ask('choosePatch');
+    expect(messages.slice(before).some((message) => message.kind === 'openOperation')).toBe(false);
+    const file = join(await temporaryFolder(), 'a.patch');
+    await writeFile(file, (editor.saveFile.mock.calls[0] as unknown as [string, Buffer])[1]);
+    editor.pickPatch.mockResolvedValueOnce(file);
+    await ask('choosePatch');
+    expect(opened()).toEqual({ type: 'applyPatch', file, as: 'commits' });
+    await writeFile(file, 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-hello\n+bye\n');
+    await controller.startPatch(file);
+    expect(opened()).toEqual({ type: 'applyPatch', file, as: 'changes' });
   });
 
   it('compares with what’s on the remote, without a branch, and not before the first commit', async () => {

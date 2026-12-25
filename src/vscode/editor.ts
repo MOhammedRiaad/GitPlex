@@ -87,6 +87,27 @@ export class VsCodeEditor implements Editor {
     await vscode.commands.executeCommand('gitUi.openSetup');
   }
 
+  async saveFile(name: string, content: Buffer): Promise<void> {
+    const folder = vscode.workspace.workspaceFolders?.find((candidate) => candidate.uri.scheme === 'file')?.uri;
+    const target = await vscode.window.showSaveDialog({
+      // Next to the project and not in it, where Git would show the file as a new one.
+      ...(folder ? { defaultUri: vscode.Uri.joinPath(folder, '..', name) } : {}),
+      filters: { Patches: ['patch', 'diff'] },
+    });
+    if (!target) return;
+    await vscode.workspace.fs.writeFile(target, content);
+    void vscode.window.showInformationMessage(`Saved ${basename(target.fsPath)}. Anyone with the project can apply it.`);
+  }
+
+  async pickPatch(): Promise<string | undefined> {
+    const files = await vscode.window.showOpenDialog({
+      title: 'Choose a patch',
+      openLabel: 'Look at this patch',
+      filters: { Patches: ['patch', 'diff', 'mbox', 'eml'], 'All files': ['*'] },
+    });
+    return files?.[0]?.fsPath;
+  }
+
   async openFile(path: string): Promise<void> {
     await vscode.window.showTextDocument(vscode.Uri.file(path));
   }

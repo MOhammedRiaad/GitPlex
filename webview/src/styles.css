@@ -520,6 +520,12 @@ button .count {
   border-top: 1px solid var(--line);
 }
 
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
 .mode-switch {
   display: flex;
   padding: 2px;

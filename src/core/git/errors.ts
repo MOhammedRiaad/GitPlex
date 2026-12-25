@@ -162,6 +162,14 @@ const RULES: [RegExp, FriendlyError][] = [
     },
   ],
   [
+    /: does not match index|already exists in (?:index|working directory)/,
+    {
+      kind: 'would-overwrite',
+      message: 'You have changes or files of your own where this wants to write, so nothing was done.',
+      suggestion: 'Commit or stash your changes, or move the files, then try again.',
+    },
+  ],
+  [
     /would be overwritten by|contains modified or untracked files|cannot pull with rebase: You have unstaged changes|Your index contains uncommitted changes|cannot rebase: You have|not uptodate\. Cannot merge|Please commit your changes or stash them/i,
     {
       kind: 'would-overwrite',

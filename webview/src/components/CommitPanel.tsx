@@ -31,7 +31,7 @@ export function CommitPanel({
   onFileHistory: (path: string) => void;
 }) {
   const client = useClient();
-  const { start, busy } = useOperations();
+  const { start, busy, report } = useOperations();
   const [commit, setCommit] = useState<CommitDetails | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -152,6 +152,29 @@ export function CommitPanel({
                 >
                   <Icon name="split-commit" />
                   Split this commit
+                </button>
+              )}
+              {commit.inHead && repo.head.branch && commit.parents.length > 0 && (
+                <button
+                  type="button"
+                  className="secondary"
+                  title="Moves this commit and every newer one"
+                  disabled={busy}
+                  onClick={() => void start({ type: 'moveCommits', commit: oid, name: '' })}
+                >
+                  <Icon name="branch" />
+                  Move to a new branch
+                </button>
+              )}
+              {commit.parents.length < 2 && (
+                <button
+                  type="button"
+                  className="secondary"
+                  title="A file that someone else can add to their copy of the project"
+                  onClick={() => void client.request('savePatch', { source: { last: oid, after: null } }).catch(report)}
+                >
+                  <Icon name="code:export" />
+                  Save as a patch
                 </button>
               )}
               {commit.inHead && !isHead && repo.staged.length > 0 && (

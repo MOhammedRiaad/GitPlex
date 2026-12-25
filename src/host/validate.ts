@@ -91,6 +91,10 @@ export const operationSchema = z.discriminatedUnion('type', [
     second: text,
   }),
   z.strictObject({ type: z.literal('addToCommit'), commit: oid.or(z.literal('')) }),
+  z.strictObject({ type: z.literal('moveCommits'), commit: oid.or(z.literal('')), name: text }),
+  // Only files that were picked before get read.
+  z.strictObject({ type: z.literal('applyPatch'), file: folderPath, as: z.enum(['commits', 'changes']) }),
+  z.strictObject({ type: z.literal('ignore'), path, pattern: text, shared: z.boolean() }),
   z.strictObject({ type: z.literal('takeVersion'), commit: oid, paths: paths.max(100) }),
   z.strictObject({ type: z.literal('stash'), message: text, untracked: z.boolean(), paths: anyPaths.optional() }),
   z.strictObject({ type: z.literal('applyStash'), stash: oid, keep: z.boolean() }),
@@ -199,6 +203,13 @@ const messageSchema = z.discriminatedUnion('method', [
   request('openLines', z.strictObject({ path, side })),
   request('openConflict', z.strictObject({ path })),
   request('openCompare', z.strictObject({ left: revision, right: revision })),
+  request(
+    'savePatch',
+    z.strictObject({
+      source: z.union([z.strictObject({ staged: z.literal(true) }), z.strictObject({ last: oid, after: oid.nullable() })]),
+    }),
+  ),
+  request('choosePatch', empty),
   request('openWorktree', z.strictObject({ path: folderPath })),
   request('openSetup', empty),
   request('openSubmodule', z.strictObject({ path })),

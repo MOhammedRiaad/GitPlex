@@ -14,6 +14,9 @@ import { planStartSigning, planStopSigning } from './planSigning';
 import { planAddSubmodule, planRemoveSubmodule, planUpdateSubmodules } from './planSubmodules';
 import { mindFilesInTheWay } from './filesInTheWay';
 import { planAddToCommit } from './planAddToCommit';
+import { planIgnore } from './planIgnore';
+import { planMoveCommits } from './planMoveCommits';
+import { planApplyPatch } from './planPatch';
 import { planPlaces } from './planPlaces';
 import { planTakeVersion } from './planVersion';
 import { planCreateTag, planDeleteTag, planPushAllTags, planPushTag } from './planTags';
@@ -105,6 +108,12 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planSplit(request, context);
     case 'addToCommit':
       return planAddToCommit(request.commit, context);
+    case 'moveCommits':
+      return planMoveCommits(request, context);
+    case 'applyPatch':
+      return planApplyPatch(request, context);
+    case 'ignore':
+      return planIgnore(request, context);
     case 'takeVersion':
       return planTakeVersion(request, context);
     case 'stash':

@@ -48,6 +48,8 @@ describe('comparing', () => {
     ]);
     // There’s nothing to get where the file was deleted.
     expect(screen.queryByRole('button', { name: /From feature, get gone/ })).not.toBeInTheDocument();
+    await user.click(button('Save 102 commits as a patch'));
+    expect(host.sent('savePatch')).toEqual([{ source: { last: OID('c'), after: OID('a') } }]);
     await user.click(button('From feature, get new.ts'));
     await user.click(button('Merge feature into main'));
     expect(host.executed()).toEqual([{ type: 'takeVersion', commit: OID('c'), paths: ['src/new.ts'] }]);

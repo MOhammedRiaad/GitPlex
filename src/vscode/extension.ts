@@ -64,6 +64,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
       controller.showCompare().catch((error: Error) => vscode.window.showInformationMessage(error.message)),
     ),
     command('addToCommit', () => startInSidebar({ type: 'addToCommit', commit: '' })),
+    command('moveCommits', () => startInSidebar({ type: 'moveCommits', commit: '', name: '' })),
+    command('ignore', (uri?: vscode.Uri) =>
+      withFile(uri, async (path) => {
+        const { type } = await vscode.workspace.fs.stat(vscode.Uri.file(path));
+        await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
+        await controller.startIgnoring(path, type === vscode.FileType.Directory);
+      }),
+    ),
+    command('applyPatch', async (uri?: vscode.Uri) => {
+      await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
+      await controller.startPatch(uri?.fsPath).catch((error: Error) => vscode.window.showInformationMessage(error.message));
+    }),
+    command('savePatch', () =>
+      controller.savePatch({ staged: true }).catch((error: Error) => vscode.window.showInformationMessage(error.message)),
+    ),
     command('fileHistory', (uri?: vscode.Uri) => withFile(uri, (path) => controller.showFileHistory(path))),
     command('blame', (uri?: vscode.Uri) => withFile(uri, (path) => controller.showBlame(path))),
     command('findBrokenCommit', () => startInSidebar({ type: 'bisectStart', good: '' })),

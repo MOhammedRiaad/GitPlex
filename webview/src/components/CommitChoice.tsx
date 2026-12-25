@@ -4,12 +4,27 @@ import { timeAgo } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useLoaded } from '../lib/useLoaded';
 
-/** Chooses the commit that staged changes go into, starting with the one that touched the same lines. */
-export function CommitChoice({ commit, onChange }: { commit: string; onChange: (commit: string) => void }) {
+const KINDS = {
+  /** The commit that staged changes go into, starting with the one that touched the same lines. */
+  add: {
+    label: 'Which commit',
+    suggest: (older: OlderCommits) => older.suggested,
+    hint: 'This commit last changed the lines you staged, so they most likely belong here.',
+  },
+  /** The first commit to move, starting with the oldest that nobody else has. */
+  move: {
+    label: 'First commit to move',
+    suggest: (older: OlderCommits) => older.oldestLocal,
+    hint: null,
+  },
+};
+
+export function CommitChoice({ kind, commit, onChange }: { kind: keyof typeof KINDS; commit: string; onChange: (commit: string) => void }) {
+  const { label, suggest, hint } = KINDS[kind];
   const client = useClient();
   const id = useId();
   const { value, error } = useLoaded<OlderCommits>(() => client.request('getOlderCommits', {}));
-  const suggested = value?.suggested ?? null;
+  const suggested = value ? suggest(value) : null;
   useEffect(() => {
     if (suggested && commit === '') onChange(suggested);
     // Only when the answer arrives. Later, an empty choice is one the user made.
@@ -22,7 +37,7 @@ export function CommitChoice({ commit, onChange }: { commit: string; onChange: (
   return (
     <>
       <div className="field">
-        <label htmlFor={id}>Which commit</label>
+        <label htmlFor={id}>{label}</label>
         <select id={id} value={commit} onChange={(event) => onChange(event.target.value)} data-initial-focus>
           {commit === '' && <option value="">{value ? 'Choose a commit' : 'Loading…'}</option>}
           {!isListed && <option value={commit}>Commit {commit.slice(0, 7)}</option>}
@@ -33,9 +48,8 @@ export function CommitChoice({ commit, onChange }: { commit: string; onChange: (
           ))}
         </select>
       </div>
-      {suggested && commit === suggested && (
-        <p className="hint">This commit last changed the lines you staged, so they most likely belong here.</p>
-      )}
+      {kind === 'move' && <p className="hint">Every newer commit moves too.</p>}
+      {hint && suggested && commit === suggested && <p className="hint">{hint}</p>}
     </>
   );
 }

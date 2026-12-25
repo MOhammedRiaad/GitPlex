@@ -66,6 +66,9 @@ async function arrivingPaths(repo: Repository, head: string, request: OperationR
       const range = target.parents[0] ? [target.parents[0], target.oid] : ['--root', '--no-commit-id', target.oid];
       return names((await repo.read(['diff-tree', '-r', '-z', '--name-only', '--no-renames', ...range])).stdout);
     }
+    case 'applyPatch':
+      // For changes that don’t become commits, Git refuses by itself.
+      return request.as === 'commits' ? (context.patch?.paths ?? []) : [];
     case 'applyStash':
       return context.stashFiles;
     case 'takeVersion':
