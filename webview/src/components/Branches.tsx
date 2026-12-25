@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Ref, RepoState, Worktree } from '../../../src/shared/types';
 import { useClient } from '../lib/host';
+import { currentVersion } from '../lib/format';
 import { useOperations } from '../lib/operations';
 import { Count } from './Count';
 import { Icon, IconButton } from './Icon';
@@ -49,6 +50,7 @@ export function Branches({ repo }: { repo: RepoState }) {
             key={ref.fullName}
             branch={ref}
             current={isCurrent(ref)}
+            head={currentVersion(repo.head)}
             elsewhere={repo.worktrees.find((tree) => tree.branch === ref.name && !tree.current) ?? null}
           />
         ))}
@@ -74,6 +76,7 @@ export function Branches({ repo }: { repo: RepoState }) {
                   <span className="row-name">{ref.name}</span>
                 </button>
                 <span className="row-actions">
+                  <CompareButton branch={ref} head={currentVersion(repo.head)} />
                   <IconButton
                     icon="merge"
                     label={`Merge ${ref.name} into the current branch`}
@@ -96,13 +99,27 @@ export function Branches({ repo }: { repo: RepoState }) {
   );
 }
 
+function CompareButton({ branch, head }: { branch: Ref; head: string | null }) {
+  const client = useClient();
+  if (!head) return null;
+  return (
+    <IconButton
+      icon="code:git-compare"
+      label={`Compare ${branch.name} with the current branch`}
+      onClick={() => void client.request('openCompare', { left: head, right: branch.fullName })}
+    />
+  );
+}
+
 function LocalBranch({
   branch,
   current,
+  head,
   elsewhere,
 }: {
   branch: Ref;
   current: boolean;
+  head: string | null;
   /** Another folder that has this branch open. */
   elsewhere: Worktree | null;
 }) {
@@ -128,6 +145,7 @@ function LocalBranch({
         {details && <span className="row-detail">{details}</span>}
       </button>
       <span className="row-actions">
+        {!current && <CompareButton branch={branch} head={head} />}
         {!current && (
           <IconButton
             icon="merge"

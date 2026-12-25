@@ -15,9 +15,11 @@ const anyPaths = z.array(path);
 const revision = z.string().min(1).max(1000).refine((value) => !value.startsWith('-') && !value.includes('\0'));
 const oid = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
+/** Says which content something was chosen from. */
+const contentId = z.string().regex(/^[0-9a-f]{16}$/);
 const lines = z.strictObject({
   path,
-  diff: z.string().regex(/^[0-9a-f]{16}$/),
+  diff: contentId,
   lines: z.array(z.number().int().min(0).max(10_000_000)).min(1).max(100_000),
 });
 const side = z.enum(['staged', 'unstaged']);
@@ -88,10 +90,18 @@ export const operationSchema = z.discriminatedUnion('type', [
     first: text,
     second: text,
   }),
+  z.strictObject({ type: z.literal('addToCommit'), commit: oid.or(z.literal('')) }),
+  z.strictObject({ type: z.literal('takeVersion'), commit: oid, paths: paths.max(100) }),
   z.strictObject({ type: z.literal('stash'), message: text, untracked: z.boolean(), paths: anyPaths.optional() }),
   z.strictObject({ type: z.literal('applyStash'), stash: oid, keep: z.boolean() }),
   z.strictObject({ type: z.literal('dropStash'), stash: oid }),
   z.strictObject({ type: z.literal('resolve'), paths, side: z.enum(['ours', 'theirs']) }),
+  z.strictObject({
+    type: z.literal('resolvePlaces'),
+    path,
+    conflict: contentId,
+    choices: z.array(z.enum(['ours', 'theirs', 'ours-theirs', 'theirs-ours']).nullable()).min(1).max(5000),
+  }),
   z.strictObject({ type: z.literal('restoreFiles'), entry, paths }),
   z.strictObject({ type: z.literal('bisectStart'), good: text }),
   z.strictObject({ type: z.literal('bisectMark'), answer: z.enum(['good', 'bad', 'skip']) }),
@@ -158,6 +168,9 @@ const messageSchema = z.discriminatedUnion('method', [
   ),
   request('getFileDiff', z.strictObject({ path, side })),
   request('getCommitDiff', z.strictObject({ commit: oid, path })),
+  request('getConflict', z.strictObject({ path })),
+  request('getComparison', z.strictObject({ left: revision, right: revision, whole: z.boolean() })),
+  request('getOlderCommits', empty),
   request('getBlame', z.strictObject({ path, commit: oid.nullable() })),
   request('getLineHistory', z.strictObject({ lines: lineRange })),
   request('getSetup', empty),
@@ -172,6 +185,7 @@ const messageSchema = z.discriminatedUnion('method', [
       origPath: path.optional(),
       side: z.enum(['staged', 'unstaged', 'conflicted']).optional(),
       commit: oid.optional(),
+      from: oid.optional(),
     }),
   ),
   request(
@@ -183,6 +197,8 @@ const messageSchema = z.discriminatedUnion('method', [
     }),
   ),
   request('openLines', z.strictObject({ path, side })),
+  request('openConflict', z.strictObject({ path })),
+  request('openCompare', z.strictObject({ left: revision, right: revision })),
   request('openWorktree', z.strictObject({ path: folderPath })),
   request('openSetup', empty),
   request('openSubmodule', z.strictObject({ path })),

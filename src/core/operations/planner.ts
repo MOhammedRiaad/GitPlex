@@ -12,6 +12,10 @@ import { planMoveBranch } from './planMoveBranch';
 import { planAddRemote, planDeleteRemoteBranch, planEditRemote, planRemoveRemote } from './planRemotes';
 import { planStartSigning, planStopSigning } from './planSigning';
 import { planAddSubmodule, planRemoveSubmodule, planUpdateSubmodules } from './planSubmodules';
+import { mindFilesInTheWay } from './filesInTheWay';
+import { planAddToCommit } from './planAddToCommit';
+import { planPlaces } from './planPlaces';
+import { planTakeVersion } from './planVersion';
 import { planCreateTag, planDeleteTag, planPushAllTags, planPushTag } from './planTags';
 import { openElsewhere, planAddWorktree, planRemoveWorktree } from './planWorktrees';
 import {
@@ -56,6 +60,10 @@ export type PlannableRequest = Exclude<OperationRequest, { type: 'undo' | 'redo'
 export function planOperation(request: PlannableRequest, context: PlanContext): Planned {
   const blocked = blockedByProgress(request, context.state) ?? blockedByBisect(request, context);
   if (blocked) return blocked;
+  return mindFilesInTheWay(planRequest(request, context), context, context.state);
+}
+
+function planRequest(request: PlannableRequest, context: PlanContext): Planned {
   switch (request.type) {
     case 'stage':
       return planStage(request.paths, context);
@@ -95,6 +103,10 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
       return planRebase(request, context);
     case 'splitCommit':
       return planSplit(request, context);
+    case 'addToCommit':
+      return planAddToCommit(request.commit, context);
+    case 'takeVersion':
+      return planTakeVersion(request, context);
     case 'stash':
       return planStash(request, context);
     case 'applyStash':
@@ -103,6 +115,8 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
       return planDropStash(request, context);
     case 'resolve':
       return planResolve(request, context);
+    case 'resolvePlaces':
+      return planPlaces(request, context);
     case 'restoreFiles':
       return planRestoreFiles(request, context);
     case 'bisectStart':
@@ -198,6 +212,7 @@ const ALLOWED_IN_PROGRESS: readonly OperationRequest['type'][] = [
   'unstageLines',
   'discardLines',
   'resolve',
+  'resolvePlaces',
   'fetch',
   'addWorktree',
   'removeWorktree',

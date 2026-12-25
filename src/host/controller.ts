@@ -3,10 +3,12 @@ import { GitError } from '../core/git/errors';
 import { hookFile } from '../core/git/hooks';
 import { Repository } from '../core/git/repository';
 import type { GitRunner } from '../core/git/runner';
+import { readComparison } from '../core/git/compare';
+import { readOlderCommits } from '../core/git/olderCommits';
 import { readSubmodules } from '../core/git/submodules';
 import { listWorktrees } from '../core/git/worktrees';
 import { OperationService, type PreviewSetting } from '../core/operations/service';
-import type { BlameTarget, GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, ViewState } from '../shared/protocol';
+import type { BlameTarget, CompareTarget, ConflictTarget, GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, ViewState } from '../shared/protocol';
 import type { LogPage, Mode, OperationRequest, OperationResult } from '../shared/types';
 import { parseWebviewMessage } from './validate';
 
@@ -30,6 +32,10 @@ export interface Editor {
   openLines(target: LinesTarget): Promise<void>;
   /** Shows a tab with who changed each line of a file. */
   openBlame(target: BlameTarget): Promise<void>;
+  /** Shows a tab to settle the conflicts of a file in. */
+  openConflict(target: ConflictTarget): Promise<void>;
+  /** Shows a tab with the differences between two branches, tags or commits. */
+  openCompare(target: CompareTarget): Promise<void>;
   /** Opens a file to edit. */
   openFile(path: string): Promise<void>;
   /** Opens a folder in a new window. */
@@ -185,6 +191,15 @@ export class Controller {
     await this.editor.openBlame({ root: this.session().repository.root, path: file });
   }
 
+  /** Compares the current branch with whatever is chosen in the tab. */
+  async showCompare(): Promise<void> {
+    const { repository } = this.session();
+    const { head } = await repository.status();
+    if (!head.oid) throw new Error('There’s nothing to compare yet. Make your first commit.');
+    const current = head.branch === null ? head.oid : `refs/heads/${head.branch}`;
+    await this.editor.openCompare({ root: repository.root, left: current, right: head.upstream && !head.upstreamGone ? `refs/remotes/${head.upstream}` : current });
+  }
+
   /** Switches to the repository that a file belongs to. Returns the path Git uses for the file. */
   private async fileInRepository(path: string): Promise<string> {
     const owners = this.sessions.flatMap((session) => {
@@ -271,6 +286,9 @@ export class Controller {
       searchHistory: (search) => this.searchHistory(search),
       getFileDiff: ({ path, side }) => this.session().service.fileDiff(path, side),
       getCommitDiff: ({ commit, path }) => this.session().service.commitDiff(commit, path),
+      getConflict: ({ path }) => this.session().service.conflict(path),
+      getComparison: (versions) => readComparison(this.session().repository, versions),
+      getOlderCommits: () => readOlderCommits(this.session().repository),
       getBlame: ({ path, commit }) => this.session().service.blame(path, commit),
       getLineHistory: ({ lines }) => this.session().service.lineHistory(lines, MAX_FOUND),
       getSetup: () => this.session().service.setup(),
@@ -281,6 +299,8 @@ export class Controller {
       openDiff: async (target) => done(this.editor.openDiff(this.session().repository, target)),
       openGraph: ({ target }) => done(this.openGraph(target)),
       openLines: ({ path, side }) => done(this.editor.openLines({ root: this.session().repository.root, path, side })),
+      openConflict: ({ path }) => done(this.editor.openConflict({ root: this.session().repository.root, path })),
+      openCompare: (versions) => done(this.editor.openCompare({ root: this.session().repository.root, ...versions })),
       openWorktree: ({ path }) => done(this.openWorktree(path)),
       openSetup: () => done(this.editor.openSetup()),
       openSubmodule: ({ path }) => done(this.openSubmodule(path)),

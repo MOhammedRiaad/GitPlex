@@ -15,6 +15,10 @@ First version.
 - Copy a commit to the current branch (cherry-pick)
 - Edit recent commits: move, combine, rename or remove them (interactive rebase)
 - Conflict guide that names both sides, explains each file and can use one side as a whole
+- Settle conflicts place by place: one side, the other, or both
+- Compare two branches, tags or commits, and get single files from another version
+- Add staged changes to an older commit (fixup), with a suggestion for the right one
+- Keep ignored files that another branch would replace
 - Recover earlier versions of files, and commits that no branch holds anymore
 - Stage, unstage or discard single lines
 - Find the commit that broke something (bisect), one question at a time

@@ -291,6 +291,18 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
         <Icon name="commit" />
         {amending ? 'Amend commit' : all ? 'Stage all and commit' : 'Commit'}
       </button>
+      {repo.staged.length > 0 && repo.head.oid && repo.inProgress === null && !amending && (
+        <button
+          type="button"
+          className="link"
+          disabled={busy}
+          title="Put what you staged into a commit that’s already there"
+          onClick={() => void start({ type: 'addToCommit', commit: '' })}
+        >
+          <Icon name="add-to-commit" />
+          Add to an older commit
+        </button>
+      )}
       {hasChanges && (
         <p className="command-preview">
           <span className="visually-hidden">Git command: </span>

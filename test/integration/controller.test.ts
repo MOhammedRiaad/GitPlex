@@ -19,6 +19,8 @@ function fakeEditor(folders: string[]) {
     openFile: vi.fn(async () => undefined),
     openLines: vi.fn(async () => undefined),
     openBlame: vi.fn(async () => undefined),
+    openConflict: vi.fn(async () => undefined),
+    openCompare: vi.fn(async () => undefined),
     openFolder: vi.fn(async () => undefined),
     pickRepository: vi.fn(async (repositories) => repositories.at(-1)),
     initRepository: vi.fn(async () => undefined),
@@ -258,6 +260,46 @@ describe('answering a view', () => {
     expect(editor.openFolder).toHaveBeenCalledWith(path);
     expect(await ask('openWorktree', { path: join(path, '..') })).toMatchObject({ ok: false });
     expect(editor.openFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves conflicts, comparisons and older commits', async () => {
+    const test = await TestRepo.create();
+    await test.makeConflict();
+    const { controller, ask, editor } = start([test.root]);
+    await controller.discover();
+    const { root } = test.repo;
+    const versions = { left: 'refs/heads/main', right: 'refs/heads/other' };
+    expect(await ask('getComparison', { ...versions, whole: false })).toMatchObject({
+      result: { onlyRight: { total: 1 }, files: [{ path: 'shared.txt', kind: 'modified' }] },
+    });
+    await ask('openCompare', versions);
+    expect(editor.openCompare).toHaveBeenLastCalledWith({ root, ...versions });
+    await controller.showCompare();
+    expect(editor.openCompare).toHaveBeenLastCalledWith({ root, left: versions.left, right: versions.left });
+    expect(await ask('getOlderCommits')).toMatchObject({ result: { commits: { length: 3 }, suggested: null } });
+
+    await test.perform({ type: 'merge', source: 'other', strategy: 'auto' });
+    expect(await ask('getConflict', { path: 'shared.txt' })).toMatchObject({
+      result: { status: 'places', places: [{ ours: ['ours'], theirs: ['theirs'] }] },
+    });
+    await ask('openConflict', { path: 'shared.txt' });
+    expect(editor.openConflict).toHaveBeenCalledWith({ root, path: 'shared.txt' });
+  });
+
+  it('compares with what’s on the remote, without a branch, and not before the first commit', async () => {
+    const { local } = await TestRepo.withRemote();
+    const { controller, editor } = start([local.root]);
+    await controller.discover();
+    const { root } = local.repo;
+    await controller.showCompare();
+    expect(editor.openCompare).toHaveBeenLastCalledWith({ root, left: 'refs/heads/main', right: 'refs/remotes/origin/main' });
+    await local.git('checkout', '--quiet', '--detach');
+    const oid = await local.git('rev-parse', 'HEAD');
+    await controller.showCompare();
+    expect(editor.openCompare).toHaveBeenLastCalledWith({ root, left: oid, right: oid });
+    const empty = start([(await TestRepo.create({ commit: false })).root]);
+    await empty.controller.discover();
+    await expect(empty.controller.showCompare()).rejects.toThrow('Make your first commit');
   });
 
   it('serves the setup page, and only opens what’s listed there', async () => {

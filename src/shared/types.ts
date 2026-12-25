@@ -184,6 +184,58 @@ export interface ChosenLines {
   lines: number[];
 }
 
+/** One place where both sides changed the same lines. */
+export interface ConflictPlace {
+  /** Where it starts in the file, counting from 1. */
+  line: number;
+  before: string[];
+  ours: string[];
+  /** How it was before both changes, when Git is set to show that. */
+  base: string[] | null;
+  theirs: string[];
+  after: string[];
+}
+
+/** What’s left to decide in a file with conflicts. */
+export type ConflictFile =
+  /** `id` changes whenever the content does. */
+  | { status: 'places'; id: string; places: ConflictPlace[] }
+  /** Git left no marks in it, or someone already took them out. */
+  | { status: 'unmarked' }
+  /** The file has no conflict anymore. */
+  | { status: 'none' }
+  | { status: 'unsupported'; reason: string };
+
+/** What to keep in one place: one side, or both in this order. */
+export type PlaceChoice = 'ours' | 'theirs' | 'ours-theirs' | 'theirs-ours';
+
+export interface CommitPage {
+  /** Newest first. */
+  items: CommitSummary[];
+  total: number;
+}
+
+/** How two branches, tags or commits differ. */
+export interface Comparison {
+  left: CommitSummary;
+  right: CommitSummary;
+  /** Whether they share any history. */
+  related: boolean;
+  /** The commit that `files` compares the right side with. */
+  from: string;
+  onlyLeft: CommitPage;
+  onlyRight: CommitPage;
+  files: FileChange[];
+}
+
+/** Commits that staged changes can be added to. */
+export interface OlderCommits {
+  /** Newest first. */
+  commits: CommitSummary[];
+  /** The newest one that touched the same lines, or null when there’s none among them. */
+  suggested: string | null;
+}
+
 /** Another repository inside this one, which Git calls a submodule. */
 export interface Submodule {
   path: string;
@@ -425,6 +477,10 @@ export type OperationRequest =
   | { type: 'rebase'; base: string | null; items: RebaseItem[] }
   /** Puts `paths` into a commit of their own, before the rest. Of the files in `lines`, only those lines. */
   | { type: 'splitCommit'; commit: string; paths: string[]; lines?: ChosenLines[]; first: string; second: string }
+  /** Adds what’s staged to a commit that’s already there. Empty until one is chosen. */
+  | { type: 'addToCommit'; commit: string }
+  /** Gets files as they are in another commit. */
+  | { type: 'takeVersion'; commit: string; paths: string[] }
   /** `untracked` includes new files. With `paths`, only those files, whether they’re new or not. */
   | { type: 'stash'; message: string; untracked: boolean; paths?: string[] }
   | { type: 'applyStash'; stash: string; keep: boolean }
@@ -474,6 +530,8 @@ export type OperationRequest =
   | { type: 'optimize' }
   | { type: 'deleteIgnored'; paths: string[] }
   | { type: 'resolve'; paths: string[]; side: 'ours' | 'theirs' }
+  /** One choice for each place, in order. Places without one stay. `conflict` is the ID of the content they were chosen from. */
+  | { type: 'resolvePlaces'; path: string; conflict: string; choices: (PlaceChoice | null)[] }
   /** Brings back files as they were before a recorded action. */
   | { type: 'restoreFiles'; entry: string; paths: string[] }
   | { type: 'fetch'; prune: boolean }

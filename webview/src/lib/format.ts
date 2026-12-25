@@ -47,6 +47,16 @@ export function shortVersion(version: string): string {
   return /^[0-9a-f]{40,}$/.test(version) ? version.slice(0, 7) : version;
 }
 
+/** The name of a branch or tag without what Git puts in front, or a short commit ID. */
+export function versionName(version: string): string {
+  return shortVersion(version.replace(/^refs\/(?:heads|remotes|tags)\//, ''));
+}
+
+/** The full name of what’s checked out. Null before the first commit. */
+export function currentVersion({ branch, oid }: HeadState): string | null {
+  return oid && branch ? `refs/heads/${branch}` : oid;
+}
+
 export function splitPath(path: string): { name: string; folder: string } {
   const slash = path.lastIndexOf('/', path.length - 2);
   return { name: path.slice(slash + 1), folder: slash === -1 ? '' : path.slice(0, slash) };

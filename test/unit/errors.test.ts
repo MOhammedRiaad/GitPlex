@@ -15,6 +15,7 @@ describe('describeGitFailure', () => {
     ['protected-branch', 'remote: error: GH006: Protected branch update failed for refs/heads/main.'],
     ['would-overwrite', 'error: Your local changes to the following files would be overwritten by checkout:\n\ta.txt'],
     ['would-overwrite', 'error: cannot pull with rebase: You have unstaged changes.'],
+    ['would-overwrite', "error: Untracked working tree file 'config/.env' would be overwritten by merge."],
     ['conflicts', 'CONFLICT (content): Merge conflict in a.txt\nAutomatic merge failed; fix conflicts'],
     ['locked', "fatal: Unable to create '/x/.git/index.lock': File exists."],
     ['identity', '*** Please tell me who you are.'],

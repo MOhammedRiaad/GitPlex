@@ -7,7 +7,7 @@ import { debounce } from '../host/debounce';
 import { GIT_FILES, isInsideGitFolder, isOwnGitFile } from '../host/watching';
 import { BlobProvider } from './blobs';
 import { VsCodeEditor } from './editor';
-import type { BlameTarget, LinesTarget } from '../shared/protocol';
+import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget } from '../shared/protocol';
 import type { OperationRequest } from '../shared/types';
 import { Views } from './views';
 
@@ -55,9 +55,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     vscode.window.registerWebviewViewProvider(Views.sidebarId, views),
     command('openGraph', () => views.openGraph()),
     command('openSetup', () => views.openSetup()),
-    // Only for the views. It isn’t in the command palette, because it needs a file.
+    // Only for the views. It isn’t in the command palette, because it needs a target.
     command('openLines', (target: LinesTarget) => views.openLines(target)),
     command('openBlame', (target: BlameTarget) => views.openBlame(target)),
+    command('openConflict', (target: ConflictTarget) => views.openConflict(target)),
+    command('openCompare', (target: CompareTarget) => views.openCompare(target)),
+    command('compare', () =>
+      controller.showCompare().catch((error: Error) => vscode.window.showInformationMessage(error.message)),
+    ),
+    command('addToCommit', () => startInSidebar({ type: 'addToCommit', commit: '' })),
     command('fileHistory', (uri?: vscode.Uri) => withFile(uri, (path) => controller.showFileHistory(path))),
     command('blame', (uri?: vscode.Uri) => withFile(uri, (path) => controller.showBlame(path))),
     command('findBrokenCommit', () => startInSidebar({ type: 'bisectStart', good: '' })),

@@ -3,6 +3,7 @@ import type { KeepChanges, OperationPlan, OperationRequest } from '../../../src/
 import { patchLines, timeAgo } from '../lib/format';
 import { useClient } from '../lib/host';
 import type { FormLists } from '../lib/operations';
+import { CommitChoice } from './CommitChoice';
 import { FileChoice, withFile } from './FileChoice';
 import { Icon, type IconName } from './Icon';
 import { useLongList } from './LongList';
@@ -38,6 +39,7 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   applyStash: 'Bring back stashed changes',
   rebase: 'Edit commits',
   splitCommit: 'Split a commit',
+  addToCommit: 'Add changes to a commit',
   bisectStart: 'Find the commit that broke something',
   addWorktree: 'Open a branch in its own folder',
   addSubmodule: 'Add a repository inside this one',
@@ -60,6 +62,8 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   commit: 'commit',
   uncommit: 'undo',
   splitCommit: 'split-commit',
+  addToCommit: 'add-to-commit',
+  takeVersion: 'code:insert',
   createBranch: 'branch',
   switchBranch: 'branch',
   trackBranch: 'branch',
@@ -75,6 +79,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   applyStash: 'stash',
   dropStash: 'code:trash',
   resolve: 'code:check',
+  resolvePlaces: 'code:check',
   restoreFiles: 'code:history',
   bisectStart: 'find-broken',
   bisectMark: 'find-broken',
@@ -210,7 +215,7 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
           {fields}
           <div aria-live="polite">
             {showProblem && planning.status === 'refused' && (
-              <Message tone={edited || operation.type !== 'rebase' ? 'error' : 'info'}>
+              <Message tone={operation.type === 'addToCommit' || (!edited && operation.type === 'rebase') ? 'info' : 'error'}>
                 {planning.problem} {planning.suggestion}
               </Message>
             )}
@@ -516,6 +521,8 @@ function renderFields(
           />
         </>
       );
+    case 'addToCommit':
+      return <CommitChoice commit={operation.commit} onChange={(commit) => change({ ...operation, commit })} />;
     case 'stash':
       return (
         <>

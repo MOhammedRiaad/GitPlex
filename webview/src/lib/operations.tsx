@@ -36,6 +36,7 @@ const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
   'applyStash',
   'rebase',
   'splitCommit',
+  'addToCommit',
   'addWorktree',
   'addSubmodule',
   'trackLargeFiles',

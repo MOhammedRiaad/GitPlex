@@ -30,10 +30,14 @@ export interface Moment {
   bisect: BisectSnapshot | null;
   /** Staged content, or null while there are unresolved conflicts. */
   indexTree: string | null;
-  /** Content of the files on disk, including untracked ones but not ignored ones. */
+  /** Content of the files on disk, including untracked ones, and ignored ones only when the action would replace them. */
   worktreeTree: string;
   /** Untracked files that were too large to include. */
   skipped: string[];
+  /** Untracked files that are included. */
+  untracked: string[];
+  /** Files and whole folders that Git ignores. Folders end with a slash. Empty after an action, where nothing needs it. */
+  ignored: string[];
   /** Files that are part of the project but not on disk, because only some folders are shown. */
   hidden: ReadonlySet<string>;
 }
@@ -55,9 +59,19 @@ export function runInternal(repo: Repository, args: readonly string[], options?:
   return repo.run(['-c', noHooks, ...INTERNAL_CONFIG, ...args], options);
 }
 
-/** Records the current state without changing any file, the index or any branch. */
-export async function captureMoment(repo: Repository, maxFileSize: number): Promise<Moment> {
-  const [status, refs, settings, inProgress, stashes, bisect, hidden] = await Promise.all([
+/**
+ * Records the current state without changing any file, the index or any branch.
+ *
+ * An action can change which files Git ignores, for example with another .gitignore. Files that are
+ * only ignored now, or not anymore, didn’t come or go. So after an action, `before` decides which of
+ * them count.
+ */
+export async function captureMoment(
+  repo: Repository,
+  maxFileSize: number,
+  { also = [], before }: { also?: readonly string[]; before?: Moment | undefined } = {},
+): Promise<Moment> {
+  const [status, refs, settings, inProgress, stashes, bisect, hidden, ignored, ignoredSince] = await Promise.all([
     repo.status(),
     readRefs(repo),
     readSettings(repo),
@@ -65,9 +79,13 @@ export async function captureMoment(repo: Repository, maxFileSize: number): Prom
     repo.stashes(),
     readBisectSnapshot(repo),
     repo.hidden(),
+    before ? [] : readIgnored(repo),
+    before ? repo.ignoredAmong(before.untracked) : [],
   ]);
   const { head, unstaged, conflicted } = status;
-  const { include, skipped } = await splitBySize(repo, untrackedPaths(unstaged), maxFileSize);
+  const wasIgnored = isInside(before?.ignored ?? []);
+  const untracked = untrackedPaths(unstaged).filter((path) => !wasIgnored(path));
+  const { include, skipped } = await splitBySize(repo, [...untracked, ...ignoredSince, ...also], maxFileSize);
   const hasEdits = conflicted.length > 0 || unstaged.some((file) => file.kind !== 'untracked');
 
   const [indexTree, editedTree] = await Promise.all([
@@ -86,7 +104,26 @@ export async function captureMoment(repo: Repository, maxFileSize: number): Prom
     // With no edits, the files on disk are what the index says.
     worktreeTree: editedTree ?? indexTree!,
     skipped,
+    untracked: include,
+    ignored,
     hidden,
+  };
+}
+
+async function readIgnored(repo: Repository): Promise<string[]> {
+  const { stdout } = await repo.read(['status', '--porcelain', '-z', '--ignored=matching', '--untracked-files=all', '--no-renames']);
+  return stdout.split('\0').flatMap((entry) => (entry.startsWith('!! ') ? [entry.slice(3)] : []));
+}
+
+/** Tells whether a path is one of these files, or in one of these folders. */
+function isInside(entries: readonly string[]): (path: string) => boolean {
+  const known = new Set(entries);
+  return (path) => {
+    if (known.has(path)) return true;
+    for (let end = path.indexOf('/'); end !== -1; end = path.indexOf('/', end + 1)) {
+      if (known.has(path.slice(0, end + 1))) return true;
+    }
+    return false;
   };
 }
 

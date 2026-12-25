@@ -108,6 +108,17 @@
         "category": "Git UI"
       },
       {
+        "command": "gitUi.compare",
+        "title": "Compare Branches or Commits",
+        "category": "Git UI",
+        "icon": "$(git-compare)"
+      },
+      {
+        "command": "gitUi.addToCommit",
+        "title": "Add Staged Changes to an Older Commit",
+        "category": "Git UI"
+      },
+      {
         "command": "gitUi.fileHistory",
         "title": "Show File History",
         "category": "Git UI"

@@ -154,6 +154,14 @@ const RULES: [RegExp, FriendlyError][] = [
     },
   ],
   [
+    /untracked working tree files? (?:.* )?would be (?:overwritten|removed) by/i,
+    {
+      kind: 'would-overwrite',
+      message: 'This action brings in files that you already have here with other content, so nothing was done.',
+      suggestion: 'Move or rename your copies, or commit them, then try again.',
+    },
+  ],
+  [
     /would be overwritten by|contains modified or untracked files|cannot pull with rebase: You have unstaged changes|Your index contains uncommitted changes|cannot rebase: You have|not uptodate\. Cannot merge|Please commit your changes or stash them/i,
     {
       kind: 'would-overwrite',
@@ -182,7 +190,7 @@ const RULES: [RegExp, FriendlyError][] = [
     {
       kind: 'conflicts',
       message: 'Some files changed in both places and need your decision.',
-      suggestion: 'Open each conflicted file, choose what to keep, then stage it.',
+      suggestion: 'Open each conflicted file and choose what to keep.',
     },
   ],
   [

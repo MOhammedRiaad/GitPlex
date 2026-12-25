@@ -8,6 +8,20 @@
   --edge: var(--vscode-contrastBorder, transparent);
 }
 
+/* VS Code doesn't pass this on, so checkboxes and menus would stay white on dark themes. */
+body:is(.vscode-dark, .vscode-high-contrast:not(.vscode-high-contrast-light)) {
+  color-scheme: dark;
+}
+
+input {
+  accent-color: var(--vscode-button-background);
+}
+
+/* Buttons are as black as the background there. */
+.vscode-high-contrast input {
+  accent-color: var(--vscode-focusBorder);
+}
+
 *,
 *::before,
 *::after {
@@ -274,7 +288,6 @@ textarea {
 }
 
 .checkbox input {
-  accent-color: var(--vscode-button-background);
   margin: 0;
 }
 
@@ -603,6 +616,184 @@ button .count {
   min-width: 0;
 }
 
+/* Settling conflicts. The two sides have the same colors as in VS Code’s own editor. */
+
+.conflict-view {
+  max-width: 1100px;
+  padding-bottom: 60px;
+  container-type: inline-size;
+}
+
+.conflict-view .lines-toolbar button {
+  max-width: 260px;
+}
+
+.places {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  padding: 4px 14px 0;
+}
+
+.place {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 10px 10px;
+  border: 1px solid var(--vscode-contrastBorder, var(--line));
+  border-radius: var(--radius);
+}
+
+.place legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.place legend .hint {
+  font-weight: normal;
+}
+
+.place pre {
+  margin: 0;
+  padding: 4px 8px;
+  max-height: 340px;
+  overflow: auto;
+  font-family: var(--vscode-editor-font-family);
+  font-size: var(--vscode-editor-font-size);
+}
+
+.place .surroundings {
+  padding-block: 0;
+  white-space: pre-wrap;
+  color: var(--vscode-descriptionForeground);
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+@container (min-width: 640px) {
+  .sides {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.side {
+  overflow: hidden;
+  border: 1px solid var(--vscode-contrastBorder, var(--line));
+  border-radius: var(--radius);
+}
+
+.side-ours {
+  --side: var(--vscode-merge-currentHeaderBackground, color-mix(in srgb, var(--vscode-charts-green) 40%, transparent));
+}
+
+.side-theirs {
+  --side: var(--vscode-merge-incomingHeaderBackground, color-mix(in srgb, var(--vscode-charts-blue) 40%, transparent));
+}
+
+.side > .checkbox {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--vscode-contrastBorder, var(--line));
+  border-inline-start: 4px solid var(--side);
+  cursor: pointer;
+}
+
+.side > .hint {
+  padding: 4px 8px;
+}
+
+.side.kept {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.side.kept pre {
+  background: color-mix(in srgb, var(--side) 35%, transparent);
+}
+
+.side.dropped pre {
+  text-decoration: line-through;
+  text-decoration-color: var(--vscode-descriptionForeground);
+}
+
+.place-both {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+
+/* Comparing */
+
+.compare-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  max-width: 960px;
+  padding: 16px 20px 60px;
+}
+
+.compare-view .title-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.compare-view .mode-switch button {
+  flex: auto;
+  padding-inline: 10px;
+}
+
+.compare-header {
+  display: grid;
+  gap: 12px;
+}
+
+.compare-header h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.compare-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.compare-choice .field {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.compare-body,
+.compare-body section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.compare-body {
+  gap: 14px;
+}
+
+.compare-body > button {
+  justify-self: start;
+}
+
+.compare-body .title-row {
+  flex-wrap: wrap;
+}
+
+.compare-body summary {
+  font-weight: 600;
+}
+
 /* Choosing lines */
 
 .lines-view {
@@ -674,7 +865,6 @@ button .count {
 
 .hunk input {
   margin: 0;
-  accent-color: var(--vscode-button-background);
 }
 
 .diff-line {
@@ -936,7 +1126,6 @@ summary {
 
 .preference input {
   margin: 0;
-  accent-color: var(--vscode-button-background);
 }
 
 .preference .hint {
@@ -1242,7 +1431,7 @@ summary {
 }
 
 /* Leaves room to scroll what a message covers into view. */
-body:has(.notice) :is(.sidebar, .lines-view, .setup-view, .blame-view) {
+body:has(.notice) :is(.sidebar, .lines-view, .setup-view, .blame-view, .conflict-view, .compare-view) {
   padding-bottom: 120px;
 }
 

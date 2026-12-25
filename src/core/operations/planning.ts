@@ -28,6 +28,12 @@ export interface PlannedOperation {
   deletes?: string[];
   /** Commands that leave the operation the steps started, in case one of them fails. */
   rollback?: string[][];
+  /** The commit to go back to then, with what’s staged as it was. */
+  returnTo?: string;
+  /** A file to write before the steps run. */
+  writes?: { path: string; content: Buffer };
+  /** Ignored files that the restore point needs too. */
+  alsoCapture?: string[];
 }
 
 export type Planned = { ok: true; operation: PlannedOperation } | { ok: false; problem: string; suggestion?: string };
@@ -52,11 +58,13 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
   hook?: HookChange;
   deletes?: string[];
   rollback?: string[][];
+  returnTo?: string;
+  writes?: { path: string; content: Buffer };
   state: RepoState;
 }
 
 export function accept(draft: Draft): Planned {
-  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, deletes, rollback, state, warnings = [], ...rest } = draft;
+  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, deletes, rollback, returnTo, writes, state, warnings = [], ...rest } = draft;
   const plan = { ...rest, warnings };
   return {
     ok: true,
@@ -71,6 +79,8 @@ export function accept(draft: Draft): Planned {
       ...(hook ? { hook } : {}),
       ...(deletes ? { deletes } : {}),
       ...(rollback ? { rollback } : {}),
+      ...(returnTo ? { returnTo } : {}),
+      ...(writes ? { writes } : {}),
     },
   };
 }

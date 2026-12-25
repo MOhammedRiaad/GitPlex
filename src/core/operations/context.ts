@@ -2,8 +2,12 @@ import type { ChosenLines, CommitDetails, CommitSummary, FileChange, Hooks, Iden
 import { type PatchResult, readCommitPatch, readPatch } from '../git/filePatch';
 import { isObjectId, type Repository } from '../git/repository';
 import { exists, listWorktrees } from '../git/worktrees';
+import { type ConflictResult, readConflict } from '../git/conflictFile';
+import { SUBMODULE } from '../git/trees';
 import type { SubmoduleFacts } from '../git/submodules';
 import { changedFile, isLinesRequest, linesSide } from './planLines';
+import type { VersionFacts } from './planVersion';
+import { type FilesInTheWay, findFilesInTheWay, NOTHING_IN_THE_WAY } from './filesInTheWay';
 import { defaultFolder, type FolderFacts } from './planWorktrees';
 import { splitRemoteBranch } from './planning';
 import { firstRewritten } from './rebaseRange';
@@ -55,6 +59,11 @@ export interface PlanContext {
   markers: string[];
   /** The changes in the file to choose lines from. */
   lines: PatchResult | null;
+  /** The file to settle conflicts in. */
+  conflict: { result: ConflictResult; text: string } | null;
+  inTheWay: FilesInTheWay;
+  /** The files to get from another commit. */
+  version: VersionFacts | null;
   /** The folder to create or remove. */
   folder: FolderFacts | null;
   /** Files to commit that most servers refuse because of their size. */
@@ -99,6 +108,9 @@ export function emptyContext(state: RepoState): PlanContext {
     recovery: null,
     markers: [],
     lines: null,
+    conflict: null,
+    inTheWay: NOTHING_IN_THE_WAY,
+    version: null,
     folder: null,
     huge: [],
     submodules: [],
@@ -265,6 +277,30 @@ export async function buildContext(
       context.rewritesPublished = details.published;
       break;
     }
+    case 'addToCommit': {
+      if (!head || !summary || !context.target!.inHead) break;
+      const [newer, published] = await Promise.all([
+        repo.commits([head, `^${summary.oid}`], MAX_REBASE + 1),
+        repo.isPublished(summary.oid),
+      ]);
+      context.range = newer.items.reverse();
+      context.rewritesPublished = published;
+      break;
+    }
+    case 'takeVersion': {
+      if (!summary) break;
+      const untracked = untrackedPaths(state.unstaged).filter((path) => request.paths.includes(path));
+      const [version, { skipped }] = await Promise.all([
+        readVersion(repo, summary.oid, request.paths),
+        splitBySize(repo, untracked, maxFileSize),
+      ]);
+      context.version = version;
+      context.unrecoverable = skipped;
+      break;
+    }
+    case 'resolvePlaces':
+      context.conflict = await readConflict(repo, state.conflicted.find((file) => file.path === request.path));
+      break;
     case 'stash':
     case 'discard':
       context.unrecoverable = (await splitBySize(repo, untrackedPaths(state.unstaged), maxFileSize)).skipped;
@@ -278,6 +314,7 @@ export async function buildContext(
       break;
     }
   }
+  context.inTheWay = await findFilesInTheWay(repo, request, context, maxFileSize);
   return context;
 }
 
@@ -300,6 +337,26 @@ async function existingFolder(repo: Repository, path: string): Promise<FolderFac
   const [status, inProgress, ignored] = await Promise.all([other.status(), other.inProgress(), other.ignored()]);
   const changes = [...status.staged, ...status.unstaged, ...status.conflicted].map((file) => file.path);
   return { ...facts, changes: [...new Set(changes)], ignored, inProgress };
+}
+
+/** What a commit has under these names, and which of those files are different now. */
+async function readVersion(repo: Repository, commit: string, paths: string[]): Promise<VersionFacts> {
+  const env = { GIT_LITERAL_PATHSPECS: '1' };
+  const [tree, unstaged, staged] = await Promise.all([
+    repo.read(['ls-tree', '-r', '-z', commit, '--', ...paths], { env }),
+    repo.read(['diff', '--name-only', '-z', '--no-renames', commit, '--', ...paths], { env }),
+    repo.read(['diff', '--cached', '--name-only', '-z', '--no-renames', commit, '--', ...paths], { env }),
+  ]);
+  const entries = tree.stdout.split('\0').flatMap((entry) => {
+    const tab = entry.indexOf('\t');
+    const path = entry.slice(tab + 1);
+    return tab !== -1 && paths.includes(path) ? [{ mode: entry.slice(0, 6), path }] : [];
+  });
+  return {
+    present: entries.filter(({ mode }) => mode !== SUBMODULE).map(({ path }) => path),
+    submodules: entries.filter(({ mode }) => mode === SUBMODULE).map(({ path }) => path),
+    different: [...new Set([...unstaged.stdout.split('\0'), ...staged.stdout.split('\0')].filter(Boolean))],
+  };
 }
 
 /** Commits that nothing holds on to anymore once these refs are gone. */
@@ -327,7 +384,10 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
     case 'moveBranch':
     case 'splitCommit':
     case 'createTag':
+    case 'takeVersion':
       return request.commit;
+    case 'addToCommit':
+      return request.commit || null;
     case 'bisectStart':
       return knownVersion(state, request.good.trim());
     default:

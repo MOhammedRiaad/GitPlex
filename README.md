@@ -13,9 +13,11 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Search the whole history.** Look for commits by message or author, by text that was added or removed, or by file.
 - **See who changed each line.** Right-click a file and choose who changed it. Go back to the file before a change, or follow the history of just those lines.
 - **Work on two branches at once.** Open a branch in its own folder and window, without stashing first.
-- **Get through conflicts.** Git UI explains what happened to each file and names both sides. Use one side for the whole file, or open it and choose line by line. A whole merge or rebase can be undone as one action.
+- **Get through conflicts.** Git UI explains what happened to each file and names both sides. Use one side for the whole file, or open it and choose for each place: one side, the other, or both. A whole merge or rebase can be undone as one action.
+- **Compare branches.** See which commits and files one branch, tag or commit has that another one doesn't, as in a pull request. Get a single file from there without merging.
 - **Put changes aside.** Stash everything or only the files you choose, bring them back later, and undo either step, even after deleting a stash.
 - **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones. Split a commit that has too much in it, by file or by line, or copy one from another branch.
+- **Fix an older commit.** Forgot something? Stage it and add it to the commit it belongs to. Git UI suggests the one that touched the same lines.
 - **Move your work onto another branch.** Put your commits on top of a branch (rebase), or move a branch to an earlier commit and choose what happens to the changes (reset).
 - **Tag versions.** Tag any commit, with or without a message, then push one tag or all of them, or delete a tag.
 - **Recover lost work.** Bring back single files from before any recorded action, and find commits that no branch holds anymore.
@@ -45,7 +47,7 @@ You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for mer
 
 - **Pushes.** Other people may already have the commits. Revert them instead.
 - **Branches and tags deleted on a remote.** The preview warns you if a branch has commits that are nowhere else.
-- **Ignored files.** Restore points leave out files that `.gitignore` excludes. If you delete them to free up space, they're gone.
+- **Ignored files.** Restore points leave out files that `.gitignore` excludes. If you delete them to free up space, they're gone. When another branch or commit would replace one, such as a file with your own settings, Git UI warns you and keeps your copy in the restore point. It can't know that for commits that only arrive during a pull, so fetch first if you have such files.
 - **Large new files.** Untracked files over 10 MB are left out. Git UI warns you before discarding one, and you can change the limit.
 - **Removing a folder.** Its branch stays, but its undo history and any ignored files in it are gone. The preview lists those files first, and Git UI never removes a folder with changes you haven't committed.
 - **Other repositories inside this one.** Undo brings back which version your project uses, not files or commits inside the other repository.

@@ -18,6 +18,7 @@ const ALLOWED: readonly OperationRequest['type'][] = [
   'dropStash',
   'restoreFiles',
   'resolve',
+  'resolvePlaces',
   'continue',
   'skip',
   'abort',

@@ -185,6 +185,8 @@ describe('conflicts', () => {
     expect(screen.getByText(/1 file needs your decision/)).toBeInTheDocument();
     expect(button('Finish merge')).toBeDisabled();
     await user.click(button(/Conflict: ?c\.txt/));
+    expect(host.sent('openConflict')).toEqual([{ path: 'c.txt' }]);
+    await user.click(button('Edit c.txt yourself'));
     expect(host.sent('openDiff')).toEqual([{ path: 'c.txt', side: 'conflicted' }]);
     await user.click(button('Mark as resolved: c.txt'));
     expect(host.executed()).toEqual([{ type: 'stage', paths: ['c.txt'] }]);

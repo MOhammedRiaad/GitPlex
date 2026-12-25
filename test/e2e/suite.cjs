@@ -186,6 +186,70 @@ const tests = {
     git('stash', 'pop', '--quiet');
   },
 
+  async 'compares two branches, and shows both versions of a file'({ ask, requests }) {
+    const start = git('rev-parse', 'HEAD');
+    requests.length = 0;
+    await vscode.commands.executeCommand('gitUi.compare');
+    await until('the tab opens', () => vscode.window.tabGroups.activeTabGroup.activeTab.label === 'Compare');
+    const tree = git('rev-parse', 'HEAD^{tree}');
+    const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: vscode.workspace.workspaceFolders[0].uri.fsPath, input: 'compared\n', encoding: 'utf8' }).trim();
+    const other = execFileSync('git', ['mktree'], { cwd: vscode.workspace.workspaceFolders[0].uri.fsPath, input: `100644 blob ${blob}\tREADME.md\n`, encoding: 'utf8' }).trim();
+    assert.notEqual(other, tree);
+    const commit = git('commit-tree', '-p', start, '-m', 'Compared', other);
+    git('branch', 'compared', commit);
+    const versions = { left: 'refs/heads/main', right: 'refs/heads/compared' };
+    await ask('openCompare', versions);
+    // The tab only asks when it knows what to compare.
+    await until('the tab compares', () => requests.includes('getComparison'));
+    const { files, from, right } = await ask('getComparison', { ...versions, whole: false });
+    assert.deepEqual([files[0].path, from, right.oid], ['README.md', start, commit]);
+    await ask('openDiff', { path: 'README.md', commit, from });
+    const tab = await until('the file opens', () => {
+      const active = vscode.window.tabGroups.activeTabGroup.activeTab;
+      return active?.input instanceof vscode.TabInputTextDiff && active;
+    });
+    assert.equal((await vscode.workspace.openTextDocument(tab.input.modified)).getText().trim(), 'compared');
+    git('branch', '-D', 'compared');
+  },
+
+  async 'settles a conflict place by place, and adds changes to an older commit'({ ask, requests, states }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    await performWith(ask, { type: 'stash', message: '', untracked: true, paths: ['README.md'] });
+    const commit = (text, message) => {
+      writeFileSync(join(root, 'both.txt'), text);
+      git('add', 'both.txt');
+      git('commit', '--quiet', '--message', message);
+    };
+    commit('base\n', 'Base');
+    git('switch', '--quiet', '-c', 'conflicting');
+    commit('theirs\n', 'Theirs');
+    git('switch', '--quiet', 'main');
+    commit('ours\n', 'Ours');
+    await until('the commits are noticed', () => states.at(-1)?.repo?.head.oid === git('rev-parse', 'HEAD') && states.at(-1).repo.head.branch === 'main');
+    const older = git('rev-parse', 'HEAD~1');
+    writeFileSync(join(root, 'extra.txt'), 'extra\n');
+    git('add', 'extra.txt');
+    await performWith(ask, { type: 'addToCommit', commit: older });
+    assert.equal(git('log', '--format=%s', '-1', '--', 'extra.txt'), 'Base');
+    assert.equal(git('status', '--porcelain', '--untracked-files=no'), '');
+
+    const merge = { type: 'merge', source: 'conflicting', strategy: 'auto' };
+    const planned = await ask('plan', { operation: merge });
+    assert.equal((await ask('execute', { operation: merge, fingerprint: planned.plan.fingerprint })).status, 'conflicts');
+    requests.length = 0;
+    await ask('openConflict', { path: 'both.txt' });
+    await until('the tab asks for the places', () => requests.includes('getConflict'));
+    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.label, 'Conflicts: both.txt');
+    const conflict = await ask('getConflict', { path: 'both.txt' });
+    await performWith(ask, { type: 'resolvePlaces', path: 'both.txt', conflict: conflict.id, choices: ['theirs-ours'] });
+    await performWith(ask, { type: 'continue' });
+    assert.equal(git('show', 'HEAD:both.txt'), 'theirs\nours');
+    git('reset', '--quiet', '--keep', start);
+    git('branch', '-D', 'conflicting');
+    git('stash', 'pop', '--quiet');
+  },
+
   async 'opens the getting started guide'({ extension }) {
     assert.equal(extension.packageJSON.contributes.walkthroughs[0].id, 'start');
     await vscode.commands.executeCommand('gitUi.openGuide');

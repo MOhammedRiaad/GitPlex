@@ -28,7 +28,7 @@ export function explainConflict(kind: ConflictKind, ours: string, theirs: string
 }
 
 /** Whether that side has no version of the file, so that choosing it deletes the file. */
-function isMissing(kind: ConflictKind, side: Side): boolean {
+export function isMissing(kind: ConflictKind, side: Side): boolean {
   if (kind === 'both-deleted') return true;
   return side === 'ours' ? kind === 'deleted-here' || kind === 'added-there' : kind === 'deleted-there' || kind === 'added-here';
 }
@@ -47,7 +47,7 @@ export function Conflicts({ repo, beginner }: { repo: RepoState; beginner: boole
         </h2>
       </div>
       {beginner && (
-        <p className="hint">Use one side for the whole file, or open the file to choose line by line. Then mark it as resolved.</p>
+        <p className="hint">Use one side for the whole file, or open it to decide place by place. If you edit a file yourself, mark it as resolved afterwards.</p>
       )}
       <ul className="conflict-list" aria-label="Files with conflicts">
         {conflicted.map((file) => (
@@ -63,6 +63,8 @@ function Conflict({ file, names }: { file: FileChange; names: Record<Side, strin
   const { start, busy } = useOperations();
   const { name, folder } = splitPath(file.path);
   const kind = file.conflict ?? 'both-changed';
+  const hasPlaces = kind === 'both-changed' || kind === 'both-added';
+  const openFile = () => void client.request('openDiff', { path: file.path, side: 'conflicted' });
   const choices = kind === 'both-deleted' ? (['ours'] as const) : (['ours', 'theirs'] as const);
   return (
     <li className="conflict">
@@ -71,13 +73,14 @@ function Conflict({ file, names }: { file: FileChange; names: Record<Side, strin
           type="button"
           className="row-main"
           title={file.path}
-          onClick={() => void client.request('openDiff', { path: file.path, side: 'conflicted' })}
+          onClick={hasPlaces ? () => void client.request('openConflict', { path: file.path }) : openFile}
         >
           <FileBadge kind="conflicted" />
           <span className="visually-hidden">Conflict: </span>
           <span className="row-name">{name}</span>
           {folder && <span className="row-detail">{folder}</span>}
         </button>
+        {hasPlaces && <IconButton icon="code:go-to-file" label={`Edit ${name} yourself`} onClick={openFile} />}
         <IconButton
           icon="code:check"
           label={`Mark as resolved: ${name}`}

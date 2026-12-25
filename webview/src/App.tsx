@@ -1,5 +1,7 @@
-import type { BlameTarget, LinesTarget, ViewState } from '../../src/shared/protocol';
+import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, ViewState } from '../../src/shared/protocol';
 import { Blame } from './components/Blame';
+import { Compare } from './components/Compare';
+import { ConflictEditor } from './components/ConflictEditor';
 import { Graph } from './components/Graph';
 import { Icon } from './components/Icon';
 import { Lines } from './components/Lines';
@@ -8,20 +10,25 @@ import { Sidebar } from './components/Sidebar';
 import { useClient, useViewState } from './lib/host';
 import { OperationsProvider } from './lib/operations';
 
-export type ViewKind = 'sidebar' | 'graph' | 'lines' | 'setup' | 'blame';
+export type ViewKind = 'sidebar' | 'graph' | 'setup' | 'lines' | 'blame' | 'conflict' | 'compare';
+export type Target = LinesTarget | BlameTarget | ConflictTarget | CompareTarget;
 
-/** `target` says which file the `lines` and `blame` views are about. */
-export function App({ view, target = null }: { view: ViewKind; target?: LinesTarget | BlameTarget | null }) {
+/** `target` says what the last four views are about. */
+export function App({ view, target = null }: { view: ViewKind; target?: Target | null }) {
   const state = useViewState();
   if (state.status !== 'ready') return <NotReady state={state} />;
   const { repo, mode, repositoryCount } = state;
   // The key starts over when another repository is chosen, so nothing carries across.
   return (
     <OperationsProvider key={repo.root} expert={mode === 'expert'}>
-      {view === 'lines' && target && 'side' in target ? (
+      {view === 'conflict' && target ? (
+        <ConflictEditor repo={repo} target={target as ConflictTarget} />
+      ) : view === 'compare' && target ? (
+        <Compare repo={repo} target={target as CompareTarget} />
+      ) : view === 'lines' && target && 'side' in target ? (
         <Lines repo={repo} mode={mode} target={target} />
       ) : view === 'blame' && target ? (
-        <Blame repo={repo} target={target} />
+        <Blame repo={repo} target={target as BlameTarget} />
       ) : view === 'graph' ? (
         <Graph repo={repo} mode={mode} />
       ) : view === 'setup' ? (

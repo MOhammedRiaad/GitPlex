@@ -109,6 +109,19 @@ export class Repository {
     return stdout.split('\0').flatMap((entry) => (entry.startsWith('!! ') ? [entry.slice(3)] : []));
   }
 
+  /** Of these files, the ones that Git ignores. Files that it tracks never are. */
+  async ignoredAmong(paths: readonly string[]): Promise<string[]> {
+    if (paths.length === 0) return [];
+    const stdin = paths.map((path) => `${path}\0`).join('');
+    const { stdout, code } = await this.read(['check-ignore', '-z', '--stdin'], { stdin, okCodes: [0, 1, 128] });
+    if (code !== 128) return stdout.split('\0').filter(Boolean);
+    // Git gives up on all of them when one is inside a submodule, which has rules of its own.
+    if (paths.length === 1) return [];
+    const middle = Math.ceil(paths.length / 2);
+    const halves = await Promise.all([this.ignoredAmong(paths.slice(0, middle)), this.ignoredAmong(paths.slice(middle))]);
+    return halves.flat();
+  }
+
   /** Tracked files that aren’t on disk, because a sparse checkout leaves them out. */
   async hidden(): Promise<Set<string>> {
     if (!(await this.hadSparse())) return new Set();
@@ -293,6 +306,18 @@ export class Repository {
       ...range,
     ]);
     return parseNameStatus(stdout);
+  }
+
+  /** Files that differ between two commits. */
+  async changedBetween(from: string, to: string): Promise<FileChange[]> {
+    const { stdout } = await this.read(['diff-tree', '-r', '-z', '--name-status', '--find-renames', from, to]);
+    return parseNameStatus(stdout);
+  }
+
+  /** The newest commit both have, or null when they share no history. */
+  async mergeBase(ours: string, theirs: string): Promise<string | null> {
+    const { stdout, code } = await this.read(['merge-base', ours, theirs], { okCodes: [0, 1] });
+    return code === 0 ? stdout.trim() : null;
   }
 
   /** The commit that `revision` names, or null. */

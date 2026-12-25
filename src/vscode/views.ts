@@ -3,10 +3,12 @@ import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import type { Controller } from '../host/controller';
 import { escapeAttribute } from '../host/html';
-import type { BlameTarget, LinesTarget } from '../shared/protocol';
+import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget } from '../shared/protocol';
 
-type ViewKind = 'sidebar' | 'graph' | 'lines' | 'setup' | 'blame';
-type Target = LinesTarget | BlameTarget;
+/** Views about something, such as a file. */
+type TargetKind = 'lines' | 'blame' | 'conflict' | 'compare';
+type ViewKind = 'sidebar' | 'graph' | 'setup' | TargetKind;
+type Target = LinesTarget | BlameTarget | ConflictTarget | CompareTarget;
 
 /** Loads the web app into a sidebar view or an editor tab. */
 export class Views implements vscode.WebviewViewProvider {
@@ -14,7 +16,7 @@ export class Views implements vscode.WebviewViewProvider {
   private graph: vscode.WebviewPanel | undefined;
   private setup: vscode.WebviewPanel | undefined;
   /** Every file uses the same tab, so looking at many files doesn’t fill the editor with tabs. */
-  private readonly files: { lines?: vscode.WebviewPanel; blame?: vscode.WebviewPanel } = {};
+  private readonly tabs: Partial<Record<TargetKind, vscode.WebviewPanel>> = {};
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -45,20 +47,28 @@ export class Views implements vscode.WebviewViewProvider {
   }
 
   openLines(target: LinesTarget): void {
-    this.openFile('lines', `Lines: ${basename(target.path)}`, target);
+    this.openTab('lines', `Lines: ${basename(target.path)}`, target);
   }
 
   openBlame(target: BlameTarget): void {
-    this.openFile('blame', `Who changed: ${basename(target.path)}`, target);
+    this.openTab('blame', `Who changed: ${basename(target.path)}`, target);
   }
 
-  private openFile(kind: 'lines' | 'blame', title: string, target: Target): void {
-    this.files[kind]?.dispose();
+  openConflict(target: ConflictTarget): void {
+    this.openTab('conflict', `Conflicts: ${basename(target.path)}`, target);
+  }
+
+  openCompare(target: CompareTarget): void {
+    this.openTab('compare', 'Compare', target);
+  }
+
+  private openTab(kind: TargetKind, title: string, target: Target): void {
+    this.tabs[kind]?.dispose();
     const panel = this.createPanel(kind, title, target);
     panel.onDidDispose(() => {
-      if (this.files[kind] === panel) delete this.files[kind];
+      if (this.tabs[kind] === panel) delete this.tabs[kind];
     });
-    this.files[kind] = panel;
+    this.tabs[kind] = panel;
   }
 
   private createPanel(kind: ViewKind, title: string, target?: Target): vscode.WebviewPanel {

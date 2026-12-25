@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CommitDetails, CommitSummary, Ref, RepoState, Signature } from '../../../src/shared/types';
-import { fullDate, plural } from '../lib/format';
+import { currentVersion, fullDate, plural } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { FileList } from './FileList';
@@ -154,6 +154,27 @@ export function CommitPanel({
                   Split this commit
                 </button>
               )}
+              {commit.inHead && !isHead && repo.staged.length > 0 && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void start({ type: 'addToCommit', commit: oid })}
+                >
+                  <Icon name="add-to-commit" />
+                  Add staged changes to it
+                </button>
+              )}
+              {!isHead && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => void client.request('openCompare', { left: currentVersion(repo.head)!, right: oid })}
+                >
+                  <Icon name="code:git-compare" />
+                  Compare with {repo.head.branch ?? 'the current commit'}
+                </button>
+              )}
               {repo.head.branch && !isHead && (
                 <button
                   type="button"
@@ -229,7 +250,15 @@ export function CommitPanel({
           <FileList
             label="Changed files"
             files={commit.files}
-            actions={[{ icon: 'code:history', verb: 'Show history of', run: (file) => onFileHistory(file.path) }]}
+            actions={[
+              { icon: 'code:history', verb: 'Show history of', run: (file) => onFileHistory(file.path) },
+              {
+                icon: 'code:insert',
+                verb: 'Get this version of',
+                run: (file) => void start({ type: 'takeVersion', commit: oid, paths: [file.path] }),
+                applies: (file) => file.kind !== 'deleted',
+              },
+            ]}
             onOpen={(file) =>
               void client.request('openDiff', {
                 path: file.path,

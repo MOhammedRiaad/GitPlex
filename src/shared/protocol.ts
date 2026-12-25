@@ -1,12 +1,15 @@
 import type {
   Blame,
   CommitDetails,
+  Comparison,
+  ConflictFile,
   FileChange,
   FileDiff,
   LineRange,
   LineSide,
   LogPage,
   Mode,
+  OlderCommits,
   OperationRequest,
   OperationResult,
   PlanResult,
@@ -34,6 +37,19 @@ export interface BlameTarget {
   path: string;
 }
 
+/** The file with conflicts that a tab shows. */
+export interface ConflictTarget {
+  root: string;
+  path: string;
+}
+
+/** Two branches, tags or commits, by their full names or IDs. */
+export interface CompareTarget {
+  root: string;
+  left: string;
+  right: string;
+}
+
 /** What the webview shows. `none` covers a workspace without a repository. */
 export type ViewState =
   | { status: 'loading' }
@@ -51,6 +67,11 @@ export interface Methods {
   getFileDiff: [{ path: string; side: LineSide }, FileDiff];
   /** What a commit changed in one file. */
   getCommitDiff: [{ commit: string; path: string }, FileDiff];
+  /** The places in a file that still need a decision. */
+  getConflict: [{ path: string }, ConflictFile];
+  /** Without `whole`, only what the right side changed since they went separate ways. */
+  getComparison: [{ left: string; right: string; whole: boolean }, Comparison];
+  getOlderCommits: [Record<string, never>, OlderCommits];
   /** Without a commit, the file as it is on disk. */
   getBlame: [{ path: string; commit: string | null }, Blame];
   getLineHistory: [{ lines: LineRange }, LogPage];
@@ -60,9 +81,13 @@ export interface Methods {
   getRecoveryFiles: [{ entry: string }, FileChange[]];
   plan: [{ operation: OperationRequest }, PlanResult];
   execute: [{ operation: OperationRequest; fingerprint: string }, OperationResult];
-  openDiff: [{ path: string; origPath?: string; side?: DiffSide; commit?: string }, null];
+  /** `from` is the commit to compare `commit` with. Without it, that’s the one before. */
+  openDiff: [{ path: string; origPath?: string; side?: DiffSide; commit?: string; from?: string }, null];
   openGraph: [{ target?: GraphTarget }, null];
   openLines: [{ path: string; side: LineSide }, null];
+  /** Shows a file with conflicts, to settle them place by place. */
+  openConflict: [{ path: string }, null];
+  openCompare: [{ left: string; right: string }, null];
   openWorktree: [{ path: string }, null];
   openSetup: [Record<string, never>, null];
   /** Opens the folder of a submodule in its own window. */

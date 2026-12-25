@@ -2,7 +2,7 @@ import { basename, join } from 'node:path';
 import * as vscode from 'vscode';
 import type { Repository } from '../core/git/repository';
 import type { Editor, HostSettings } from '../host/controller';
-import type { BlameTarget, LinesTarget, Params } from '../shared/protocol';
+import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, Params } from '../shared/protocol';
 import type { Mode } from '../shared/types';
 import { BlobProvider } from './blobs';
 
@@ -28,7 +28,7 @@ export class VsCodeEditor implements Editor {
       .map((folder) => folder.uri.fsPath);
   }
 
-  async openDiff(repository: Repository, { path, origPath, side, commit }: Params<'openDiff'>): Promise<void> {
+  async openDiff(repository: Repository, { path, origPath, side, commit, from }: Params<'openDiff'>): Promise<void> {
     const name = basename(path);
     const onDisk = vscode.Uri.file(join(repository.root, path));
     const at = (revision: string | null, file = path) => BlobProvider.uri(repository, revision, file);
@@ -47,10 +47,10 @@ export class VsCodeEditor implements Editor {
     let right: vscode.Uri;
     let title: string;
     if (commit) {
-      const parent = await repository.resolve(`${commit}^`);
+      const parent = from ?? (await repository.resolve(`${commit}^`));
       left = parent ? await orEmpty(at(parent, origPath)) : at(null);
       right = await orEmpty(at(commit));
-      title = `${name} (${commit.slice(0, 7)})`;
+      title = `${name} (${from ? `${from.slice(0, 7)} and ` : ''}${commit.slice(0, 7)})`;
     } else if (side === 'staged') {
       left = await orEmpty(at('HEAD', origPath));
       right = await orEmpty(at(''));
@@ -73,6 +73,14 @@ export class VsCodeEditor implements Editor {
 
   async openBlame(target: BlameTarget): Promise<void> {
     await vscode.commands.executeCommand('gitUi.openBlame', target);
+  }
+
+  async openConflict(target: ConflictTarget): Promise<void> {
+    await vscode.commands.executeCommand('gitUi.openConflict', target);
+  }
+
+  async openCompare(target: CompareTarget): Promise<void> {
+    await vscode.commands.executeCommand('gitUi.openCompare', target);
   }
 
   async openSetup(): Promise<void> {

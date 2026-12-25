@@ -4,7 +4,7 @@ import type { Repository } from '../git/repository';
 
 /** Instructions for an interactive rebase, prepared so that Git never has to open an editor. */
 export interface RebaseScript {
-  /** Lines for Git’s todo list, oldest commit first. */
+  /** Lines for Git’s todo list, oldest commit first. HEAD stands for the commit that the steps before it made. */
   todo: string[];
   /** New messages, by the ID of the commit they replace the message of. */
   messages: Record<string, string>;
@@ -17,9 +17,10 @@ const ACTIVE = 'rebase-merge/git-ui';
 /** Saves the instructions where the commands from `scriptEnvironment` find them. */
 export async function prepareScript(repo: Repository, script: RebaseScript): Promise<void> {
   const folder = join(repo.gitDir, PREPARED);
+  const head = script.todo.some((line) => line.endsWith(' HEAD')) ? await repo.resolve('HEAD') : null;
   await discardScript(repo);
   await mkdir(folder);
-  await writeFile(join(folder, 'todo'), script.todo.join('\n') + '\n');
+  await writeFile(join(folder, 'todo'), script.todo.map((line) => line.replace(/ HEAD$/, ` ${head}`)).join('\n') + '\n');
   for (const [oid, message] of Object.entries(script.messages)) {
     await writeFile(join(folder, oid), message.trim() + '\n');
   }

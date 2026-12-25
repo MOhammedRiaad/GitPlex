@@ -1,8 +1,9 @@
-import { rm } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type {
   Blame,
   CommitSummary,
+  ConflictFile,
   ConflictSides,
   FileChange,
   FileDiff,
@@ -25,6 +26,7 @@ import { readBlame, readLineHistory } from '../git/blame';
 import { readBisectState } from '../git/bisect';
 import { readSetup } from '../git/setup';
 import { GitError } from '../git/errors';
+import { readConflict, toConflictFile } from '../git/conflictFile';
 import { readCommitPatch, readPatch, toFileDiff } from '../git/filePatch';
 import type { Repository } from '../git/repository';
 import { changeHook, readHooks } from '../git/hooks';
@@ -61,7 +63,9 @@ const FILE_ACTIONS = new Set<OperationRequest['type']>([
   'unstage',
   'discard',
   'resolve',
+  'resolvePlaces',
   'restoreFiles',
+  'takeVersion',
   'deleteIgnored',
 ]);
 /**
@@ -165,6 +169,12 @@ export class OperationService {
     return toFileDiff(await readCommitPatch(this.repo, commit, files.find((file) => file.path === path)));
   }
 
+  /** The places in a file that still need a decision. */
+  async conflict(path: string): Promise<ConflictFile> {
+    const { conflicted } = await this.repo.status();
+    return toConflictFile((await readConflict(this.repo, conflicted.find((file) => file.path === path))).result);
+  }
+
   /** Who changed each line of a file, as it is on disk or in a commit. */
   blame(path: string, commit: string | null): Promise<Blame> {
     return readBlame(this.repo, path, commit);
@@ -266,13 +276,15 @@ export class OperationService {
     operation: PlannedOperation,
     signal?: AbortSignal,
   ): Promise<OperationResult> {
-    const before = operation.restorePoint ? await this.capture() : null;
+    const before = operation.restorePoint ? await this.capture({ also: operation.alsoCapture ?? [] }) : null;
     let failure: unknown = null;
     try {
-      if (operation.script) await prepareScript(this.repo, operation.script);
+      const { writes } = operation;
+      if (writes) await writeFile(join(this.repo.root, writes.path), writes.content);
       const env = await this.environment(request, operation);
       const { okCodes } = operation;
       for (const { args } of operation.plan.steps) {
+        if (operation.script && args[0] === 'rebase' && args.includes('--interactive')) await prepareScript(this.repo, operation.script);
         const literal = PARTLY_FILE_ACTIONS.has(request.type) && args.includes('--') ? LITERAL_PATHS : {};
         const stdin = args.at(-1) === '-' ? operation.input : undefined;
         await this.repo.run(args, { signal, env: { ...env, ...literal }, stdin, okCodes });
@@ -289,7 +301,7 @@ export class OperationService {
     if (failure !== null && before) await this.cleanUp(request, operation, before);
     let undoable = false;
     if (before) {
-      const after = await this.capture();
+      const after = await this.capture({ before });
       undoable = await this.record(request, operation.label, before, after);
     }
     if (failure === null) return { status: 'done', message: operation.doneMessage, undoable };
@@ -299,11 +311,12 @@ export class OperationService {
     if (conflicted.length > 0 && (inProgress !== null || ['merge', 'applyStash'].includes(request.type))) {
       return {
         status: 'conflicts',
-        message: 'Some files changed in both places. Choose what to keep in each one, then stage it.',
+        message: 'Some files changed in both places. Choose what to keep in each one.',
         files: conflicted.map((file) => file.path),
       };
     }
-    return (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeEmptyHalf(request, failure) ?? describeFailure(failure);
+    return (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeEmptyHalf(request, failure) ??
+      describeAdding(request, failure) ?? describeFailure(failure);
   }
 
   /** Takes back what the first steps of a failed action did, where they’d leave the user in a strange place. */
@@ -311,6 +324,8 @@ export class OperationService {
     if (operation.rollback && before.inProgress === null && (await this.repo.inProgress()) !== null) {
       for (const args of operation.rollback) await this.repo.run(args);
     }
+    const { returnTo } = operation;
+    if (returnTo && (await this.repo.resolve('HEAD')) !== returnTo) await this.repo.run(['reset', '--quiet', '--soft', returnTo]);
     if (before.indexTree === null) return;
     // Otherwise everything stays staged, and the next commit would leave out what gets fixed in the meantime.
     const stagedAll = request.type === 'commit' && request.all;
@@ -322,7 +337,7 @@ export class OperationService {
   /** What a check said when it stopped an action. Git only passes on its output, without a reason. */
   private async stoppedByHook(request: OperationRequest, error: unknown): Promise<OperationResult | null> {
     const pushes = ['push', 'pushTag', 'pushAllTags', 'deleteTag', 'deleteRemoteBranch'].includes(request.type);
-    if (request.type !== 'commit' && !pushes) return null;
+    if (!['commit', 'addToCommit'].includes(request.type) && !pushes) return null;
     const names = pushes ? ['pre-push'] : ['pre-commit', 'prepare-commit-msg', 'commit-msg'];
     if (!(error instanceof GitError) || !['unknown', 'hook'].includes(error.kind)) return null;
     const { items } = await readHooks(this.repo);
@@ -346,8 +361,8 @@ export class OperationService {
     return {};
   }
 
-  private capture(): Promise<Moment> {
-    return captureMoment(this.repo, this.options.maxFileSize());
+  private capture(options: Parameters<typeof captureMoment>[2] = {}): Promise<Moment> {
+    return captureMoment(this.repo, this.options.maxFileSize(), options);
   }
 
   /** Stores what changed. Returns whether the Undo button can now reverse it. */
@@ -452,7 +467,7 @@ export class OperationService {
         ? { kind: 'undo', label: point.label }
         : { kind: 'snapshot', label: `Undo ${point.label}` }),
       before: now,
-      after: await this.capture(),
+      after: await this.capture({ before: now }),
       reverses: point.id,
     });
     return { status: 'done', message: `Undid: ${point.label}`, undoable: false };
@@ -495,6 +510,20 @@ function describeEmptyHalf(request: OperationRequest, error: unknown): Operation
   if (request.type !== 'splitCommit' || !(error instanceof GitError)) return null;
   if (error.kind !== 'nothing-to-commit' && !/would make\s+it empty/.test(error.stderr)) return null;
   return failed('One of the two commits would be empty, so nothing changed.', 'Choose other lines.', error.stderr);
+}
+
+/** Git’s own words are about a rebase that’s already undone by now. */
+function describeAdding(request: OperationRequest, error: unknown): OperationResult | null {
+  if (request.type !== 'addToCommit' || !(error instanceof GitError)) return null;
+  if (/would make\s+it empty/.test(error.stderr)) {
+    return failed('That commit would be empty then, so nothing changed.', 'To remove a commit, edit your commits in the graph.', error.stderr);
+  }
+  if (error.kind !== 'conflicts') return null;
+  return failed(
+    'A newer commit changed the same lines, so these changes don’t fit into that one. Nothing changed.',
+    'Choose a newer commit, or make a new one.',
+    error.stderr,
+  );
 }
 
 function describeFailure(error: unknown): OperationResult {

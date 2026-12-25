@@ -84,6 +84,15 @@ export const GIT_ICONS = {
       <path d="M12.5 5v8.5" />
     </>
   ),
+  // Something new that goes into an older commit.
+  'add-to-commit': (
+    <>
+      <path d="M5 5v6" />
+      {dot(5, 3)}
+      {dot(5, 13, true)}
+      <path d="M12 13H8.6M10.2 11.2L8.4 13l1.8 1.8M12 2v5M9.5 4.5h5" />
+    </>
+  ),
   // A cut between two commits in a row.
   'split-commit': (
     <>
