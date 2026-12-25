@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readSigning } from '../../src/core/git/signing';
+import { gitSupports } from '../helpers/gitVersion';
 import { TestRepo, temporaryFolder } from '../helpers/testRepo';
 
 afterEach(() => vi.unstubAllEnvs());
@@ -26,7 +27,7 @@ async function homeWithKey(passphrase = '') {
 
 const signature = async (test: TestRepo) => (await test.repo.commit(await test.git('rev-parse', 'HEAD'))).signature;
 
-describe('signing with an SSH key', () => {
+describe.skipIf(!gitSupports(2, 34))('signing with an SSH key', () => {
   it('signs new commits, and stops again', async () => {
     const { key } = await homeWithKey();
     const test = await TestRepo.create();
@@ -87,8 +88,9 @@ describe('signing with an SSH key', () => {
     }
   });
 
-  it('works without any key', async () => {
-    const test = await TestRepo.create();
-    expect(await readSigning(test.repo)).toMatchObject({ enabled: false, key: null, keys: [] });
-  });
+});
+
+it('works without any key', async () => {
+  const test = await TestRepo.create();
+  expect(await readSigning(test.repo)).toMatchObject({ enabled: false, key: null, keys: [], ssh: gitSupports(2, 34) });
 });

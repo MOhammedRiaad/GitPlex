@@ -132,7 +132,7 @@ export function CommitPanel({
                 <Icon name="code:tag" />
                 Tag this commit
               </button>
-              {editable && commit.files.length > 1 && (
+              {editable && commit.files.length > 0 && (
                 <button
                   type="button"
                   className="secondary"

@@ -43,6 +43,10 @@ describe('submodules', () => {
     const submodules = [module({ status: 'missing' }), module({ path: 'b' }), module({ path: 'c', status: 'different' })];
     expect(commands(update(false, 'lib', 'b', 'c'), { submodules })).toEqual(['submodule update --init --checkout --recursive -- lib c']);
     expect(commands(update(true, 'b'), { submodules })).toEqual(['submodule update --init --checkout --remote -- b']);
+    expect(commands(update(true, 'lib', 'b'), { submodules })).toEqual([
+      'submodule update --init --checkout -- lib',
+      'submodule update --init --checkout --remote -- lib b',
+    ]);
     expect(planned(update(), { submodules })).toMatchObject({ confirmLabel: 'Download', undo: { available: false }, restorePoint: false });
     expect(problem(update(false, 'b'), { submodules })).toContain('already');
     expect(problem(update(false, 'gone'), { submodules })).toContain('isn’t part');

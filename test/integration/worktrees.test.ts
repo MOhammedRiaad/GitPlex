@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Repository } from '../../src/core/git/repository';
 import { OperationService } from '../../src/core/operations/service';
+import { gitSupports } from '../helpers/gitVersion';
 import { TestRepo } from '../helpers/testRepo';
 
 const add = { type: 'addWorktree', branch: 'side', create: false, folder: '' } as const;
@@ -75,7 +76,9 @@ describe('removing a folder with something in it', () => {
     expect(await plan()).toMatchObject({ problem: expect.stringContaining('1 file') });
     await rm(file('new.txt'));
     await test.git('worktree', 'lock', tree.path);
-    expect(await plan()).toMatchObject({ problem: expect.stringContaining('locked') });
+    // Older versions don’t list this. They still refuse, only later.
+    if (gitSupports(2, 31)) expect(await plan()).toMatchObject({ problem: expect.stringContaining('locked') });
+    else expect(await test.perform({ type: 'removeWorktree', path: tree.path })).toMatchObject({ status: 'failed' });
     await test.git('worktree', 'unlock', tree.path);
 
     await test.commitFile('README.md', 'ours\n');

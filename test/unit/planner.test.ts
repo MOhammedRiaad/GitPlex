@@ -66,6 +66,11 @@ describe('files', () => {
     expect(plan).toMatchObject({ risk: 'danger', undo: { available: true } });
   });
 
+  it('keeps a list of the new files, because older versions of Git skip some', () => {
+    const planned = planOperation({ type: 'discard', paths: ['a.txt', 'n.txt'] }, context(state));
+    expect(planned).toMatchObject({ ok: true, operation: { deletes: ['n.txt'] } });
+  });
+
   it('says what discarding does to edits and to new files', () => {
     const summary = (...paths: string[]) => accepted({ type: 'discard', paths }, context(state)).plan.summary;
     expect(summary('a.txt')).toBe('Removes your unstaged edits from these files.');

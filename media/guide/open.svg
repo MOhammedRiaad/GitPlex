@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300">
+<rect x="60" y="30" width="360" height="240" rx="6" fill="var(--vscode-sideBar-background, #252526)" stroke="var(--vscode-widget-border, var(--vscode-contrastBorder, #8886))"/>
+<path d="M116 31v238" fill="none" stroke="var(--vscode-widget-border, var(--vscode-contrastBorder, #8886))" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="78" y="56" width="20" height="8" rx="4.0" fill="var(--vscode-descriptionForeground, #888)" opacity="0.55"/>
+<rect x="78" y="96" width="20" height="8" rx="4.0" fill="var(--vscode-descriptionForeground, #888)" opacity="0.55"/>
+<rect x="60" y="126" width="3" height="44" fill="var(--vscode-button-background, #0078d4)"/>
+<g transform="translate(74 134) scale(1.17)" stroke="var(--vscode-foreground, #888)" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M6 7.5v9M6 16.5c0-5.2 12-2.7 12-7.5"/><circle cx="6" cy="4.5" r="3"/><circle cx="6" cy="19.5" r="3"/><circle cx="18" cy="6" r="3" fill="var(--vscode-foreground, #888)"/></g>
+<rect x="78" y="196" width="20" height="8" rx="4.0" fill="var(--vscode-descriptionForeground, #888)" opacity="0.55"/>
+<text x="140" y="66" font-size="17" fill="var(--vscode-foreground, #888)" text-anchor="start" font-family="var(--vscode-font-family, sans-serif)">my-project</text>
+<rect x="140" y="82" width="96" height="8" rx="4.0" fill="var(--vscode-descriptionForeground, #888)" opacity="0.55"/>
+<text x="140" y="131" font-size="14" fill="var(--vscode-charts-yellow, #cca700)" text-anchor="start" font-family="var(--vscode-editor-font-family, monospace)">M</text><rect x="162" y="122" width="150" height="8" rx="4.0" fill="var(--vscode-descriptionForeground, #888)" opacity="0.55"/>
+<text x="140" y="163" font-size="14" fill="var(--vscode-charts-green, #89d185)" text-anchor="start" font-family="var(--vscode-editor-font-family, monospace)">A</text><rect x="162" y="154" width="110" height="8" rx="4.0" fill="var(--vscode-descriptionForeground, #888)" opacity="0.55"/>
+<text x="140" y="195" font-size="14" fill="var(--vscode-charts-yellow, #cca700)" text-anchor="start" font-family="var(--vscode-editor-font-family, monospace)">M</text><rect x="162" y="186" width="170" height="8" rx="4.0" fill="var(--vscode-descriptionForeground, #888)" opacity="0.55"/>
+<rect x="140" y="222" width="256" height="28" rx="4" fill="var(--vscode-button-background, #0078d4)"/>
+<text x="268" y="241" font-size="14" fill="var(--vscode-button-foreground, #fff)" text-anchor="middle" font-family="var(--vscode-font-family, sans-serif)">Commit</text>
+</svg>

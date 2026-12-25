@@ -15,6 +15,12 @@ export async function temporaryFolder(): Promise<string> {
   return folder;
 }
 
+/** Git before 2.28 can’t be told the name of the first branch. */
+export async function createRepository(runner: GitRunner, folder: string, options: string[] = []): Promise<void> {
+  await runner.run(folder, ['init', '--quiet', ...options]);
+  await runner.run(folder, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
+}
+
 let template: Promise<string> | undefined;
 
 /** A repository with one commit, built once per test file and copied, which is much faster than Git. */
@@ -22,7 +28,7 @@ function templateFolder(): Promise<string> {
   template ??= (async () => {
     const folder = await realpath(await mkdtemp(join(tmpdir(), 'git-ui-template-')));
     const runner = new GitRunner();
-    await runner.run(folder, ['init', '--quiet']);
+    await createRepository(runner, folder);
     await writeFile(join(folder, 'README.md'), 'hello\n');
     await runner.run(folder, ['add', '--all']);
     await runner.run(folder, ['commit', '--quiet', '-m', 'Initial commit']);
@@ -47,7 +53,7 @@ export class TestRepo {
     const test = new TestRepo(join(await temporaryFolder(), 'project'));
     if (options.bare || options.commit === false) {
       await mkdir(test.root);
-      await test.git('init', '--quiet', ...(options.bare ? ['--bare'] : []));
+      await createRepository(test.runner, test.root, options.bare ? ['--bare'] : []);
     } else {
       await cp(await templateFolder(), test.root, { recursive: true, preserveTimestamps: true });
     }

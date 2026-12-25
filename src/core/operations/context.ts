@@ -1,5 +1,5 @@
-import type { CommitDetails, CommitSummary, FileChange, Hooks, Identity, LargeFiles, OperationRequest, Ref, Remote, RepoState } from '../../shared/types';
-import { type PatchResult, readPatch } from '../git/filePatch';
+import type { ChosenLines, CommitDetails, CommitSummary, FileChange, Hooks, Identity, LargeFiles, OperationRequest, Ref, Remote, RepoState } from '../../shared/types';
+import { type PatchResult, readCommitPatch, readPatch } from '../git/filePatch';
 import { isObjectId, type Repository } from '../git/repository';
 import { exists, listWorktrees } from '../git/worktrees';
 import type { SubmoduleFacts } from '../git/submodules';
@@ -45,6 +45,8 @@ export interface PlanContext {
   range: CommitSummary[];
   /** The commit to split. Then `range` only has the newer ones. */
   split: CommitDetails | null;
+  /** What that commit changed in the files to split by lines. */
+  splitLines: ReadonlyMap<string, PatchResult>;
   /** Whether a remote branch has any of the commits that get rewritten. */
   rewritesPublished: boolean;
   /** The recorded action to bring files back from. */
@@ -92,6 +94,7 @@ export function emptyContext(state: RepoState): PlanContext {
     stashFiles: [],
     range: [],
     split: null,
+    splitLines: new Map(),
     rewritesPublished: false,
     recovery: null,
     markers: [],
@@ -253,6 +256,11 @@ export async function buildContext(
         repo.commits([head, `^${summary.oid}`], MAX_REBASE + 1),
       ]);
       context.split = details;
+      if (summary.parents.length < 2) {
+        const file = (path: string) => details.files.find((candidate) => candidate.path === path);
+        const read = async ({ path }: ChosenLines) => [path, await readCommitPatch(repo, summary.oid, file(path))] as const;
+        context.splitLines = new Map(await Promise.all((request.lines ?? []).map(read)));
+      }
       context.range = newer.items.reverse();
       context.rewritesPublished = details.published;
       break;

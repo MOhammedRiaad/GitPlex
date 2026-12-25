@@ -1,6 +1,7 @@
 import type { FileChange } from '../../../src/shared/types';
 import { KIND_LABEL, splitPath } from '../lib/format';
 import { FileBadge, IconButton, type IconName } from './Icon';
+import { useLongList } from './LongList';
 
 export interface FileAction {
   icon: IconName;
@@ -24,9 +25,10 @@ export function FileList({
   actions?: FileAction[];
   disabled?: boolean;
 }) {
+  const [shown, more] = useLongList(files);
   return (
     <ul className="file-list" aria-label={label}>
-      {files.map((file) => {
+      {shown.map((file) => {
         const { name, folder } = splitPath(file.path);
         const kind = KIND_LABEL[file.kind];
         const title = file.origPath ? `${file.origPath} → ${file.path}` : file.path;
@@ -56,6 +58,7 @@ export function FileList({
           </li>
         );
       })}
+      {more}
     </ul>
   );
 }

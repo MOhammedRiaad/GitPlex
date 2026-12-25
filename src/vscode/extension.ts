@@ -69,6 +69,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     command('selectRepository', () => controller.selectRepository()),
     command('toggleMode', () => editor.setMode(editor.settings().mode === 'beginner' ? 'expert' : 'beginner')),
     command('showLog', () => log.show()),
+    command('openGuide', () => vscode.commands.executeCommand('workbench.action.openWalkthrough', `${context.extension.id}#start`)),
     vscode.workspace.onDidChangeWorkspaceFolders(() => controller.discover()),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (event.affectsConfiguration('gitUi')) refresh.call();

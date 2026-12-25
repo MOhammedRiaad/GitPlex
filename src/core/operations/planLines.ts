@@ -8,10 +8,12 @@ import { accept, type Planned, refuse, step, UNDO_YES } from './planning';
 export type LinesRequest = Extract<OperationRequest, { type: 'stageLines' | 'unstageLines' | 'discardLines' }>;
 
 const APPLY = ['apply', '--whitespace=nowarn'];
+/** Takes lines out of what’s staged. */
+export const UNSTAGE_LINES = [...APPLY, '--cached', '--reverse', '-'];
 
 const WORDING = {
   stageLines: { verb: 'Stage', past: 'Staged', args: [...APPLY, '--cached', '-'], direction: 'forward' },
-  unstageLines: { verb: 'Unstage', past: 'Unstaged', args: [...APPLY, '--cached', '--reverse', '-'], direction: 'reverse' },
+  unstageLines: { verb: 'Unstage', past: 'Unstaged', args: UNSTAGE_LINES, direction: 'reverse' },
   discardLines: { verb: 'Discard', past: 'Discarded', args: [...APPLY, '--reverse', '-'], direction: 'reverse' },
 } as const;
 

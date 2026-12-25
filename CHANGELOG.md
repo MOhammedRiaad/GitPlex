@@ -25,7 +25,7 @@ First version.
 - Store large files with Git LFS, and get a warning before committing one without it
 - Run checks before each commit or push (hooks), and see what a check said when it stops one
 - Sign commits with an SSH or GPG key, and see whether a commit is signed
-- Split a commit into two
+- Split a commit into two, by file or by line
 - Tag commits, and push or delete tags
 - Connect to remotes, change or remove them, and delete branches on them
 - Put your commits on top of another branch (rebase)
@@ -34,3 +34,4 @@ First version.
 - Set your name and email, and turn on helpful Git settings
 - Free up disk space: tidy up the history and delete ignored files
 - Beginner and Expert modes
+- Getting started guide

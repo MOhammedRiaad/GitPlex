@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { gitSupports } from '../helpers/gitVersion';
 import { roundTrip } from '../helpers/roundTrip';
 import { sparseRepo } from '../helpers/special';
 
@@ -11,7 +12,10 @@ async function outside() {
 }
 const both = ['docs/guide.txt', 'docs/new.txt'];
 
-it('stages and unstages files outside the chosen folders', async () => {
+/** Older versions don’t notice changes in files that they keep off disk. */
+const noticed = gitSupports(2, 34);
+
+it.runIf(noticed)('stages and unstages files outside the chosen folders', async () => {
   const test = await outside();
   await test.performOk({ type: 'stage', paths: both });
   expect(await test.git('status', '--porcelain')).toBe('M  docs/guide.txt\nA  docs/new.txt');
@@ -20,7 +24,7 @@ it('stages and unstages files outside the chosen folders', async () => {
   expect(await test.read('docs/guide.txt')).toBe('edited\n');
 });
 
-it('commits everything there too, and undoes it', async () => {
+it.runIf(noticed)('commits everything there too, and undoes it', async () => {
   const test = await outside();
   await roundTrip(test, { type: 'commit', message: 'All of it', amend: false, all: true });
   expect(await test.git('status', '--porcelain')).toBe('');
@@ -37,7 +41,7 @@ it('stashes changes there, and brings them back', async () => {
   await roundTrip(test, { type: 'stash', message: '', untracked: true });
 });
 
-it('stages single lines there', async () => {
+it.runIf(noticed)('stages single lines there', async () => {
   const test = await outside();
   for (const path of both) {
     const diff = await test.service.fileDiff(path, 'unstaged');

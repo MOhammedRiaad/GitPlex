@@ -77,3 +77,14 @@ export function describeSync(head: HeadState, hasRemote: boolean): string {
   if (behind > 0) return `The remote has ${plural(behind, 'new commit')}.`;
   return `Up to date with ${head.upstream}.`;
 }
+
+/** Without what Git writes above the lines of a file. Only names the files when there’s more than one. */
+export function patchLines(patch: string): string[] {
+  const files = patch.trimEnd().split(/^diff --git .*\n/m).slice(1);
+  return files.flatMap((file) => {
+    const lines = file.replace(/\n$/, '').split('\n');
+    const start = lines.findIndex((line) => line.startsWith('@@'));
+    const names = lines.slice(0, start).flatMap((line) => /^(?:---|\+\+\+) "?[ab]\/(.*?)"?\t?$/.exec(line)?.[1] ?? []);
+    return [...(files.length > 1 ? [names.at(-1)!] : []), ...lines.slice(start)];
+  });
+}

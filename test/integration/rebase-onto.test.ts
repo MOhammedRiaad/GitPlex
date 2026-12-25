@@ -41,7 +41,7 @@ describe('putting commits on top of another branch', () => {
     const test = await TestRepo.create();
     await test.makeConflict();
     const before = await test.fingerprint();
-    expect(await test.plan(onto('other'))).toMatchObject({ plan: { files: { paths: ['shared.txt'] } } });
+    if (test.repo.supports(2, 38)) expect(await test.plan(onto('other'))).toMatchObject({ plan: { files: { paths: ['shared.txt'] } } });
     expect(await test.perform(onto('other'))).toMatchObject({ status: 'conflicts', files: ['shared.txt'] });
     expect(await test.service.state()).toMatchObject({ inProgress: 'rebase' });
     await test.write('shared.txt', 'both\n');

@@ -2,12 +2,18 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FileChange, FileDiff, LineSide } from '../../shared/types';
 import { outsideToo, runInternal, withTemporaryIndex } from '../undo/moment';
-import { changedLines, type FilePatch, parsePatch, PATCH_ARGS, toHunks } from './patch';
+import { changedLines, type FilePatch, parsePatch, patchArgs, toHunks } from './patch';
 import type { Repository } from './repository';
 
 /** More would be slow to show, and nobody chooses lines from that by hand. */
 const MAX_BYTES = 1024 * 1024;
 const MAX_CHANGED_LINES = 3000;
+
+const SUBMODULE = 'This is another repository inside yours, so it has no lines to choose.';
+const tooLarge = (instead: string): PatchResult => ({
+  ok: false,
+  reason: `There are too many changes in this file to choose lines. ${instead}`,
+});
 
 export type PatchResult = { ok: true; patch: FilePatch } | { ok: false; reason: string | null };
 
@@ -15,42 +21,57 @@ export type PatchResult = { ok: true; patch: FilePatch } | { ok: false; reason: 
 export async function readPatch(repo: Repository, file: FileChange | undefined, side: LineSide): Promise<PatchResult> {
   if (!file) return { ok: false, reason: null };
   if (file.submodule || file.path.endsWith('/')) {
-    return { ok: false, reason: 'This is another repository inside yours, so it has no lines to choose.' };
+    return { ok: false, reason: SUBMODULE };
   }
-  const tooLarge: PatchResult = {
-    ok: false,
-    reason: 'There are too many changes in this file to choose lines. You can still stage the whole file.',
-  };
+  const instead = 'You can still stage the whole file.';
   if (file.kind === 'untracked') {
     const info = await lstat(join(repo.root, file.path)).catch(() => null);
-    if (info && info.size > MAX_BYTES) return tooLarge;
+    if (info && info.size > MAX_BYTES) return tooLarge(instead);
   }
 
-  const output = await readDiff(repo, file, side);
-  if (output.length > MAX_BYTES) return tooLarge;
+  return toResult(await readDiff(repo, file, side), instead);
+}
+
+/** Reads what a commit changed in one file. Not for merges, which have more than one answer. */
+export async function readCommitPatch(repo: Repository, commit: string, file: FileChange | undefined): Promise<PatchResult> {
+  if (!file) return { ok: false, reason: null };
+  const args = [...patchArgs('diff-tree', '--root', '--patch', '--no-commit-id'), ...pathArgs(file, [commit])];
+  const { stdout } = await repo.runner.runBuffer(repo.root, args, { env: { GIT_LITERAL_PATHSPECS: '1' } });
+  return toResult(stdout.toString('latin1'), 'You can still choose the whole file.');
+}
+
+function toResult(output: string, instead: string): PatchResult {
+  if (output.length > MAX_BYTES) return tooLarge(instead);
   const patch = parsePatch(output);
   switch (patch) {
     case 'none':
       return { ok: false, reason: 'No lines changed in this file, only its name, its permissions or that it exists.' };
     case 'binary':
       return { ok: false, reason: 'This file isn’t text, so it has no lines to choose.' };
+    case 'submodule':
+      return { ok: false, reason: SUBMODULE };
     case 'special':
-      return { ok: false, reason: 'This is a link or changed into one, so it has no lines to choose.' };
+      return { ok: false, reason: 'This is a link, or a link or folder replaced it, so it has no lines to choose.' };
     default:
-      return changedLines(patch).length > MAX_CHANGED_LINES ? tooLarge : { ok: true, patch };
+      return changedLines(patch).length > MAX_CHANGED_LINES ? tooLarge(instead) : { ok: true, patch };
   }
 }
 
-export async function readFileDiff(repo: Repository, file: FileChange | undefined, side: LineSide): Promise<FileDiff> {
-  const result = await readPatch(repo, file, side);
+export function toFileDiff(result: PatchResult): FileDiff {
   if (result.ok) return { status: 'lines', id: result.patch.id, hunks: toHunks(result.patch) };
   return result.reason === null ? { status: 'none' } : { status: 'unsupported', reason: result.reason };
 }
 
+/** A renamed file has to come with its old name, or it looks like a new one. */
+function pathArgs(file: FileChange, commits: string[] = []): string[] {
+  return file.kind === 'renamed'
+    ? ['--find-renames', ...commits, '--', file.origPath!, file.path]
+    : ['--no-renames', ...commits, '--', file.path];
+}
+
 async function readDiff(repo: Repository, file: FileChange, side: LineSide): Promise<string> {
   const run = async (env: Record<string, string> = {}) => {
-    const paths = file.kind === 'renamed' ? ['--find-renames', '--', file.origPath!, file.path] : ['--no-renames', '--', file.path];
-    const args = [...PATCH_ARGS, ...(side === 'staged' ? ['--cached'] : []), ...paths];
+    const args = [...patchArgs('diff'), ...(side === 'staged' ? ['--cached'] : []), ...pathArgs(file)];
     const { stdout } = await repo.runner.runBuffer(repo.root, args, {
       env: { GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1', ...env },
     });

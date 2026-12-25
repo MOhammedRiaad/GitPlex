@@ -1,3 +1,5 @@
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import type {
   Blame,
   CommitSummary,
@@ -23,7 +25,7 @@ import { readBlame, readLineHistory } from '../git/blame';
 import { readBisectState } from '../git/bisect';
 import { readSetup } from '../git/setup';
 import { GitError } from '../git/errors';
-import { readFileDiff } from '../git/filePatch';
+import { readCommitPatch, readPatch, toFileDiff } from '../git/filePatch';
 import type { Repository } from '../git/repository';
 import { changeHook, readHooks } from '../git/hooks';
 import { missingSubmodules } from '../git/submodules';
@@ -154,7 +156,13 @@ export class OperationService {
   /** The changes in one file, to choose lines from. */
   async fileDiff(path: string, side: LineSide): Promise<FileDiff> {
     const status = await this.repo.status();
-    return readFileDiff(this.repo, status[side].find((file) => file.path === path), side);
+    return toFileDiff(await readPatch(this.repo, status[side].find((file) => file.path === path), side));
+  }
+
+  /** What a commit changed in one file, to choose lines from. */
+  async commitDiff(commit: string, path: string): Promise<FileDiff> {
+    const { files } = await this.repo.commit(commit);
+    return toFileDiff(await readCommitPatch(this.repo, commit, files.find((file) => file.path === path)));
   }
 
   /** Who changed each line of a file, as it is on disk or in a commit. */
@@ -263,11 +271,14 @@ export class OperationService {
     try {
       if (operation.script) await prepareScript(this.repo, operation.script);
       const env = await this.environment(request, operation);
-      const { input: stdin, okCodes } = operation;
+      const { okCodes } = operation;
       for (const { args } of operation.plan.steps) {
         const literal = PARTLY_FILE_ACTIONS.has(request.type) && args.includes('--') ? LITERAL_PATHS : {};
+        const stdin = args.at(-1) === '-' ? operation.input : undefined;
         await this.repo.run(args, { signal, env: { ...env, ...literal }, stdin, okCodes });
       }
+      // “force” only means that a missing file is fine. Folders are never in this list.
+      for (const path of operation.deletes ?? []) await rm(join(this.repo.root, path), { force: true });
       if (operation.hook) await changeHook((await readHooks(this.repo)).folder, operation.hook);
     } catch (error) {
       failure = error;
@@ -292,7 +303,7 @@ export class OperationService {
         files: conflicted.map((file) => file.path),
       };
     }
-    return (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeFailure(failure);
+    return (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeEmptyHalf(request, failure) ?? describeFailure(failure);
   }
 
   /** Takes back what the first steps of a failed action did, where they’d leave the user in a strange place. */
@@ -477,6 +488,13 @@ function describeTags(request: OperationRequest, error: unknown): OperationResul
     'Tag your commits under other names, because others may already use the ones on the remote.',
     error.stderr,
   );
+}
+
+/** Lines can look different without changing anything on their own, such as when only the last line break is new. */
+function describeEmptyHalf(request: OperationRequest, error: unknown): OperationResult | null {
+  if (request.type !== 'splitCommit' || !(error instanceof GitError)) return null;
+  if (error.kind !== 'nothing-to-commit' && !/would make\s+it empty/.test(error.stderr)) return null;
+  return failed('One of the two commits would be empty, so nothing changed.', 'Choose other lines.', error.stderr);
 }
 
 function describeFailure(error: unknown): OperationResult {

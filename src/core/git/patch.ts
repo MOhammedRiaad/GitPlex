@@ -34,13 +34,13 @@ export interface FilePatch {
   hunks: PatchHunk[];
 }
 
-export type ParsedPatch = FilePatch | 'none' | 'binary' | 'special';
+export type ParsedPatch = FilePatch | 'none' | 'binary' | 'special' | 'submodule';
 
-/** Makes the output the same for everyone, whatever their settings are. */
-export const PATCH_ARGS = [
+/** Arguments for `diff` or a command like it. The output is the same for everyone, whatever their settings are. */
+export const patchArgs = (...command: string[]): string[] => [
   '-c',
   'diff.suppressBlankEmpty=false',
-  'diff',
+  ...command,
   '--no-color',
   '--no-ext-diff',
   '--no-textconv',
@@ -48,11 +48,12 @@ export const PATCH_ARGS = [
   '--dst-prefix=b/',
   '--unified=3',
   '--inter-hunk-context=0',
-] as const;
+];
 
 const REGULAR_FILE = /^100/;
+const SUBMODULE = '160000';
 
-/** Parses the output of PATCH_ARGS for one file. */
+/** Parses the output of `patchArgs` for one file. */
 export function parsePatch(output: string): ParsedPatch {
   if (output === '') return 'none';
   const lines = output.split('\n');
@@ -64,6 +65,7 @@ export function parsePatch(output: string): ParsedPatch {
     const line = lines[at]!;
     const match = /^(new file mode|deleted file mode|old mode|index \S+) (\d{6})$/.exec(line);
     if (match) {
+      if (match[2] === SUBMODULE) return 'submodule';
       if (!REGULAR_FILE.test(match[2]!)) return 'special';
       if (match[1] === 'new file mode') [change, mode] = ['added', match[2]!];
       if (match[1] === 'deleted file mode') [change, mode] = ['deleted', match[2]!];

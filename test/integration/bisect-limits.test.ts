@@ -13,6 +13,11 @@ describe('looking for a broken commit, less simple cases', () => {
 
   it('knows right away when there’s only one commit to blame', async () => {
     const { test, commits } = await brokenHistory();
+    if (!test.repo.supports(2, 30)) {
+      const subject = await test.git('log', '-1', '--format=%s', commits[7]!);
+      expect(await test.plan({ type: 'bisectStart', good: commits[6]! })).toMatchObject({ problem: expect.stringContaining(subject) });
+      return;
+    }
     expect(await test.plan({ type: 'bisectStart', good: commits[6]! })).toMatchObject({
       plan: { summary: expect.stringContaining('Only one commit') },
     });

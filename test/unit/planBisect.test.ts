@@ -31,6 +31,13 @@ const problem = (request: PlannableRequest, ctx: PlanContext) => {
 describe('starting a search', () => {
   const start = { type: 'bisectStart', good: 'v1' } as const;
 
+  it('names the answer itself where Git would end the search at once', () => {
+    const only = { target, outgoing: suspects(1) };
+    expect(accepted(start, context({}, { ...only, gitVersion: [2, 30, 0] })).plan.summary).toContain('Only one commit');
+    const planned = planOperation(start, context({}, { ...only, gitVersion: [2, 29, 9] }));
+    expect(planned).toMatchObject({ ok: false, problem: expect.stringContaining('the only commit since that version') });
+  });
+
   it('names both versions exactly, and says how long it takes', () => {
     const { plan } = accepted(start, context({}, { target, outgoing: suspects(100) }));
     expect(plan.steps[0]!.command).toBe(`git bisect start ${OID('a')} ${OID('9')}`);

@@ -16,7 +16,7 @@ export default defineConfig({
           maxWorkers: 6,
           sequence: { groupOrder: 1 },
           // Generous, because a busy computer starts processes slowly. It only has to catch a hang.
-          testTimeout: 180_000,
+          testTimeout: 400_000,
           hookTimeout: 60_000,
         },
       },

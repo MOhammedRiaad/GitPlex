@@ -270,6 +270,7 @@ export class Controller {
       getCommit: ({ oid }) => this.session().repository.commit(oid),
       searchHistory: (search) => this.searchHistory(search),
       getFileDiff: ({ path, side }) => this.session().service.fileDiff(path, side),
+      getCommitDiff: ({ commit, path }) => this.session().service.commitDiff(commit, path),
       getBlame: ({ path, commit }) => this.session().service.blame(path, commit),
       getLineHistory: ({ lines }) => this.session().service.lineHistory(lines, MAX_FOUND),
       getSetup: () => this.session().service.setup(),

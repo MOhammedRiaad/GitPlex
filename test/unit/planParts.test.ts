@@ -1,6 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { PlanContext } from '../../src/core/operations/context';
+import { parsePatch } from '../../src/core/git/patch';
 import { type PlannableRequest, planOperation } from '../../src/core/operations/planner';
 import { fitsOneCommand, replacement, touchedPaths } from '../../src/core/operations/planning';
 import { rejectedTags } from '../../src/core/operations/planTags';
@@ -120,9 +121,49 @@ describe('splitting a commit', () => {
     expect(planned({ type: 'rebase', base: null, items }, { refs }, { range }).plan.warnings).toEqual(['“v2” keeps the old commits.']);
   });
 
-  it('points to another way for a single file', () => {
-    const only = planOperation(split(), context({ head: { ...context().state.head, oid: OID('c') } }, facts([file('a')])));
-    expect(only).toMatchObject({ ok: false, suggestion: expect.stringContaining('Take it back') });
+  it('asks for lines when there’s only one file', () => {
+    expect(problem(split({ paths: [] }), {}, facts([file('a')]))).toBe('Choose the lines for the first commit.');
+    expect(problem(split(), {}, facts([file('a')]))).toBe('Leave at least one line for the second commit.');
+    expect(problem(split(), {}, facts([]))).toBe('This commit doesn’t change any files.');
+  });
+
+  describe('by lines', () => {
+    const parsed = parsePatch('diff --git a/a b/a\nindex 1..2 100644\n--- a/a\n+++ b/a\n@@ -1 +1,3 @@\n x\n+y\n+ü\n'.replace('ü', '\xc3\xbc'));
+    if (typeof parsed === 'string') throw new Error(parsed);
+    const byLines = { ...facts(), splitLines: new Map([['a', { ok: true as const, patch: parsed }]]) };
+    const some = (lines: number[]) => split({ lines: [{ path: 'a', diff: parsed.id, lines }] });
+
+    it('takes the other lines out, and puts them back afterwards', () => {
+      const { plan, commands, input } = planned(some([1]), {}, byLines);
+      expect(commands.slice(1, 5)).toEqual([
+        "git reset --quiet 'HEAD~1' -- b",
+        'git apply --whitespace=nowarn --cached --reverse -',
+        'git commit --amend --no-verify --message One',
+        `git reset --quiet ${OID('c')} -- b a`,
+      ]);
+      expect(plan.patch).toContain('+ü');
+      expect(plan.patch).not.toContain('+y');
+      expect(input!.toString()).toBe(plan.patch);
+    });
+
+    it('is the same as the whole file when every line is chosen', () => {
+      const { plan, commands } = planned(some([1, 2]), {}, byLines);
+      expect(commands).toEqual(planned(split(), {}, facts()).commands);
+      expect(plan.patch).toBeUndefined();
+    });
+
+    it('keeps files off disk when only some folders are', () => {
+      expect(planned(some([1]), { sparse: true }, byLines).commands.at(-2)).toBe('git read-tree -m -u HEAD');
+      expect(planned(some([1]), {}, byLines).commands.join()).not.toContain('read-tree');
+    });
+
+    it('refuses what doesn’t fit the commit', () => {
+      expect(problem(some([0, 7]), {}, byLines)).toContain('Choose at least one line');
+      expect(problem(some([1]), {}, facts())).toContain('aren’t in this commit');
+      expect(problem({ ...some([1]), paths: ['b'] }, {}, byLines)).toContain('aren’t in the first commit');
+      const unreadable = new Map([['a', { ok: false as const, reason: 'Not text.' }]]);
+      expect(problem(some([1]), {}, { ...byLines, splitLines: unreadable })).toBe('Not text.');
+    });
   });
 
   it('has a limit', () => {

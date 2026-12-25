@@ -50,7 +50,7 @@ describe('reading a diff', () => {
     ['a new empty file', 'diff --git a/f b/f\nnew file mode 100644\nindex 0000000..e69de29\n', 'none'],
     ['a binary file', 'diff --git a/f b/f\nindex 1..2 100644\nBinary files a/f and b/f differ\n', 'binary'],
     ['a link', diff(['@@ -1 +1 @@', '-a', '+b'], undefined, ['index 1..2 120000']), 'special'],
-    ['a submodule', diff(['@@ -1 +1 @@', '-a', '+b'], undefined, ['index 1..2 160000']), 'special'],
+    ['a submodule', diff(['@@ -1 +1 @@', '-a', '+b'], undefined, ['index 1..2 160000']), 'submodule'],
     ['a file that became a link', `${diff(['@@ -1 +0,0 @@', '-a'], ['--- a/f', '+++ /dev/null'], ['deleted file mode 100644'])}diff --git a/f b/f\nnew file mode 120000\n`, 'special'],
     ['a diff that was cut off', diff(['@@ -1,5 +1,5 @@', ' a']).trimEnd(), 'special'],
   ])('recognizes %s', (_, output, expected) => {

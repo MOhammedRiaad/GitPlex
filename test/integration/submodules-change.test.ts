@@ -8,6 +8,8 @@ import { TestRepo } from '../helpers/testRepo';
 const path = 'libs/library';
 const update = { type: 'updateSubmodules' as const, paths: [path], latest: false };
 
+const inside = (test: TestRepo, ...args: string[]) => test.runner.run(join(test.root, path), args);
+
 /** A fresh copy of the project, where the library isn’t downloaded yet. */
 async function clone() {
   const { test: origin, library } = await repoWithSubmodule();
@@ -64,7 +66,7 @@ describe('removing a repository', () => {
 
     const { test: moved, library } = await repoWithSubmodule();
     await library.commitFile('library.txt', 'two\n', 'Second version');
-    await moved.performOk({ ...update, latest: true });
+    await inside(moved, 'pull', '--quiet');
     await moved.performOk(remove);
     expect(await moved.read(`${path}/library.txt`)).toBeNull();
 
@@ -77,7 +79,7 @@ describe('removing a repository', () => {
   it('warns about ignored files, which go for good', async () => {
     const { test, library } = await repoWithSubmodule();
     await library.commitFile('.gitignore', '*.local\n');
-    await test.performOk({ ...update, latest: true });
+    await inside(test, 'pull', '--quiet');
     await test.write(`${path}/secret.local`, 'x\n');
     expect(await test.plan(remove)).toMatchObject({ plan: { risk: 'danger', files: { paths: ['secret.local'] } } });
   });

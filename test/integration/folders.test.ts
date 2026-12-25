@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { projectFolders, readFolders } from '../../src/core/git/folders';
+import { gitSupports } from '../helpers/gitVersion';
 import { sparseRepo } from '../helpers/special';
 import { TestRepo } from '../helpers/testRepo';
 
@@ -52,6 +53,8 @@ describe('showing only some folders', () => {
     await test.perform(show('app'));
     const gone: string[] = [];
     for (const path of ignored) if ((await test.read(path)) === null) gone.push(path);
+    // Older versions leave ignored files where they are, so the warning is only too careful there.
+    if (!gitSupports(2, 34)) return;
     expect(listed.map((path) => path.replace(/\/$/, '')).sort()).toEqual(
       gone.map((path) => path.replace('docs/build/out.txt', 'docs/build')).sort(),
     );
@@ -63,7 +66,8 @@ describe('showing only some folders', () => {
     await test.write('docs/guide.txt', 'edited\n');
     await test.write('docs/new.txt', 'new\n');
     expect(await test.plan(show('app'))).toMatchObject({ plan: { warnings: [expect.stringContaining('2 files')] } });
-    await test.performOk(show('app'));
+    if (gitSupports(2, 27)) await test.performOk(show('app'));
+    else expect(await test.perform(show('app'))).toMatchObject({ status: 'failed', suggestion: expect.stringContaining('stash') });
     expect(await test.read('docs/guide.txt')).toBe('edited\n');
     expect(await test.read('docs/new.txt')).toBe('new\n');
   });

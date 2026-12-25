@@ -6,9 +6,12 @@ import { TestRepo, temporaryFolder } from '../helpers/testRepo';
 /** Every test gets its own settings file, because these actions change it. */
 let globalFile: string;
 beforeEach(async () => {
-  globalFile = join(await temporaryFolder(), 'gitconfig');
+  const home = await temporaryFolder();
+  globalFile = join(home, '.gitconfig');
   await writeFile(globalFile, '[user]\n\tname = Test User\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n[core]\n\tautocrlf = false\n');
   vi.stubEnv('GIT_CONFIG_GLOBAL', globalFile);
+  // For Git before 2.32.
+  vi.stubEnv('HOME', home);
 });
 afterEach(() => vi.unstubAllEnvs());
 

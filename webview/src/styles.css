@@ -971,8 +971,35 @@ summary {
   max-height: 190px;
 }
 
+.file-choice li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .file-choice .checkbox {
+  flex: 1;
+  min-width: 0;
   min-height: 24px;
+}
+
+.split-lines {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.split-lines .hunks {
+  gap: 8px;
+  padding: 0;
+}
+
+.split-lines .hunk {
+  gap: 0;
+}
+
+.file-choice .link[aria-expanded='true'] {
+  text-decoration: underline;
 }
 
 .file-choice-path {
@@ -1027,6 +1054,17 @@ summary {
 
 .row:hover {
   background: var(--vscode-list-hoverBackground);
+}
+
+.show-more {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+}
+
+.sidebar .show-more {
+  padding-inline: 14px;
 }
 
 .row[aria-current] {

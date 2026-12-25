@@ -18,12 +18,14 @@ export interface PlannedOperation {
   restorePoint: boolean;
   /** Instructions for an interactive rebase. */
   script?: RebaseScript;
-  /** What the steps read from standard input. */
+  /** What a step that ends with “-” reads from standard input. */
   input?: Buffer;
   /** Exit codes that count as success. Defaults to only 0. */
   okCodes?: readonly number[];
   /** A change to a hook, which is a file and has no Git command. */
   hook?: HookChange;
+  /** Untracked files that the steps delete. Git before 2.27 skips some of them without saying so. */
+  deletes?: string[];
   /** Commands that leave the operation the steps started, in case one of them fails. */
   rollback?: string[][];
 }
@@ -48,12 +50,13 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
   input?: Buffer;
   okCodes?: readonly number[];
   hook?: HookChange;
+  deletes?: string[];
   rollback?: string[][];
   state: RepoState;
 }
 
 export function accept(draft: Draft): Planned {
-  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, rollback, state, warnings = [], ...rest } = draft;
+  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, deletes, rollback, state, warnings = [], ...rest } = draft;
   const plan = { ...rest, warnings };
   return {
     ok: true,
@@ -66,6 +69,7 @@ export function accept(draft: Draft): Planned {
       ...(input ? { input } : {}),
       ...(okCodes ? { okCodes } : {}),
       ...(hook ? { hook } : {}),
+      ...(deletes ? { deletes } : {}),
       ...(rollback ? { rollback } : {}),
     },
   };

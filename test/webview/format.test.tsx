@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeSync, plural, splitPath, timeAgo } from '../../webview/src/lib/format';
+import { describeSync, patchLines, plural, splitPath, timeAgo } from '../../webview/src/lib/format';
 import { repoState } from '../helpers/state';
 
 describe('timeAgo', () => {
@@ -42,5 +42,19 @@ describe('small helpers', () => {
 
   it('counts things', () => {
     expect([plural(1, 'file'), plural(0, 'file'), plural(2, 'match', 'matches')]).toEqual(['1 file', '0 files', '2 matches']);
+  });
+});
+
+describe('the lines of a patch', () => {
+  const file = (from: string, to: string, body: string) =>
+    `diff --git a/x b/x\nindex 1..2 100644\n--- ${from}\n+++ ${to}\n@@ -1 +1 @@\n${body}\n`;
+
+  it('don’t repeat the name of a single file', () => {
+    expect(patchLines(file('a/x', 'b/x', '-old\n+diff --git a/y b/y'))).toEqual(['@@ -1 +1 @@', '-old', '+diff --git a/y b/y']);
+  });
+
+  it('come with a name for each of several files', () => {
+    const patch = file('/dev/null', 'b/new', '+n') + file('a/gone', '/dev/null', '-g') + file('a/a b\t', 'b/a b\t', '--- a/z');
+    expect(patchLines(patch)).toEqual(['new', '@@ -1 +1 @@', '+n', 'gone', '@@ -1 +1 @@', '-g', 'a b', '@@ -1 +1 @@', '--- a/z']);
   });
 });

@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { missingSubmodules, readSubmodules } from '../../src/core/git/submodules';
+import { gitSupports } from '../helpers/gitVersion';
 import { repoWithSubmodule } from '../helpers/special';
 import { TestRepo } from '../helpers/testRepo';
 
@@ -26,7 +27,7 @@ describe('downloading repositories inside this one', () => {
     expect(await test.plan(update)).toMatchObject({ ok: false });
   });
 
-  it('gets the newest version, which then shows up as a change', async () => {
+  it.runIf(gitSupports(2, 28))('gets the newest version, which then shows up as a change', async () => {
     const { test, library } = await clone();
     await library.commitFile('library.txt', 'two\n', 'Second version');
     await test.performOk({ ...update, latest: true });
@@ -35,6 +36,16 @@ describe('downloading repositories inside this one', () => {
     expect((await test.service.state()).unstaged).toMatchObject([{ path, submodule: true }]);
     await test.performOk(update);
     expect(await test.read(`${path}/library.txt`)).toBe('one\n');
+  });
+
+  it.skipIf(gitSupports(2, 28))('says what an older Git needs to get the newest version', async () => {
+    const { test } = await clone();
+    expect(await test.perform({ ...update, latest: true })).toMatchObject({
+      status: 'failed',
+      suggestion: expect.stringContaining('.gitmodules'),
+    });
+    await test.git('config', '--file', '.gitmodules', `submodule.${path}.branch`, 'main');
+    await test.performOk({ ...update, latest: true });
   });
 
   it('warns before leaving behind commits that only exist there', async () => {
@@ -57,7 +68,7 @@ describe('downloading repositories inside this one', () => {
     expect(await test.plan({ type: 'removeSubmodule', path })).toMatchObject(refused);
   });
 
-  it('follows the project to a new address', async () => {
+  it.runIf(gitSupports(2, 28))('follows the project to a new address', async () => {
     const { test, library } = await clone();
     await test.performOk(update);
     const moved = await TestRepo.clone(library);

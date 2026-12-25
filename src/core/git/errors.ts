@@ -186,6 +186,23 @@ const RULES: [RegExp, FriendlyError][] = [
     },
   ],
   [
+    // Git before 2.28 always looks for “master” when nobody named a branch.
+    /Unable to find (?:current )?\S+\/\S+ revision in submodule path/,
+    {
+      kind: 'remote-missing',
+      message: 'Git didn’t find the branch to get the newest version from.',
+      suggestion: 'Name it in the .gitmodules file, as in “branch = main”. From version 2.28 on, Git finds the main branch by itself.',
+    },
+  ],
+  [
+    /cannot (?:initialize sparse-checkout|set sparse-checkout patterns): You have unstaged changes/i,
+    {
+      kind: 'would-overwrite',
+      message: 'This version of Git only hides folders when there are no uncommitted changes.',
+      suggestion: 'Commit or stash your changes first, or update Git.',
+    },
+  ],
+  [
     /nothing to commit|nothing added to commit|no changes added to commit/i,
     { kind: 'nothing-to-commit', message: 'There’s nothing to commit.', suggestion: 'Stage some changes first.' },
   ],

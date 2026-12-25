@@ -136,7 +136,8 @@ describe('splitting a commit', () => {
     expect(await refusal(big, ['nope.txt'])).toContain('aren’t in this commit');
     expect(await refusal(big, ['a.txt'], ' ')).toBe('Write a message for the first commit.');
     expect(await refusal(big, ['a.txt'], 'x', '')).toBe('Write a message for the second commit.');
-    expect(await refusal(head, ['a.txt'])).toBe('This commit only changes one file.');
+    expect(await refusal(head, ['a.txt'])).toBe('Leave at least one line for the second commit.');
+    expect(await refusal(await test.git('rev-parse', 'HEAD'), ['a.txt'])).toBe('This commit doesn’t change any files.');
     await test.write('a.txt', 'edited\n');
     expect(await refusal(big, ['a.txt'])).toContain('aren’t committed');
     await test.git('checkout', '--', 'a.txt');

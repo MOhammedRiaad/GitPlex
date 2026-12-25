@@ -1,11 +1,13 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { KeepChanges, OperationPlan, OperationRequest } from '../../../src/shared/types';
-import { timeAgo } from '../lib/format';
+import { patchLines, timeAgo } from '../lib/format';
 import { useClient } from '../lib/host';
 import type { FormLists } from '../lib/operations';
-import { FileChoice } from './FileChoice';
+import { FileChoice, withFile } from './FileChoice';
 import { Icon, type IconName } from './Icon';
+import { useLongList } from './LongList';
 import { RebaseEditor } from './RebaseEditor';
+import { SplitForm } from './SplitForm';
 
 interface Props {
   operation: OperationRequest;
@@ -268,6 +270,18 @@ function Message({ tone, children }: { tone: 'info' | 'warning' | 'error'; child
   );
 }
 
+function PlanFiles({ heading, paths }: { heading: string; paths: string[] }) {
+  const [shown, more] = useLongList(paths);
+  return (
+    <ul className="plan-list" tabIndex={0} aria-label={heading}>
+      {shown.map((path) => (
+        <li key={path}>{path}</li>
+      ))}
+      {more}
+    </ul>
+  );
+}
+
 function Plan({ plan }: { plan: OperationPlan }) {
   return (
     <>
@@ -280,11 +294,7 @@ function Plan({ plan }: { plan: OperationPlan }) {
       {plan.files && (
         <section>
           <h2>{plan.files.heading}</h2>
-          <ul className="plan-list" tabIndex={0} aria-label={plan.files.heading}>
-            {plan.files.paths.map((path) => (
-              <li key={path}>{path}</li>
-            ))}
-          </ul>
+          <PlanFiles {...plan.files} />
         </section>
       )}
       {plan.commits && plan.commits.total > 0 && (
@@ -323,7 +333,7 @@ function Plan({ plan }: { plan: OperationPlan }) {
       )}
       {plan.patch && (
         <section>
-          <h2>Lines</h2>
+          <h2>{plan.patchHeading ?? 'Lines'}</h2>
           <pre className="plan-todo plan-patch" tabIndex={0} role="region" aria-label="Lines in the patch">
             {patchLines(plan.patch).map((line, index) => (
               <span key={index} className={line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-deleted' : undefined}>
@@ -351,12 +361,6 @@ function Plan({ plan }: { plan: OperationPlan }) {
       </p>
     </>
   );
-}
-
-/** Without the file names, which the title and the summary already give. */
-function patchLines(patch: string): string[] {
-  const lines = patch.trimEnd().split('\n');
-  return lines.slice(lines.findIndex((line) => line.startsWith('@@')));
 }
 
 const KEEP: readonly (readonly [KeepChanges, string])[] = [
@@ -503,15 +507,10 @@ function renderFields(
     case 'splitCommit':
       return (
         <>
-          <FileChoice
-            label="Files for the first commit"
-            files={files}
-            chosen={operation.paths}
-            onChange={(paths) => change({ ...operation, paths })}
-          />
+          <SplitForm operation={operation} files={files} onChange={change} />
           <TextArea label="Message for the first commit" value={operation.first} onChange={(first) => change({ ...operation, first })} />
           <TextArea
-            label="Message for the second commit, with the other files"
+            label="Message for the second commit, with the rest"
             value={operation.second}
             onChange={(second) => change({ ...operation, second })}
           />
@@ -543,7 +542,12 @@ function renderFields(
             ]}
           />
           {operation.paths && (
-            <FileChoice label="Files to put aside" files={files} chosen={operation.paths} onChange={(paths) => change({ ...operation, paths })} />
+            <FileChoice
+              label="Files to put aside"
+              files={files}
+              chosen={operation.paths}
+              onToggle={(path, yes) => change({ ...operation, paths: withFile(files, operation.paths!, path, yes) })}
+            />
           )}
         </>
       );

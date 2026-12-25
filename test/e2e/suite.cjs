@@ -163,7 +163,7 @@ const tests = {
     const start = git('rev-parse', 'HEAD');
     // Rewriting needs files without changes, and an earlier test left one.
     await performWith(ask, { type: 'stash', message: '', untracked: true, paths: ['README.md'] });
-    writeFileSync(join(root, 'one.txt'), 'one\n');
+    writeFileSync(join(root, 'one.txt'), 'one\n1\n');
     writeFileSync(join(root, 'two.txt'), 'two\n');
     git('add', 'one.txt', 'two.txt');
     git('commit', '--quiet', '--message', 'Both');
@@ -173,8 +173,25 @@ const tests = {
     assert.equal(git('log', '--format=%s', '--name-only', `${start}..HEAD`), 'One\n\none.txt\n#2 Two\n\ntwo.txt');
     await performWith(ask, { type: 'undo' });
     assert.equal(git('rev-parse', 'HEAD'), both);
+
+    const diff = await ask('getCommitDiff', { commit: both, path: 'one.txt' });
+    assert.equal(diff.status, 'lines');
+    const lines = [{ path: 'one.txt', diff: diff.id, lines: [1] }];
+    await performWith(ask, { type: 'splitCommit', commit: both, paths: ['one.txt'], lines, first: 'Second line', second: 'Rest' });
+    assert.equal(git('show', 'HEAD~1:one.txt'), '1');
+    assert.equal(git('show', 'HEAD:one.txt'), 'one\n1');
+    await performWith(ask, { type: 'undo' });
+    assert.equal(git('rev-parse', 'HEAD'), both);
     git('reset', '--quiet', '--keep', start);
     git('stash', 'pop', '--quiet');
+  },
+
+  async 'opens the getting started guide'({ extension }) {
+    assert.equal(extension.packageJSON.contributes.walkthroughs[0].id, 'start');
+    await vscode.commands.executeCommand('gitUi.openGuide');
+    await until('the guide opens', () =>
+      vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => /^(Walkthrough|Welcome|Get Started)/.test(tab.label))),
+    );
   },
 
   async 'notices folders made and removed elsewhere'({ states }) {

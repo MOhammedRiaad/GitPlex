@@ -1,4 +1,5 @@
 import type { BisectAnswer, OperationRequest } from '../../shared/types';
+import { versionAtLeast } from '../git/parsers';
 import type { PlanContext } from './context';
 import { accept, countCommits, type Planned, refuse, shorten, step, UNDO_YES } from './planning';
 
@@ -48,7 +49,7 @@ export function blockedByBisect(request: OperationRequest, { state }: PlanContex
   return refuse('You’re looking for the commit that broke something.', 'Stop the search first.');
 }
 
-export function planBisectStart(request: { good: string }, { state, target, outgoing }: PlanContext): Planned {
+export function planBisectStart(request: { good: string }, { state, target, outgoing, gitVersion }: PlanContext): Planned {
   if (state.bisect) return refuse('A search is already going on.', 'Stop it before you start another one.');
   if (!state.head.oid) return refuse('There are no commits yet.');
   if (!request.good.trim()) return refuse('Enter a version that still worked.', 'A commit ID, a tag or a branch.');
@@ -60,6 +61,13 @@ export function planBisectStart(request: { good: string }, { state, target, outg
     return refuse('That version isn’t part of the history of the current one.', 'Choose an older commit from the same branch.');
   }
   const { total } = outgoing;
+  if (total === 1 && !versionAtLeast(gitVersion, 2, 30)) {
+    // Older versions print the answer and end the search at once, so there would be nothing to show.
+    return refuse(
+      `It was “${shorten(outgoing.items[0]!.subject)}”, the only commit since that version.`,
+      'Select it in the graph to see what it changed.',
+    );
+  }
   const checks = Math.max(1, Math.ceil(Math.log2(total)));
   const changed = state.staged.length + state.unstaged.length > 0;
   return accept({

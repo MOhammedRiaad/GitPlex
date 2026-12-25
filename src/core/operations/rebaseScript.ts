@@ -53,10 +53,11 @@ export function scriptEnvironment(repo: Repository): Record<string, string> {
     // message stays as Git suggests it.
     GIT_EDITOR: `f() { while read -r _ oid _; do last=$oid; done < ${done}; if [ -f ${active}/"$last" ]; then cat ${active}/"$last" > "$1"; fi; }; f`,
     // Git removes lines that start with the comment character, and “#12” is a fine way to start one.
-    // This one can’t be typed. Git before 2.31 ignores the setting.
-    GIT_CONFIG_COUNT: '1',
-    GIT_CONFIG_KEY_0: 'core.commentChar',
-    GIT_CONFIG_VALUE_0: '\u0001',
+    // This one can’t be typed.
+    ...(repo.supports(2, 31)
+      ? { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.commentChar', GIT_CONFIG_VALUE_0: '\u0001' }
+      : // How those versions pass on “git -c”.
+        { GIT_CONFIG_PARAMETERS: "'core.commentChar=\u0001'" }),
   };
 }
 

@@ -15,7 +15,7 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Work on two branches at once.** Open a branch in its own folder and window, without stashing first.
 - **Get through conflicts.** Git UI explains what happened to each file and names both sides. Use one side for the whole file, or open it and choose line by line. A whole merge or rebase can be undone as one action.
 - **Put changes aside.** Stash everything or only the files you choose, bring them back later, and undo either step, even after deleting a stash.
-- **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones. Split a commit that has too much in it, or copy one from another branch.
+- **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones. Split a commit that has too much in it, by file or by line, or copy one from another branch.
 - **Move your work onto another branch.** Put your commits on top of a branch (rebase), or move a branch to an earlier commit and choose what happens to the changes (reset).
 - **Tag versions.** Tag any commit, with or without a message, then push one tag or all of them, or delete a tag.
 - **Recover lost work.** Bring back single files from before any recorded action, and find commits that no branch holds anymore.
@@ -37,7 +37,9 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 2. Select the Git UI icon in the activity bar.
 3. Change a file, write a message, and commit.
 
-You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for merges, and 2.40 or newer for stashes and copied commits. Signing with SSH keys needs Git 2.34 or newer. Storing large files needs [Git LFS](https://git-lfs.com).
+For a short tour, run **Git UI: Open Getting Started Guide** from the Command Palette.
+
+You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for merges, and 2.40 or newer for stashes and copied commits. Signing with SSH keys needs Git 2.34 or newer, and so does seeing changes in files outside the folders you chose to show. Getting the newest version of a repository inside yours needs Git 2.28 or newer, unless you name its branch in `.gitmodules`. Storing large files needs [Git LFS](https://git-lfs.com).
 
 ## What undo can't do
 
@@ -71,6 +73,7 @@ npm install
 npm run build        # then press F5 in VS Code to try it
 npm run check        # types, lint, and all unit, integration and component tests
 npm run test:e2e     # runs the extension inside a separate copy of VS Code
+npm run package      # makes the .vsix file
 ```
 
 | Folder | Contents |
@@ -86,4 +89,4 @@ To add an action, describe it in `src/shared/types.ts`, validate it in `src/host
 
 ## License
 
-[MIT](LICENSE). Some icons are [Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+MIT, see the LICENSE file. Some icons are [Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

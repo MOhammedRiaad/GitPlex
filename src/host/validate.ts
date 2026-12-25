@@ -80,7 +80,14 @@ export const operationSchema = z.discriminatedUnion('type', [
       .min(1)
       .max(200),
   }),
-  z.strictObject({ type: z.literal('splitCommit'), commit: oid, paths: anyPaths, first: text, second: text }),
+  z.strictObject({
+    type: z.literal('splitCommit'),
+    commit: oid,
+    paths: anyPaths,
+    lines: z.array(lines).min(1).max(100).optional(),
+    first: text,
+    second: text,
+  }),
   z.strictObject({ type: z.literal('stash'), message: text, untracked: z.boolean(), paths: anyPaths.optional() }),
   z.strictObject({ type: z.literal('applyStash'), stash: oid, keep: z.boolean() }),
   z.strictObject({ type: z.literal('dropStash'), stash: oid }),
@@ -150,6 +157,7 @@ const messageSchema = z.discriminatedUnion('method', [
     }),
   ),
   request('getFileDiff', z.strictObject({ path, side })),
+  request('getCommitDiff', z.strictObject({ commit: oid, path })),
   request('getBlame', z.strictObject({ path, commit: oid.nullable() })),
   request('getLineHistory', z.strictObject({ lines: lineRange })),
   request('getSetup', empty),

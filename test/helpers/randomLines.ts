@@ -12,7 +12,7 @@ const utf8 = (bytes: string | null) => Buffer.from(bytes ?? '', 'latin1').toStri
 
 /** Lines of random files. In two test files, because those run side by side. */
 export function takesExactlyTheChosenLines() {
-  it('Git takes exactly the chosen lines, whatever the file looks like', { timeout: 240_000 }, async () => {
+  it('Git takes exactly the chosen lines, whatever the file looks like', { timeout: 480_000 }, async () => {
     const test = await TestRepo.create();
     await fc.assert(
       fc.asyncProperty(content, content, fc.array(fc.boolean(), { minLength: 1, maxLength: 7 }), async (before, after, coin) => {

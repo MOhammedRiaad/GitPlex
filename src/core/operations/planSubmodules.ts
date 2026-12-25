@@ -47,6 +47,14 @@ export function planUpdateSubmodules(request: Request<'updateSubmodules'>, { sta
       ...(moved.length > 0
         ? withPaths(['submodule', 'sync', '--recursive', '--'], moved, 'Switches to the new address, because the project changed it.')
         : []),
+      // If the newest version can’t be found, a repository that was never checked out would look full of changes.
+      ...(request.latest
+        ? withPaths(
+            ['submodule', 'update', '--init', '--checkout', '--'],
+            outdated.filter(({ status }) => status === 'missing').map(({ path }) => exactly(path)),
+            'Downloads what’s missing.',
+          )
+        : []),
       ...withPaths(
         command,
         paths.map(exactly),

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300">
+<path d="M80 190H400" fill="none" stroke="var(--vscode-widget-border, var(--vscode-contrastBorder, #8886))" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="100" cy="190" r="8" fill="var(--vscode-descriptionForeground, #888)" stroke="var(--vscode-descriptionForeground, #888)" stroke-width="3"/>
+<circle cx="190" cy="190" r="8" fill="var(--vscode-descriptionForeground, #888)" stroke="var(--vscode-descriptionForeground, #888)" stroke-width="3"/>
+<circle cx="280" cy="190" r="11" fill="var(--vscode-button-background, #0078d4)" stroke="var(--vscode-button-background, #0078d4)" stroke-width="3"/>
+<circle cx="370" cy="190" r="10" fill="var(--vscode-editor-background, #1e1e1e)" stroke="var(--vscode-descriptionForeground, #888)" stroke-width="3"/>
+<path d="M366 164C352 92 298 92 284 158" fill="none" stroke="var(--vscode-button-background, #0078d4)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M272 144l12 16 16-10" fill="none" stroke="var(--vscode-button-background, #0078d4)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="76" y="222" width="48" height="8" rx="4.0" fill="var(--vscode-descriptionForeground, #888)" opacity="0.55"/>
+<rect x="166" y="222" width="48" height="8" rx="4.0" fill="var(--vscode-descriptionForeground, #888)" opacity="0.55"/>
+<rect x="256" y="222" width="48" height="8" rx="4.0" fill="var(--vscode-descriptionForeground, #888)" opacity="0.55"/>
+<rect x="346" y="222" width="48" height="8" rx="4.0" fill="var(--vscode-descriptionForeground, #888)" opacity="0.25"/>
+</svg>

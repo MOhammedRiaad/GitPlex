@@ -176,6 +176,14 @@ export type FileDiff =
   | { status: 'none' }
   | { status: 'unsupported'; reason: string };
 
+/** Some lines of one file. `diff` is the ID of the changes they were chosen from. */
+export interface ChosenLines {
+  path: string;
+  diff: string;
+  /** Positions, counted through all hunks. */
+  lines: number[];
+}
+
 /** Another repository inside this one, which Git calls a submodule. */
 export interface Submodule {
   path: string;
@@ -415,8 +423,8 @@ export type OperationRequest =
   | { type: 'cherryPick'; commit: string }
   /** Rewrites every commit after `base`, or the whole branch when it’s null. Oldest first. */
   | { type: 'rebase'; base: string | null; items: RebaseItem[] }
-  /** Puts `paths` into a commit of their own, before the rest. */
-  | { type: 'splitCommit'; commit: string; paths: string[]; first: string; second: string }
+  /** Puts `paths` into a commit of their own, before the rest. Of the files in `lines`, only those lines. */
+  | { type: 'splitCommit'; commit: string; paths: string[]; lines?: ChosenLines[]; first: string; second: string }
   /** `untracked` includes new files. With `paths`, only those files, whether they’re new or not. */
   | { type: 'stash'; message: string; untracked: boolean; paths?: string[] }
   | { type: 'applyStash'; stash: string; keep: boolean }
@@ -510,6 +518,7 @@ export interface OperationPlan {
   todo?: string[];
   /** The lines Git gets as a patch. */
   patch?: string;
+  patchHeading?: string;
   /** What a new file will contain. */
   content?: string;
   undo: { available: boolean; note: string };

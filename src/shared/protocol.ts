@@ -49,6 +49,8 @@ export interface Methods {
   /** Looks through the whole history. A new search stops the one before it. */
   searchHistory: [{ kind: SearchKind; query: string }, LogPage];
   getFileDiff: [{ path: string; side: LineSide }, FileDiff];
+  /** What a commit changed in one file. */
+  getCommitDiff: [{ commit: string; path: string }, FileDiff];
   /** Without a commit, the file as it is on disk. */
   getBlame: [{ path: string; commit: string | null }, Blame];
   getLineHistory: [{ lines: LineRange }, LogPage];

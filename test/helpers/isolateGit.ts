@@ -4,7 +4,8 @@ import { join } from 'node:path';
 
 // Keep the developer's own Git settings, hooks, keys and signing out of the tests.
 const folder = mkdtempSync(join(tmpdir(), 'git-ui-config-'));
-const config = join(folder, 'gitconfig');
+// Git before 2.32 only looks for this name in the home folder.
+const config = join(folder, '.gitconfig');
 writeFileSync(
   config,
   [

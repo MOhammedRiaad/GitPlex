@@ -308,6 +308,7 @@ function planDiscard(paths: string[], { state, unrecoverable }: PlanContext): Pl
           ? 'Deletes these new files.'
           : 'Removes your unstaged edits, and deletes the files that are new.',
     steps,
+    deletes: untracked,
     risk: 'danger',
     warnings: [
       ...(lost.length > 0 ? [`Undo can’t bring back ${lost.join(', ')}, because it’s larger than the restore point limit.`] : []),

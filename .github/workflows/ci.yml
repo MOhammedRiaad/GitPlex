@@ -27,3 +27,17 @@ jobs:
       - run: npm run test:coverage
       - name: End-to-end tests
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run test:e2e
+
+  # The README promises that Git 2.25 is enough. Ubuntu 20.04 comes with it.
+  oldest-git:
+    runs-on: ubuntu-latest
+    container: ubuntu:20.04
+    steps:
+      - run: apt-get update && apt-get install --yes ca-certificates git openssh-client
+      - run: git --version | grep --fixed-strings 'git version 2.25.'
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm test -- --project integration
