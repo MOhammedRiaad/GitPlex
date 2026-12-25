@@ -1,17 +1,18 @@
-import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type GraphRow, layoutGraph } from '../../../src/shared/graph';
 import type { CommitSummary, LogPage, Mode, Ref, RepoState } from '../../../src/shared/types';
 import { fullDate, plural, timeAgo } from '../lib/format';
 import { useClient } from '../lib/host';
+import { laneColor } from '../lib/lanes';
+import { Avatar } from './Avatar';
 import { CommitPanel } from './CommitPanel';
+import { Icon } from './Icon';
 
-const ROW = 28;
-const LANE = 14;
+const ROW = 30;
+const LANE = 15;
 const MAX_LANES = 12;
 const PAGE = 300;
 const OVERSCAN = 10;
-const COLORS = ['blue', 'orange', 'green', 'purple', 'red', 'yellow'];
-const color = (index: number) => `var(--vscode-charts-${COLORS[index % COLORS.length]})`;
 const laneX = (lane: number) => LANE / 2 + 3 + Math.min(lane, MAX_LANES) * LANE;
 
 export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
@@ -64,8 +65,13 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   return (
     <main className="graph-view">
       <div className="graph-toolbar">
-        <h1>{repo.name}</h1>
-        <input
+        <h1>
+          <Icon name="graph" />
+          {repo.name}
+        </h1>
+        <div className="search">
+          <Icon name="code:search" />
+          <input
           type="search"
           aria-label="Find commits"
           placeholder="Find by message, author or ID"
@@ -74,7 +80,8 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
           onKeyDown={(event) => {
             if (event.key === 'Enter') nextMatch(event.shiftKey);
           }}
-        />
+          />
+        </div>
         <span className="hint" role="status">
           {matches && `${plural(matches.length, 'match', 'matches')}${matches.length > 0 ? '. Press Enter for the next one.' : ''}`}
         </span>
@@ -98,6 +105,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             repo={repo}
             refs={refs.get(selectedCommit) ?? []}
             expert={mode === 'expert'}
+            lane={layout.rows[commits.findIndex((commit) => commit.oid === selectedCommit)]!.color}
             onClose={() => setSelected(null)}
           />
         )}
@@ -201,13 +209,27 @@ function CommitList({
             >
               <Lanes row={rows[index]!} previous={rows[index - 1]} width={width} isHead={isHead} merge={commit.parents.length > 1} />
               <span className="commit-subject">
-                {isHead && repo.head.branch === null && <span className="ref ref-head">You are here</span>}
+                {isHead && repo.head.branch === null && (
+                  <span className="ref ref-current" style={tone(rows[index]!.color)}>
+                    <Icon name="code:location" />
+                    You are here
+                  </span>
+                )}
                 {(refs.get(commit.oid) ?? []).map((ref) => (
-                  <RefLabel key={ref.fullName} name={ref.name} kind={ref.kind} current={ref.kind === 'local' && ref.name === repo.head.branch} />
+                  <RefLabel
+                    key={ref.fullName}
+                    name={ref.name}
+                    kind={ref.kind}
+                    current={ref.kind === 'local' && ref.name === repo.head.branch}
+                    lane={rows[index]!.color}
+                  />
                 ))}
-                <span>{commit.subject || '(no message)'}</span>
+                <span className="ellipsis">{commit.subject || '(no message)'}</span>
               </span>
-              <span className="commit-author">{commit.author}</span>
+              <span className="commit-author">
+                <Avatar name={commit.author} email={commit.email} />
+                <span className="ellipsis">{commit.author}</span>
+              </span>
               <time className="commit-date" dateTime={new Date(commit.date * 1000).toISOString()} title={fullDate(commit.date)}>
                 {timeAgo(commit.date)}
               </time>
@@ -219,11 +241,24 @@ function CommitList({
   );
 }
 
-export function RefLabel({ name, kind, current }: { name: string; kind: Ref['kind']; current: boolean }) {
-  const icon = kind === 'tag' ? 'tag' : kind === 'remote' ? 'cloud' : current ? 'check' : 'git-branch';
+const tone = (lane: number) => ({ '--tone': laneColor(lane) }) as CSSProperties;
+
+/** A branch or tag, in the color of the lane it sits on. */
+export function RefLabel({
+  name,
+  kind,
+  current,
+  lane,
+}: {
+  name: string;
+  kind: Ref['kind'];
+  current: boolean;
+  lane: number;
+}) {
+  const icon = kind === 'tag' ? 'code:tag' : kind === 'remote' ? 'remote' : current ? 'code:check' : 'branch';
   return (
-    <span className={`ref ref-${current ? 'head' : kind}`}>
-      <span className={`codicon codicon-${icon}`} aria-hidden="true" />
+    <span className={`ref ref-${current ? 'current' : kind}`} style={tone(lane)}>
+      <Icon name={icon} />
       {current && <span className="visually-hidden">Current branch: </span>}
       {name}
     </span>
@@ -252,13 +287,21 @@ function Lanes({
   return (
     <svg className="lanes" width={width} height={ROW} aria-hidden="true">
       {previous?.segments.map((s) => (
-        <path key={`in-${s.from}-${s.to}-${s.color}`} d={line(s.from, s.to, -middle)} stroke={color(s.color)} />
+        <path key={`in-${s.from}-${s.to}-${s.color}`} d={line(s.from, s.to, -middle)} stroke={laneColor(s.color)} />
       ))}
       {row.segments.map((s) => (
-        <path key={`out-${s.from}-${s.to}-${s.color}`} d={line(s.from, s.to, middle)} stroke={color(s.color)} />
+        <path key={`out-${s.from}-${s.to}-${s.color}`} d={line(s.from, s.to, middle)} stroke={laneColor(s.color)} />
       ))}
-      {isHead && <circle className="head-ring" cx={laneX(row.lane)} cy={middle} r={7} stroke={color(row.color)} />}
-      <circle cx={laneX(row.lane)} cy={middle} r={merge ? 3 : 4} fill={color(row.color)} />
+      {isHead && <circle className="head-ring" cx={laneX(row.lane)} cy={middle} r={7.5} stroke={laneColor(row.color)} />}
+      {/* Merges are hollow, so the commits with work of their own stand out. */}
+      <circle
+        className={merge ? 'node merge-node' : 'node'}
+        cx={laneX(row.lane)}
+        cy={middle}
+        r={merge ? 3.5 : 4.5}
+        stroke={laneColor(row.color)}
+        fill={merge ? undefined : laneColor(row.color)}
+      />
     </svg>
   );
 }

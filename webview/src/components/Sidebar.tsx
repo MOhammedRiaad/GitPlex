@@ -7,10 +7,11 @@ import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { Branches } from './Branches';
 import { type FileAction, FileList } from './FileList';
+import { Count } from './Count';
 import { Icon, IconButton } from './Icon';
+import { SyncTrack } from './SyncTrack';
 
 export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode: Mode; repositoryCount: number }) {
-  const client = useClient();
   const beginner = mode === 'beginner';
   return (
     <main className="sidebar">
@@ -20,13 +21,7 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
       <Changes repo={repo} beginner={beginner} />
       <Branches repo={repo} />
       <footer>
-        <button
-          type="button"
-          className="link"
-          onClick={() => void client.request('setMode', { mode: beginner ? 'expert' : 'beginner' })}
-        >
-          {beginner ? 'Switch to Expert mode' : 'Switch to Beginner mode'}
-        </button>
+        <ModeSwitch mode={mode} />
       </footer>
     </main>
   );
@@ -48,17 +43,14 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
           </button>
         )}
         <button type="button" className="link" onClick={() => void client.request('openGraph', {})}>
+          <Icon name="graph" />
           Commit graph
         </button>
       </div>
-      <p className="current-branch">
-        <Icon name={head.branch ? 'git-branch' : 'git-commit'} />
-        <span className="visually-hidden">Current branch: </span>
-        <strong>{head.branch ?? (head.oid ? `Commit ${head.oid.slice(0, 7)}` : 'No branch')}</strong>
-      </p>
+      <SyncTrack head={head} hasRemote={hasRemote} />
       <p className="hint">{head.oid ? describeSync(head, hasRemote) : 'No commits yet. Stage some files to make the first one.'}</p>
       {hasRemote && (
-        <div className="button-row">
+        <div className="sync-actions">
           <button
             type="button"
             className="secondary"
@@ -66,25 +58,29 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
             title="Check the remote for new commits"
             onClick={() => void start({ type: 'fetch', prune: !beginner })}
           >
+            <Icon name="fetch" />
             Fetch
           </button>
           <button
             type="button"
-            className="secondary"
+            className={head.behind > 0 && published ? 'secondary waiting' : 'secondary'}
             disabled={busy || !published}
             title="Get new commits from the remote"
             onClick={() => void start({ type: 'pull', strategy: 'merge' })}
           >
-            {head.behind > 0 ? `Pull ${head.behind}` : 'Pull'}
+            <Icon name="pull" />
+            Pull{head.behind > 0 && <Count value={head.behind} />}
           </button>
           <button
             type="button"
-            className="secondary"
+            className={head.ahead > 0 || !published ? 'secondary waiting' : 'secondary'}
             disabled={busy || !head.branch || !head.oid}
             title="Upload your commits to the remote"
             onClick={() => void start({ type: 'push', force: false })}
           >
-            {!published ? 'Publish branch' : head.ahead > 0 ? `Push ${head.ahead}` : 'Push'}
+            <Icon name="push" />
+            {published ? 'Push' : 'Publish branch'}
+            {published && head.ahead > 0 && <Count value={head.ahead} />}
           </button>
           {!beginner && head.ahead > 0 && head.behind > 0 && (
             <button
@@ -93,6 +89,7 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
               disabled={busy}
               onClick={() => void start({ type: 'push', force: true })}
             >
+              <Icon name="force-push" />
               Force push
             </button>
           )}
@@ -106,7 +103,7 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
           title={undo ? `Undo ${undo.label}` : 'Nothing to undo'}
           onClick={() => void start({ type: 'undo' })}
         >
-          <Icon name="discard" />
+          <Icon name="undo" />
           <span>{undo ? `Undo: ${undo.label}` : 'Nothing to undo'}</span>
         </button>
         {redo && (
@@ -128,7 +125,9 @@ function InProgress({ repo }: { repo: RepoState }) {
   return (
     <section className="banner" aria-label={`${repo.inProgress} in progress`}>
       <p>
-        <strong>A {repo.inProgress} is in progress.</strong>{' '}
+        <strong>
+          <Icon name="code:warning" /> A {repo.inProgress} is in progress.
+        </strong>{' '}
         {left > 0
           ? `${plural(left, 'file')} ${left === 1 ? 'needs' : 'need'} your decision. Open each one, choose what to keep, then stage it.`
           : 'All conflicts are resolved. Finish when you’re ready.'}
@@ -203,6 +202,7 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
         </label>
       )}
       <button type="button" className="primary wide" disabled={!ready || busy} onClick={() => void commit()}>
+        <Icon name="commit" />
         {amending ? 'Amend commit' : all ? 'Stage all and commit' : 'Commit'}
       </button>
       {hasChanges && (
@@ -227,14 +227,14 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
     const origPath = file.origPath ? { origPath: file.origPath } : {};
     void client.request('openDiff', { path: file.path, side, ...origPath });
   };
-  const stage: FileAction = { icon: 'add', verb: 'Stage', run: (f) => void start({ type: 'stage', paths: [f.path] }) };
+  const stage: FileAction = { icon: 'code:add', verb: 'Stage', run: (f) => void start({ type: 'stage', paths: [f.path] }) };
   const unstage: FileAction = {
-    icon: 'remove',
+    icon: 'code:remove',
     verb: 'Unstage',
     run: (f) => void start({ type: 'unstage', paths: [f.path] }),
   };
   const discard: FileAction = {
-    icon: 'discard',
+    icon: 'discard-changes',
     verb: 'Discard changes in',
     run: (f) => void start({ type: 'discard', paths: [f.path] }),
   };
@@ -243,7 +243,10 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
     return (
       <section aria-label="Changes">
         <h2>Changes</h2>
-        <p className="hint">No changes. Edit a file and it shows up here.</p>
+        <p className="all-clear">
+          <Icon name="code:pass" />
+          No changes. Edit a file and it shows up here.
+        </p>
       </section>
     );
   }
@@ -255,7 +258,7 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
             label="Files with conflicts"
             files={conflicted}
             onOpen={openFrom('conflicted')}
-            actions={[{ ...stage, icon: 'check', verb: 'Mark as resolved:' }]}
+            actions={[{ ...stage, icon: 'code:check', verb: 'Mark as resolved:' }]}
             disabled={busy}
           />
         </Group>
@@ -341,12 +344,39 @@ function Group({
     <section aria-label={title}>
       <div className="title-row">
         <h2>
-          {title} <span className="count">{count}</span>
+          {title}
+          <Count value={count} />
         </h2>
         {actions}
       </div>
       {hint && <p className="hint">{hint}</p>}
       {children}
     </section>
+  );
+}
+
+function ModeSwitch({ mode }: { mode: Mode }) {
+  const client = useClient();
+  const options = [
+    { value: 'beginner', label: 'Beginner', icon: 'code:mortar-board', title: 'Explains each step and previews every action' },
+    { value: 'expert', label: 'Expert', icon: 'code:rocket', title: 'More options, and previews only for risky actions' },
+  ] as const;
+  return (
+    <div className="mode-switch" role="group" aria-label="Mode">
+      {options.map(({ value, label, icon, title }) => (
+        <button
+          key={value}
+          type="button"
+          title={title}
+          aria-pressed={mode === value}
+          onClick={() => {
+            if (mode !== value) void client.request('setMode', { mode: value });
+          }}
+        >
+          <Icon name={icon} />
+          {label}
+        </button>
+      ))}
+    </div>
   );
 }

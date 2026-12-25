@@ -1,4 +1,4 @@
-import { Icon, IconButton } from './Icon';
+import { Icon, IconButton, type IconName } from './Icon';
 
 export interface Notice {
   id: number;
@@ -9,7 +9,12 @@ export interface Notice {
   hasLog?: boolean;
 }
 
-const ICONS = { success: 'check', info: 'info', warning: 'warning', error: 'error' };
+const ICONS: Record<Notice['tone'], IconName> = {
+  success: 'code:pass-filled',
+  info: 'code:info',
+  warning: 'code:warning',
+  error: 'code:error',
+};
 
 /** The outcome of the last action. Stays until the next one, so there’s time to read it and undo. */
 export function Notices({
@@ -46,7 +51,7 @@ export function Notices({
               </p>
             )}
           </div>
-          <IconButton icon="close" label="Dismiss" onClick={onDismiss} />
+          <IconButton icon="code:close" label="Dismiss" onClick={onDismiss} />
         </div>
       ))}
     </div>

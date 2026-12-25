@@ -18,6 +18,17 @@ describe('restore points', () => {
     expect(await test.read('big.bin')).toBeNull();
   });
 
+  it('name the action that undo and redo are about', async () => {
+    const test = await TestRepo.create();
+    await dirty(test);
+    await test.performOk({ type: 'commit', message: 'Cart totals', amend: false, all: true });
+    const undo = await test.plan({ type: 'undo' });
+    expect(undo.ok && undo.plan.summary).toBe('Reverses this: Commit “Cart totals”');
+    await test.performOk({ type: 'undo' });
+    const redo = await test.plan({ type: 'redo' });
+    expect(redo.ok && redo.plan.summary).toBe('Does this again: Commit “Cart totals”');
+  });
+
   it('never change the index, the files or the hooks', async () => {
     const test = await TestRepo.create();
     await dirty(test);

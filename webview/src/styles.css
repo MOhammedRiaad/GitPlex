@@ -1,5 +1,13 @@
 /* Every color comes from the user's VS Code theme, so light, dark and high contrast all work. */
 
+:root {
+  --radius: 4px;
+  --line: var(--vscode-panel-border, var(--vscode-widget-border));
+  --accent: var(--vscode-charts-blue);
+  /* High contrast themes set this one, and rely on borders instead of tints. */
+  --edge: var(--vscode-contrastBorder, transparent);
+}
+
 *,
 *::before,
 *::after {
@@ -63,6 +71,74 @@ code {
   white-space: nowrap;
 }
 
+/* Icons */
+
+.git-icon {
+  flex: none;
+  overflow: visible;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.git-icon .accent {
+  fill: var(--icon-accent, var(--accent));
+  stroke: var(--icon-accent, var(--accent));
+}
+
+.git-icon .accent-line {
+  stroke: var(--vscode-charts-red);
+}
+
+.file-badge {
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.file-badge rect {
+  fill: color-mix(in srgb, currentcolor 16%, transparent);
+  stroke-width: 1;
+  stroke: color-mix(in srgb, currentcolor 55%, transparent);
+}
+
+.file-badge .solid {
+  fill: currentcolor;
+  stroke: none;
+}
+
+/* Git doesn't know these files yet. */
+.kind-untracked rect {
+  stroke-dasharray: 2.2 1.8;
+}
+
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--tone) 28%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone) 60%, transparent);
+  border-radius: 50%;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Controls */
 
 button {
@@ -70,7 +146,7 @@ button {
   color: inherit;
   background: none;
   border: 1px solid transparent;
-  border-radius: 2px;
+  border-radius: var(--radius);
   padding: 0;
   cursor: pointer;
 }
@@ -88,13 +164,23 @@ button:disabled {
 .primary,
 .secondary,
 .danger {
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 11px;
 }
 
 .primary {
   color: var(--vscode-button-foreground);
   background: var(--vscode-button-background);
   border-color: var(--vscode-button-border, transparent);
+}
+
+/* The button color is already strong, so the icon stays in one color. */
+.primary .git-icon {
+  --icon-accent: currentcolor;
 }
 
 .primary:hover:enabled {
@@ -113,7 +199,12 @@ button:disabled {
 
 .danger {
   color: var(--vscode-errorForeground);
+  background: color-mix(in srgb, var(--vscode-errorForeground) 10%, transparent);
   border-color: var(--vscode-errorForeground);
+}
+
+.danger:hover:enabled {
+  background: color-mix(in srgb, var(--vscode-errorForeground) 20%, transparent);
 }
 
 .wide {
@@ -121,6 +212,9 @@ button:disabled {
 }
 
 .link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: var(--vscode-textLink-foreground);
   white-space: nowrap;
 }
@@ -151,8 +245,8 @@ select {
   font: inherit;
   color: var(--vscode-input-foreground);
   background: var(--vscode-input-background);
-  border: 1px solid var(--vscode-input-border, var(--vscode-contrastBorder, transparent));
-  border-radius: 2px;
+  border: 1px solid var(--vscode-input-border, var(--edge));
+  border-radius: var(--radius);
 }
 
 select {
@@ -190,7 +284,7 @@ textarea {
 
 .title-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
 }
 
@@ -206,7 +300,12 @@ textarea {
   font-size: 0.9em;
   color: var(--vscode-badge-foreground);
   background: var(--vscode-badge-background);
+  border: 1px solid var(--edge);
   border-radius: 9px;
+}
+
+button .count {
+  margin-inline-start: 0;
 }
 
 .empty {
@@ -216,12 +315,30 @@ textarea {
   justify-items: start;
 }
 
+.empty > :is(.git-icon, .codicon):first-child {
+  width: 40px;
+  height: 40px;
+  font-size: 40px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.all-clear {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.all-clear .codicon {
+  color: var(--vscode-charts-green);
+}
+
 /* Sidebar */
 
 .sidebar {
   display: grid;
-  gap: 18px;
-  padding: 10px 14px 60px;
+  gap: 14px;
+  padding: 12px 14px 60px;
 }
 
 .sidebar > header,
@@ -232,10 +349,99 @@ textarea {
   gap: 6px;
 }
 
-.current-branch {
+/* You, the remote, and what waits in between */
+
+.sync-track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, var(--accent) 30%, transparent));
+  border-radius: var(--radius);
+}
+
+.sync-end {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+.sync-end strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sync-end.unlinked {
+  opacity: 0.5;
+}
+
+.sync-line {
+  position: relative;
+  display: flex;
+  flex: 1 0 64px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.sync-line::before {
+  position: absolute;
+  inset: 50% 0 auto;
+  content: '';
+  border-top: 1.5px solid color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.sync-line.unlinked::before {
+  border-top-style: dashed;
+  border-top-color: var(--vscode-descriptionForeground);
+}
+
+.sync-line > .codicon-check,
+.sync-count {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 5px;
+  font-size: 0.92em;
+  font-weight: 600;
+  /* Solid, so the line doesn't run through the number. */
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background, Canvas));
+  border: 1px solid currentcolor;
+  border-radius: 9px;
+}
+
+.sync-line > .codicon-check {
+  padding: 1px;
+  font-size: 13px;
+  color: var(--vscode-charts-green);
+}
+
+.sync-count .codicon {
+  font-size: 11px;
+}
+
+.outgoing .codicon,
+.incoming .codicon {
+  color: var(--accent);
+}
+
+.sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sync-actions button {
+  flex: 1 0 auto;
+}
+
+/* Something is waiting for this button. */
+.waiting:enabled {
+  border-color: var(--vscode-contrastActiveBorder, var(--accent));
 }
 
 .undo-row {
@@ -250,12 +456,14 @@ textarea {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 3px 0;
+  min-height: 26px;
+  padding: 3px 6px;
+  margin-inline: -6px 0;
   text-align: start;
 }
 
 .undo-button:hover:enabled {
-  color: var(--vscode-textLink-activeForeground);
+  background: var(--vscode-toolbar-hoverBackground);
 }
 
 .undo-button span:last-child {
@@ -269,6 +477,18 @@ textarea {
   background: var(--vscode-inputValidation-warningBackground);
   color: var(--vscode-inputValidation-warningForeground, var(--vscode-foreground));
   border: 1px solid var(--vscode-inputValidation-warningBorder);
+  border-radius: var(--radius);
+}
+
+.banner .codicon {
+  vertical-align: -3px;
+}
+
+.command-preview {
+  padding: 5px 8px;
+  border: 1px solid var(--edge);
+  background: var(--vscode-textCodeBlock-background);
+  border-radius: var(--radius);
 }
 
 .command-preview code {
@@ -277,6 +497,41 @@ textarea {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar > section + section,
+.sidebar > footer {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.mode-switch {
+  display: flex;
+  padding: 2px;
+  background: var(--vscode-textCodeBlock-background);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+
+.mode-switch button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 26px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.mode-switch button:hover {
+  color: var(--vscode-foreground);
+}
+
+.mode-switch [aria-pressed='true'] {
+  color: var(--vscode-foreground);
+  font-weight: 600;
+  background: var(--vscode-button-secondaryBackground);
+  border-color: var(--vscode-contrastActiveBorder, transparent);
 }
 
 summary {
@@ -308,6 +563,7 @@ summary {
 
 .row[aria-current] {
   font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 .row-main {
@@ -371,10 +627,11 @@ summary {
 }
 
 .kind {
-  width: 1.2em;
   flex: none;
-  text-align: center;
-  font-weight: 600;
+}
+
+.kind-modified,
+.kind-typechange {
   color: var(--vscode-gitDecoration-modifiedResourceForeground);
 }
 
@@ -420,6 +677,7 @@ summary {
   color: var(--vscode-notifications-foreground);
   background: var(--vscode-notifications-background);
   border: 1px solid var(--vscode-notifications-border, var(--vscode-widget-border));
+  border-radius: var(--radius);
   box-shadow: 0 2px 8px var(--vscode-widget-shadow);
   pointer-events: auto;
 }
@@ -465,6 +723,7 @@ summary {
   color: var(--vscode-foreground);
   background: var(--vscode-editorWidget-background);
   border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder));
+  border-radius: 8px;
   box-shadow: 0 4px 16px var(--vscode-widget-shadow);
   overscroll-behavior: contain;
 }
@@ -481,8 +740,36 @@ summary {
   max-height: calc(100vh - 18px);
 }
 
+.operation-dialog {
+  --risk: var(--accent);
+}
+
+.risk-caution {
+  --risk: var(--vscode-charts-yellow);
+}
+
+.risk-danger {
+  --risk: var(--vscode-charts-red);
+}
+
 .operation-dialog h1 {
-  padding: 14px 16px 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 16px 12px;
+}
+
+.title-icon {
+  --icon-accent: var(--risk);
+
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  background: color-mix(in srgb, var(--risk) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--risk) 45%, transparent);
+  border-radius: 6px;
 }
 
 .dialog-body {
@@ -524,17 +811,45 @@ summary {
 }
 
 .message .codicon,
-.undo-note .codicon {
+.undo-note :is(.codicon, .git-icon) {
   margin-top: 2px;
+}
+
+.message {
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--message-tone) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--message-tone) 40%, transparent);
+  border-radius: var(--radius);
+}
+
+.message-warning {
+  --message-tone: var(--vscode-charts-yellow);
+}
+
+.message-error {
+  --message-tone: var(--vscode-charts-red);
 }
 
 .undo-note {
   color: var(--vscode-descriptionForeground);
 }
 
+.undo-note.available .git-icon {
+  color: var(--vscode-charts-green);
+}
+
 .plan-list {
   max-height: 9em;
   overflow-y: auto;
+}
+
+.plan-commit {
+  display: flex;
+  gap: 6px;
+}
+
+.plan-commit .git-icon {
+  margin-top: 1px;
 }
 
 .plan-steps {
@@ -549,6 +864,7 @@ summary {
   padding: 6px 8px;
   white-space: pre-wrap;
   background: var(--vscode-textCodeBlock-background);
+  border-radius: var(--radius);
 }
 
 /* Graph */
@@ -571,8 +887,28 @@ body[data-view='graph'] #root {
   padding: 10px 14px;
 }
 
-.graph-toolbar input {
-  width: 280px;
+.graph-toolbar h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search {
+  position: relative;
+  width: 300px;
+}
+
+.search .codicon {
+  position: absolute;
+  inset: 0 auto 0 8px;
+  display: grid;
+  place-items: center;
+  color: var(--vscode-descriptionForeground);
+  pointer-events: none;
+}
+
+.graph-toolbar .search input {
+  padding-inline-start: 30px;
 }
 
 .graph-body {
@@ -596,7 +932,7 @@ body[data-view='graph'] #root {
   position: absolute;
   inset-inline: 0;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 140px) 110px;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 160px) 100px;
   align-items: center;
   gap: 10px;
   padding-inline: 8px 14px;
@@ -614,8 +950,29 @@ body[data-view='graph'] #root {
 }
 
 .commit-row[aria-selected='true'] {
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+  outline-offset: -1px;
   color: var(--vscode-list-activeSelectionForeground);
   background: var(--vscode-list-activeSelectionBackground);
+}
+
+.commit-row[aria-selected='true']::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  content: '';
+  background: var(--vscode-focusBorder);
+}
+
+.commit-subject {
+  display: flex;
+  align-items: center;
+}
+
+.commit-author {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .commit-row.dimmed > :not(.lanes) {
@@ -645,34 +1002,49 @@ body[data-view='graph'] #root {
   stroke-width: 1.5;
 }
 
+.lanes .merge-node {
+  fill: var(--vscode-editor-background, Canvas);
+  stroke-width: 2;
+}
+
 .ref {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+  height: 20px;
   margin-inline-end: 6px;
-  padding: 0 5px;
+  padding: 0 7px 0 5px;
   font-size: 0.92em;
-  line-height: 1.5;
   vertical-align: middle;
-  color: var(--vscode-badge-foreground);
-  background: var(--vscode-badge-background);
-  border-radius: 2px;
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tone) 55%, transparent);
+  border-radius: 10px;
 }
 
-.ref .codicon {
+.ref :is(.git-icon, .codicon) {
+  --icon-accent: var(--tone);
+
+  width: 12px;
+  height: 12px;
   font-size: 12px;
 }
 
-.ref-head {
-  color: var(--vscode-button-foreground);
-  background: var(--vscode-button-background);
+/* On the remote, so lighter than your own branches. */
+.ref-remote {
+  background: none;
+  border-style: dashed;
 }
 
-.ref-remote,
 .ref-tag {
-  color: inherit;
   background: none;
-  border: 1px solid currentcolor;
+  border-radius: 3px;
+}
+
+.ref-current {
+  font-weight: 600;
+  background: color-mix(in srgb, var(--tone) 38%, transparent);
+  border-color: var(--tone);
 }
 
 .commit-panel {
@@ -690,14 +1062,27 @@ body[data-view='graph'] #root {
   white-space: pre-wrap;
 }
 
-.commit-panel dl {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 2px 12px;
+.byline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
-.commit-panel dt {
-  color: var(--vscode-descriptionForeground);
+.byline .avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 12px;
+}
+
+.byline dl {
+  flex: 1;
+  min-width: 0;
+}
+
+.byline code {
+  padding: 1px 6px;
+  background: var(--vscode-textCodeBlock-background);
+  border-radius: var(--radius);
 }
 
 @media (width < 800px) {

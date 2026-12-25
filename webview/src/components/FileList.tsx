@@ -1,9 +1,9 @@
 import type { FileChange } from '../../../src/shared/types';
 import { KIND_LABEL, splitPath } from '../lib/format';
-import { IconButton } from './Icon';
+import { FileBadge, IconButton, type IconName } from './Icon';
 
 export interface FileAction {
-  icon: string;
+  icon: IconName;
   /** Completed with the file name, as in “Stage” to “Stage app.ts”. */
   verb: string;
   run(file: FileChange): void;
@@ -31,9 +31,9 @@ export function FileList({
         return (
           <li key={file.path} className="row">
             <button type="button" className="row-main" title={title} onClick={() => onOpen(file)}>
-              <span className={`kind kind-${file.kind}`} title={kind.name}>
-                <span aria-hidden="true">{kind.letter}</span>
-                <span className="visually-hidden">{kind.name}: </span>
+              <span className="kind" title={kind}>
+                <FileBadge kind={file.kind} />
+                <span className="visually-hidden">{kind}: </span>
               </span>
               <span className="row-name">{name}</span>
               {folder && <span className="row-detail">{folder}</span>}

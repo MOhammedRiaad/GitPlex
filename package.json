@@ -4,6 +4,7 @@
   "description": "Use Git from a friendly interface. See what every action will do before it runs, learn the command behind it, and undo it with one click.",
   "version": "0.1.0",
   "publisher": "git-ui-dev",
+  "license": "MIT",
   "private": true,
   "engines": {
     "vscode": "^1.96.0"

@@ -5,7 +5,8 @@ import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { FileList } from './FileList';
 import { RefLabel } from './Graph';
-import { IconButton } from './Icon';
+import { Avatar } from './Avatar';
+import { Icon, IconButton } from './Icon';
 
 /** The selected commit: its message, its files, and what can be done with it. */
 export function CommitPanel({
@@ -13,12 +14,15 @@ export function CommitPanel({
   repo,
   refs,
   expert,
+  lane,
   onClose,
 }: {
   oid: string;
   repo: RepoState;
   refs: Ref[];
   expert: boolean;
+  /** Color of the lane this commit is on. */
+  lane: number;
   onClose: () => void;
 }) {
   const client = useClient();
@@ -43,22 +47,25 @@ export function CommitPanel({
     <aside className="commit-panel" aria-label="Commit details">
       <div className="title-row">
         <h2>{commit ? commit.subject || '(no message)' : error ? 'Commit' : 'Loading…'}</h2>
-        <IconButton icon="close" label="Close details" onClick={onClose} />
+        <IconButton icon="code:close" label="Close details" onClick={onClose} />
       </div>
       {error && <p className="hint">{error}</p>}
       {commit && (
         <>
           {commit.body && <p className="commit-body">{commit.body}</p>}
-          <dl>
-            <dt>Author</dt>
-            <dd title={commit.email}>{commit.author}</dd>
-            <dt>Date</dt>
-            <dd>{fullDate(commit.date)}</dd>
-            <dt>ID</dt>
-            <dd>
-              <code title={commit.oid}>{commit.oid.slice(0, 10)}</code>
-            </dd>
-          </dl>
+          <div className="byline">
+            <Avatar name={commit.author} email={commit.email} />
+            <dl>
+              <dt className="visually-hidden">Author</dt>
+              <dd title={commit.email}>{commit.author}</dd>
+              <dt className="visually-hidden">Date</dt>
+              <dd className="hint">{fullDate(commit.date)}</dd>
+            </dl>
+            <code title={commit.oid}>
+              <span className="visually-hidden">Commit ID </span>
+              {commit.oid.slice(0, 7)}
+            </code>
+          </div>
           <div className="button-row">
             <button
               type="button"
@@ -66,13 +73,16 @@ export function CommitPanel({
               disabled={busy}
               onClick={() => void start({ type: 'createBranch', name: '', startPoint: oid, checkout: true })}
             >
+              <Icon name="branch" />
               New branch here
             </button>
             <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'revert', commit: oid })}>
+              <Icon name="revert" />
               Revert commit
             </button>
             {isHead && (
               <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'uncommit' })}>
+                <Icon name="undo" />
                 Take back commit
               </button>
             )}
@@ -83,6 +93,7 @@ export function CommitPanel({
                 disabled={busy}
                 onClick={() => void start({ type: 'checkoutCommit', commit: oid })}
               >
+                <Icon name="code:location" />
                 Go to commit
               </button>
             )}
@@ -92,7 +103,7 @@ export function CommitPanel({
               {branches.map((ref) => (
                 <li key={ref.fullName} className="row">
                   <span className="row-main">
-                    <RefLabel name={ref.name} kind={ref.kind} current={false} />
+                    <RefLabel name={ref.name} kind={ref.kind} current={false} lane={lane} />
                   </span>
                   <button
                     type="button"

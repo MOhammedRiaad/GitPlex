@@ -31,15 +31,15 @@ export function splitPath(path: string): { name: string; folder: string } {
   return { name: path.slice(slash + 1), folder: slash === -1 ? '' : path.slice(0, slash) };
 }
 
-export const KIND_LABEL: Record<FileChangeKind, { letter: string; name: string }> = {
-  added: { letter: 'A', name: 'Added' },
-  modified: { letter: 'M', name: 'Modified' },
-  deleted: { letter: 'D', name: 'Deleted' },
-  renamed: { letter: 'R', name: 'Renamed' },
-  copied: { letter: 'C', name: 'Copied' },
-  typechange: { letter: 'T', name: 'Type changed' },
-  untracked: { letter: 'U', name: 'New' },
-  conflicted: { letter: '!', name: 'Conflict' },
+export const KIND_LABEL: Record<FileChangeKind, string> = {
+  added: 'Added',
+  modified: 'Modified',
+  deleted: 'Deleted',
+  renamed: 'Renamed',
+  copied: 'Copied',
+  typechange: 'Type changed',
+  untracked: 'New',
+  conflicted: 'Conflict',
 };
 
 /** Says in one sentence how the branch compares with its remote. */

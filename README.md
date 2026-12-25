@@ -59,3 +59,7 @@ npm run test:e2e     # runs the extension inside a separate copy of VS Code
 | `test` | Unit, integration (real Git repositories), webview and end-to-end tests |
 
 To add an action, describe it in `src/shared/types.ts`, validate it in `src/host/validate.ts`, and plan it in `src/core/operations/planner.ts`. Preview, undo and error messages then work without extra code.
+
+## License
+
+[MIT](LICENSE). Some icons are [Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

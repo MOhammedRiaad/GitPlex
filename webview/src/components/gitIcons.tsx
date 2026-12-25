@@ -1,0 +1,108 @@
+import type { ReactNode } from 'react';
+
+/**
+ * Icons for Git ideas, drawn as tiny commit graphs with the newest commit on top, like the real
+ * graph. The part marked `accent` is what the action creates or moves.
+ */
+
+const dot = (x: number, y: number, accent = false) => (
+  <circle cx={x} cy={y} r={2} className={accent ? 'accent' : undefined} />
+);
+
+export const GIT_ICONS = {
+  commit: (
+    <>
+      <path d="M8 1v4M8 11v4" />
+      <circle cx={8} cy={8} r={3} className="accent" />
+    </>
+  ),
+  // One commit that two lines grow from.
+  branch: (
+    <>
+      <path d="M8 11C8 8 4 8 4 5M8 11c0-3 4-3 4-6" />
+      {dot(8, 13)}
+      {dot(4, 3)}
+      {dot(12, 3, true)}
+    </>
+  ),
+  // Two lines that end in one commit.
+  merge: (
+    <>
+      <path d="M4 11c0-3 4-3 4-6M12 11c0-3-4-3-4-6" />
+      {dot(4, 13)}
+      {dot(12, 13)}
+      {dot(8, 3, true)}
+    </>
+  ),
+  // The extension's own mark, the same as media/icon.png and media/activity.svg.
+  graph: (
+    <>
+      <path d="M4 5v6M4 11c0-3.5 8-1.8 8-5" />
+      {dot(4, 3)}
+      {dot(4, 13)}
+      {dot(12, 4, true)}
+    </>
+  ),
+  // Dashed, because fetching looks at new commits without adding them to your branch.
+  fetch: (
+    <>
+      <path d="M8 1.5v7" strokeDasharray="1.8 1.8" />
+      <path d="M5 6l3 3 3-3" />
+      <circle cx={8} cy={13} r={2} strokeDasharray="1.6 1.5" />
+    </>
+  ),
+  pull: (
+    <>
+      <path d="M8 1.5v7.3M5 6l3 3 3-3" />
+      {dot(8, 13, true)}
+    </>
+  ),
+  push: (
+    <>
+      <path d="M8 11V1.8M5 4.6l3-3 3 3" />
+      {dot(8, 13, true)}
+    </>
+  ),
+  'force-push': (
+    <>
+      <path d="M8 11V1.8M5 4.6l3-3 3 3M5 8.2l3-3 3 3" />
+      {dot(8, 13, true)}
+    </>
+  ),
+  revert: (
+    <>
+      <path d="M9.5 8H2M5 5L2 8l3 3" />
+      <circle cx={12} cy={8} r={2.5} className="accent" />
+    </>
+  ),
+  undo: <path d="M6 3L3 6l3 3M3 6h6.2a3.7 3.7 0 010 7.4H6" />,
+  redo: <path d="M10 3l3 3-3 3M13 6H6.8a3.7 3.7 0 000 7.4H10" />,
+  // A crossed-out page. It must not look like undo, because it does the opposite of keeping work.
+  'discard-changes': (
+    <>
+      <path d="M4 1.5h5L12.5 5v9.5H4z" />
+      <path d="M6.4 7.6l3.6 3.6M10 7.6l-3.6 3.6" className="accent-line" />
+    </>
+  ),
+  computer: (
+    <>
+      <rect x={2} y={2.8} width={12} height={8.2} rx={1.2} />
+      <path d="M5.5 13.8h5M8 11v2.8" />
+    </>
+  ),
+  remote: <path d="M4.6 12.6a3 3 0 01-.4-5.97 4 4 0 017.7.87 2.57 2.57 0 01-.3 5.1z" />,
+} satisfies Record<string, ReactNode>;
+
+export type GitIconName = keyof typeof GIT_ICONS;
+
+/** What happened to a file, as a shape as well as a color. */
+export const FILE_GLYPHS = {
+  added: <path d="M8 5v6M5 8h6" />,
+  untracked: <path d="M8 5v6M5 8h6" />,
+  copied: <path d="M8 5v6M5 8h6" />,
+  modified: <circle cx={8} cy={8} r={2} className="solid" />,
+  deleted: <path d="M5 8h6" />,
+  renamed: <path d="M4.8 8h6M8.6 5.6L11 8l-2.4 2.4" />,
+  typechange: <path d="M5.2 5.4h5.6M8 5.4v5.4" />,
+  conflicted: <path d="M8 4.6v4M8 11.2v.1" />,
+} satisfies Record<string, ReactNode>;

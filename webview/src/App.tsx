@@ -1,5 +1,6 @@
 import type { ViewState } from '../../src/shared/protocol';
 import { Graph } from './components/Graph';
+import { Icon } from './components/Icon';
 import { Sidebar } from './components/Sidebar';
 import { useClient, useViewState } from './lib/host';
 import { OperationsProvider } from './lib/operations';
@@ -30,6 +31,7 @@ function NotReady({ state }: { state: Exclude<ViewState, { status: 'ready' }> })
     case 'error':
       return (
         <main className="empty">
+          <Icon name="code:error" />
           <p>{state.message}</p>
           {state.suggestion && <p className="hint">{state.suggestion}</p>}
           <button type="button" className="link" onClick={() => void client.request('showLog', {})}>
@@ -40,6 +42,7 @@ function NotReady({ state }: { state: Exclude<ViewState, { status: 'ready' }> })
     case 'none':
       return (
         <main className="empty">
+          <Icon name="branch" />
           <p>
             {state.hasFolder
               ? 'This folder isn’t tracked by Git yet. Start tracking it to save versions of your work.'

@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import type { OperationRequest, OperationResult } from '../../src/shared/types';
@@ -126,6 +126,19 @@ describe('the preview', () => {
     const { begin } = setup({ type: 'discard', paths: ['a'] }, { ...agreeable, plan: preview({ risk: 'danger' }) });
     await begin();
     await waitFor(() => expect(button('Cancel')).toHaveFocus());
+  });
+
+  it('looks different when a push would overwrite the remote', async () => {
+    const icon = async (risk: 'safe' | 'danger') => {
+      const { begin } = setup({ type: 'push', force: true }, { ...agreeable, plan: preview({ risk }) });
+      await begin();
+      const dialog = await screen.findByRole('dialog');
+      await waitFor(() => expect(dialog).toHaveClass(`risk-${risk}`));
+      const drawing = dialog.querySelector('.title-icon')!.innerHTML;
+      cleanup();
+      return drawing;
+    };
+    expect(await icon('danger')).not.toBe(await icon('safe'));
   });
 
   it('asks again when the repository changed in the meantime', async () => {

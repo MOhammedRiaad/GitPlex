@@ -220,7 +220,7 @@ export class OperationService {
     const paths = files.map((file) => file.path);
     const plan = {
       title: type === 'undo' ? 'Undo' : 'Redo',
-      summary: type === 'undo' ? `Reverses “${point.label}”.` : `Does “${point.label}” again.`,
+      summary: type === 'undo' ? `Reverses this: ${point.label}` : `Does this again: ${point.label}`,
       steps: [],
       risk: (edited.length > 0 ? 'danger' : published ? 'caution' : 'safe') as Risk,
       warnings: [

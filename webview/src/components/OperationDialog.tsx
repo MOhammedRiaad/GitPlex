@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { OperationPlan, OperationRequest } from '../../../src/shared/types';
 import { timeAgo } from '../lib/format';
 import { useClient } from '../lib/host';
-import { Icon } from './Icon';
+import { Icon, type IconName } from './Icon';
 
 interface Props {
   operation: OperationRequest;
@@ -25,6 +25,29 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   renameBranch: 'Rename a branch',
   merge: 'Merge a branch',
   pull: 'Pull',
+};
+
+const ICONS: Record<OperationRequest['type'], IconName> = {
+  stage: 'code:add',
+  unstage: 'code:remove',
+  discard: 'discard-changes',
+  commit: 'commit',
+  uncommit: 'undo',
+  createBranch: 'branch',
+  switchBranch: 'branch',
+  trackBranch: 'branch',
+  checkoutCommit: 'code:location',
+  renameBranch: 'code:edit',
+  deleteBranch: 'code:trash',
+  merge: 'merge',
+  revert: 'revert',
+  fetch: 'fetch',
+  pull: 'pull',
+  push: 'push',
+  continue: 'code:check',
+  abort: 'code:circle-slash',
+  undo: 'undo',
+  redo: 'redo',
 };
 
 /** Shows what an action will do, lets the user adjust it, and asks for a yes. */
@@ -90,7 +113,7 @@ export function OperationDialog({ operation: initial, plan, outdated, expert, bu
   return (
     <dialog
       ref={dialog}
-      className="operation-dialog"
+      className={`operation-dialog risk-${shown?.risk ?? 'safe'}`}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
@@ -104,7 +127,12 @@ export function OperationDialog({ operation: initial, plan, outdated, expert, bu
           if (shown && !busy) onConfirm(operation, shown);
         }}
       >
-        <h1 id={titleId}>{shown?.title ?? TITLES[operation.type] ?? 'Review'}</h1>
+        <h1 id={titleId}>
+          <span className="title-icon">
+            <Icon name={operation.type === 'push' && danger ? 'force-push' : ICONS[operation.type]} />
+          </span>
+          {shown?.title ?? TITLES[operation.type] ?? 'Review'}
+        </h1>
         <div className="dialog-body">
           {outdated && (
             <Message tone="warning">The repository changed, so nothing ran. Check the updated plan.</Message>
@@ -141,7 +169,7 @@ export function OperationDialog({ operation: initial, plan, outdated, expert, bu
 function Message({ tone, children }: { tone: 'warning' | 'error'; children: ReactNode }) {
   return (
     <p className={`message message-${tone}`}>
-      <Icon name={tone} />
+      <Icon name={`code:${tone}`} />
       <span>{children}</span>
     </p>
   );
@@ -171,11 +199,13 @@ function Plan({ plan }: { plan: OperationPlan }) {
           <h2>{plan.commits.heading}</h2>
           <ul className="plan-list">
             {plan.commits.items.map((commit) => (
-              <li key={commit.oid}>
-                {commit.subject || '(no message)'}
-                <span className="hint">
-                  {' '}
-                  {commit.author}, {timeAgo(commit.date)}
+              <li key={commit.oid} className="plan-commit">
+                <Icon name="commit" />
+                <span>
+                  {commit.subject || '(no message)'}{' '}
+                  <span className="hint">
+                    {commit.author}, {timeAgo(commit.date)}
+                  </span>
                 </span>
               </li>
             ))}
@@ -198,8 +228,8 @@ function Plan({ plan }: { plan: OperationPlan }) {
           </ol>
         </section>
       )}
-      <p className="undo-note">
-        <Icon name={plan.undo.available ? 'discard' : 'circle-slash'} />
+      <p className={plan.undo.available ? 'undo-note available' : 'undo-note'}>
+        <Icon name={plan.undo.available ? 'undo' : 'code:circle-slash'} />
         <span>{plan.undo.note}</span>
       </p>
     </>

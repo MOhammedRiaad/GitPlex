@@ -255,7 +255,9 @@ describe('branches', () => {
 describe('the rest', () => {
   it('switches mode and opens the graph', async () => {
     const { host, user } = await open(ready());
-    await user.click(button('Switch to Expert mode'));
+    expect(button('Beginner')).toHaveAttribute('aria-pressed', 'true');
+    await user.click(button('Beginner'));
+    await user.click(button('Expert'));
     await user.click(button('Commit graph'));
     expect(host.sent('setMode')).toEqual([{ mode: 'expert' }]);
     expect(host.sent('openGraph')).toHaveLength(1);

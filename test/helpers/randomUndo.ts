@@ -1,9 +1,9 @@
 import * as fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import type { OperationRequest } from '../../src/shared/types';
-import { TestRepo } from '../helpers/testRepo';
+import { TestRepo } from './testRepo';
 
-const FILES = ['README.md', 'side.txt', 'dir/deep.txt', 'new file.txt', '[x].txt'];
+export const FILES = ['README.md', 'side.txt', 'dir/deep.txt', 'new file.txt', '[x].txt'];
 
 type Edit = { file: string; change: 'write' | 'delete' | 'stage' | 'unstage'; text: string };
 const edit: fc.Arbitrary<Edit> = fc.record({
@@ -11,19 +11,6 @@ const edit: fc.Arbitrary<Edit> = fc.record({
   change: fc.constantFrom('write', 'write', 'delete', 'stage', 'unstage'),
   text: fc.constantFrom('', 'a', 'a\n', 'b\n', 'one\r\ntwo\r\n', 'ü\0binary'),
 });
-
-const operation: fc.Arbitrary<OperationRequest> = fc.constantFrom<OperationRequest>(
-  { type: 'commit', message: 'Random', amend: false, all: false },
-  { type: 'commit', message: 'Random', amend: false, all: true },
-  { type: 'commit', message: '', amend: true, all: false },
-  { type: 'uncommit' },
-  { type: 'discard', paths: FILES },
-  { type: 'switchBranch', branch: 'side' },
-  { type: 'merge', source: 'side', strategy: 'auto' },
-  { type: 'merge', source: 'side', strategy: 'squash' },
-  { type: 'createBranch', name: 'fresh', checkout: true },
-  { type: 'deleteBranch', branch: 'side', force: false },
-);
 
 async function apply(test: TestRepo, { file, change, text }: Edit) {
   if (change === 'write') await test.write(file, text);
@@ -35,10 +22,16 @@ async function apply(test: TestRepo, { file, change, text }: Edit) {
   }
 }
 
-describe('undo after any action, from any starting point', () => {
-  it('puts everything back exactly', { timeout: 120_000 }, async () => {
+/**
+ * Undo after one of `requests` puts everything back exactly, from any starting point. Each kind of
+ * action has its own test file, because files run side by side and every case starts many processes.
+ */
+export function undoesExactly(...requests: OperationRequest[]) {
+  const numRuns = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 5);
+  // A case takes up to 10 seconds on a slow computer. This is only here to notice one that hangs.
+  it('puts everything back exactly', { timeout: numRuns * 40_000 }, async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(edit, { maxLength: 6 }), operation, async (edits, request) => {
+      fc.asyncProperty(fc.array(edit, { maxLength: 6 }), fc.constantFrom(...requests), async (edits, request) => {
         const test = await TestRepo.create();
         await test.commitFile('dir/deep.txt', 'deep\n');
         await test.git('switch', '--quiet', '-c', 'side');
@@ -54,7 +47,7 @@ describe('undo after any action, from any starting point', () => {
         // When Git refused and there's nothing to undo, nothing may have changed either.
         expect(await test.fingerprint()).toBe(before);
       }),
-      { numRuns: Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 12) },
+      { numRuns },
     );
   });
-});
+}

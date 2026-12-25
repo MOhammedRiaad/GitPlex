@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Ref, RepoState } from '../../../src/shared/types';
 import { useOperations } from '../lib/operations';
+import { Count } from './Count';
 import { Icon, IconButton } from './Icon';
 
 const FILTER_FROM = 8;
@@ -28,6 +29,7 @@ export function Branches({ repo }: { repo: RepoState }) {
           disabled={busy || !repo.head.oid}
           onClick={() => void start({ type: 'createBranch', name: '', checkout: true })}
         >
+          <Icon name="branch" />
           New branch
         </button>
       </div>
@@ -49,7 +51,8 @@ export function Branches({ repo }: { repo: RepoState }) {
       {remote.length > 0 && (
         <details open={filter !== ''}>
           <summary>
-            On the remote <span className="count">{remote.length}</span>
+            On the remote
+            <Count value={remote.length} />
           </summary>
           <ul className="file-list" aria-label="Remote branches">
             {remote.map((ref) => (
@@ -61,12 +64,12 @@ export function Branches({ repo }: { repo: RepoState }) {
                   disabled={busy}
                   onClick={() => void start({ type: 'trackBranch', remoteBranch: ref.name })}
                 >
-                  <Icon name="cloud" />
+                  <Icon name="remote" />
                   <span className="row-name">{ref.name}</span>
                 </button>
                 <span className="row-actions">
                   <IconButton
-                    icon="git-merge"
+                    icon="merge"
                     label={`Merge ${ref.name} into the current branch`}
                     disabled={busy}
                     onClick={() => void start({ type: 'merge', source: ref.name, strategy: 'auto' })}
@@ -97,28 +100,28 @@ function LocalBranch({ branch, current }: { branch: Ref; current: boolean }) {
           if (!current) void start({ type: 'switchBranch', branch: name });
         }}
       >
-        <Icon name={current ? 'check' : 'git-branch'} />
+        <Icon name={current ? 'code:check' : 'branch'} />
         <span className="row-name">{name}</span>
         {distance && <span className="row-detail">{distance}</span>}
       </button>
       <span className="row-actions">
         {!current && (
           <IconButton
-            icon="git-merge"
+            icon="merge"
             label={`Merge ${name} into the current branch`}
             disabled={busy}
             onClick={() => void start({ type: 'merge', source: name, strategy: 'auto' })}
           />
         )}
         <IconButton
-          icon="edit"
+          icon="code:edit"
           label={`Rename ${name}`}
           disabled={busy}
           onClick={() => void start({ type: 'renameBranch', from: name, to: name })}
         />
         {!current && (
           <IconButton
-            icon="trash"
+            icon="code:trash"
             label={`Delete ${name}`}
             disabled={busy}
             onClick={() => void start({ type: 'deleteBranch', branch: name, force: false })}

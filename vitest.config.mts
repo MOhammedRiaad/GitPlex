@@ -15,7 +15,8 @@ export default defineConfig({
           // Git starts many processes, and more workers than this only compete for them.
           maxWorkers: 6,
           sequence: { groupOrder: 1 },
-          testTimeout: 60_000,
+          // Generous, because a busy computer starts processes slowly. It only has to catch a hang.
+          testTimeout: 180_000,
           hookTimeout: 60_000,
         },
       },

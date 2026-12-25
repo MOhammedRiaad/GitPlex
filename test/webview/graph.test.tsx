@@ -110,7 +110,7 @@ describe('the graph', () => {
     const { host } = await open({ list });
     expect(screen.getAllByRole('option').length).toBeLessThan(60);
     const listbox = screen.getByRole('listbox');
-    fireEvent.scroll(listbox, { target: { scrollTop: 290 * 28 } });
+    fireEvent.scroll(listbox, { target: { scrollTop: 290 * 30 } });
     await waitFor(() => expect(host.sent('getLog').map(({ limit }) => limit)).toEqual([300, 600]));
     expect(await screen.findByText('Commit 290')).toBeInTheDocument();
   });
