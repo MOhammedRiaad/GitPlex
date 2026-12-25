@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GitRunner } from '../../src/core/git/runner';
 import { Controller, type Editor, type HostSettings } from '../../src/host/controller';
@@ -13,6 +14,8 @@ function fakeEditor(folders: string[]) {
     folders: () => folders,
     openDiff: vi.fn(async () => undefined),
     openGraph: vi.fn(async () => undefined),
+    openLines: vi.fn(async () => undefined),
+    openFolder: vi.fn(async () => undefined),
     pickRepository: vi.fn(async (repositories) => repositories.at(-1)),
     initRepository: vi.fn(async () => undefined),
     cloneRepository: vi.fn(async () => undefined),
@@ -29,8 +32,9 @@ function start(folders: string[], runner = new GitRunner()) {
   const disconnect = controller.connect(post, { primary: true });
   let id = 0;
   const ask = async (method: MethodName, params: unknown = {}) => {
-    await controller.receive({ kind: 'request', id: ++id, method, params }, post);
-    const answer = messages.find((message) => message.kind === 'response' && message.id === id);
+    const number = ++id;
+    await controller.receive({ kind: 'request', id: number, method, params }, post);
+    const answer = messages.find((message) => message.kind === 'response' && message.id === number);
     if (answer?.kind !== 'response') throw new Error('No answer');
     return answer;
   };
@@ -96,6 +100,22 @@ describe('answering a view', () => {
     expect(editor.withProgress).not.toHaveBeenCalled();
   });
 
+  it('tells the other views that an action ran, but not when it didn’t', async () => {
+    const test = await TestRepo.create();
+    const { controller, ask, messages } = start([test.root]);
+    const other: HostMessage[] = [];
+    controller.connect((message) => void other.push(message), { primary: false, graph: true });
+    await controller.discover();
+    const operation = { type: 'createBranch', name: 'x', checkout: false };
+    const acted = (list: HostMessage[]) => list.filter((message) => message.kind === 'acted').length;
+    expect(await ask('execute', { operation, fingerprint: 'old' })).toMatchObject({ result: { status: 'changed' } });
+    expect(acted(other)).toBe(0);
+    const planned = await ask('plan', { operation });
+    const result = (planned.ok && planned.result) as PlanResult;
+    await ask('execute', { operation, fingerprint: result.ok ? result.plan.fingerprint : '' });
+    expect([acted(other), acted(messages)]).toEqual([1, 0]);
+  });
+
   it('shows progress for actions that use the network', async () => {
     const { local } = await TestRepo.withRemote();
     const { controller, ask, editor } = start([local.root]);
@@ -144,6 +164,58 @@ describe('answering a view', () => {
     controller.requestOperation({ type: 'redo' });
     expect(opened()).toHaveLength(2);
     expect(other).toEqual([]);
+  });
+
+  it('hands something to show to the graph, once it has loaded', async () => {
+    const [test, second] = [await TestRepo.create(), await TestRepo.create()];
+    const { controller, ask, messages, editor, lastState } = start([test.root, second.root]);
+    await controller.discover();
+    const graph: HostMessage[] = [];
+    const post = (message: HostMessage) => void graph.push(message);
+    controller.connect(post, { primary: false, graph: true });
+    const shown = () => graph.flatMap((message) => (message.kind === 'show' ? [message.target] : []));
+
+    const oid = await test.git('rev-parse', 'HEAD');
+    await ask('openGraph', { target: { commit: oid } });
+    expect(editor.openGraph).toHaveBeenCalledTimes(1);
+    expect(shown()).toEqual([]);
+    await controller.receive({ kind: 'request', id: 1, method: 'getState', params: {} }, post);
+    expect(shown()).toEqual([{ commit: oid }]);
+    expect(messages.filter((message) => message.kind === 'show')).toEqual([]);
+
+    // A file from the other repository switches to that one.
+    await controller.showFileHistory(join(second.root, 'dir', 'a.txt'));
+    expect(lastState()).toMatchObject({ repo: { root: second.repo.root } });
+    expect(shown().at(-1)).toEqual({ file: 'dir/a.txt' });
+    await expect(controller.showFileHistory(join(test.root, '..', 'other.txt'))).rejects.toThrow('isn’t part');
+  });
+
+  it('serves searches, lines and folders', async () => {
+    const test = await TestRepo.create();
+    const { controller, ask, editor } = start([test.root]);
+    await controller.discover();
+    await test.write('README.md', 'hello\nmore\n');
+    expect(await ask('getFileDiff', { path: 'README.md', side: 'unstaged' })).toMatchObject({
+      result: { status: 'lines', hunks: [{ lines: { length: 2 } }] },
+    });
+    await ask('openLines', { path: 'README.md', side: 'unstaged' });
+    expect(editor.openLines).toHaveBeenCalledWith({ root: test.repo.root, path: 'README.md', side: 'unstaged' });
+
+    // The second search replaces the first one.
+    const [first, second] = await Promise.all([
+      ask('searchHistory', { kind: 'text', query: 'hello' }),
+      ask('searchHistory', { kind: 'file', query: 'README.md' }),
+    ]);
+    expect(first).toMatchObject({ ok: false, error: { message: 'Cancelled.' } });
+    expect(second).toMatchObject({ ok: true, result: { commits: [{ subject: 'Initial commit' }] } });
+
+    await test.git('branch', 'side');
+    await test.performOk({ type: 'addWorktree', branch: 'side', create: false, folder: '' });
+    const { path } = (await test.service.state()).worktrees[1]!;
+    await ask('openWorktree', { path });
+    expect(editor.openFolder).toHaveBeenCalledWith(path);
+    expect(await ask('openWorktree', { path: join(path, '..') })).toMatchObject({ ok: false });
+    expect(editor.openFolder).toHaveBeenCalledTimes(1);
   });
 
   it('stops talking to a closed view', async () => {

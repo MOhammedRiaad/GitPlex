@@ -14,6 +14,16 @@ async function until(description, check) {
   }
 }
 
+const git = (...args) =>
+  execFileSync('git', args, { cwd: vscode.workspace.workspaceFolders[0].uri.fsPath, encoding: 'utf8' }).trim();
+
+async function performWith(ask, operation) {
+  const planned = await ask('plan', { operation });
+  assert.ok(planned.ok, planned.problem);
+  const result = await ask('execute', { operation, fingerprint: planned.plan.fingerprint });
+  assert.equal(result.status, 'done', JSON.stringify(result));
+}
+
 const tests = {
   'activates and finds the repository'({ controller }) {
     assert.ok(controller.repository);
@@ -57,29 +67,15 @@ const tests = {
   },
 
   async 'runs an action and undoes it'({ ask, states }) {
-    const perform = async (operation) => {
-      const planned = await ask('plan', { operation });
-      assert.ok(planned.ok, planned.problem);
-      return ask('execute', { operation, fingerprint: planned.plan.fingerprint });
-    };
-    assert.equal((await perform({ type: 'createBranch', name: 'topic', checkout: true })).status, 'done');
+    await performWith(ask, { type: 'createBranch', name: 'topic', checkout: true });
     assert.equal(states.at(-1).repo.head.branch, 'topic');
-    assert.equal((await perform({ type: 'undo' })).status, 'done');
+    await performWith(ask, { type: 'undo' });
     assert.equal(states.at(-1).repo.head.branch, 'main');
   },
 
   async 'edits a commit message and stashes, without opening an editor'({ ask }) {
     const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
-    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-    const plan = async (operation) => {
-      const result = await ask('plan', { operation });
-      assert.ok(result.ok, result.problem);
-      return result.plan.fingerprint;
-    };
-    const perform = async (operation) => {
-      const result = await ask('execute', { operation, fingerprint: await plan(operation) });
-      assert.equal(result.status, 'done', JSON.stringify(result));
-    };
+    const perform = (operation) => performWith(ask, operation);
     const start = git('rev-parse', 'HEAD');
     writeFileSync(join(root, 'story.txt'), 'story\n');
     await perform({ type: 'commit', message: 'Frist draft', amend: false, all: true });
@@ -93,6 +89,57 @@ const tests = {
     for (let i = 0; i < 3; i++) await perform({ type: 'undo' });
     assert.equal(git('rev-parse', 'HEAD'), start);
     assert.equal(git('stash', 'list'), '');
+  },
+
+  async 'opens a tab to choose lines, and stages one of them'({ ask, requests }) {
+    requests.length = 0;
+    await ask('openLines', { path: 'README.md', side: 'unstaged' });
+    // The tab only asks for the lines when it knows which file it is for.
+    await until('the tab asks for the lines', () => requests.includes('getFileDiff'));
+    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.label, 'Lines: README.md');
+
+    const diff = await ask('getFileDiff', { path: 'README.md', side: 'unstaged' });
+    assert.equal(diff.status, 'lines');
+    const lines = diff.hunks.flatMap((hunk) => hunk.lines);
+    const added = lines.findIndex((line) => line.kind === 'added');
+    await performWith(ask, { type: 'stageLines', path: 'README.md', diff: diff.id, lines: [added] });
+    assert.equal(git('show', ':README.md'), 'first\nsecond');
+    const staged = await ask('getFileDiff', { path: 'README.md', side: 'staged' });
+    const index = staged.hunks.flatMap((hunk) => hunk.lines).findIndex((line) => line.kind === 'added');
+    await performWith(ask, { type: 'unstageLines', path: 'README.md', diff: staged.id, lines: [index] });
+    assert.equal(git('show', ':README.md'), 'first');
+  },
+
+  async 'finds the commit that broke something, and goes back'({ ask, states }) {
+    const start = git('rev-parse', 'HEAD');
+    for (let i = 1; i <= 4; i++) git('commit', '--quiet', '--allow-empty', '--message', `Step ${i}`);
+    await until('the new commits are noticed', () => states.at(-1)?.repo?.head.oid === git('rev-parse', 'HEAD'));
+    await performWith(ask, { type: 'bisectStart', good: start });
+    assert.equal(states.at(-1).repo.head.branch, null);
+    while (!states.at(-1).repo.bisect.result) {
+      const broken = /Step [34]/.test(git('log', '-1', '--format=%s'));
+      await performWith(ask, { type: 'bisectMark', answer: broken ? 'bad' : 'good' });
+    }
+    assert.deepEqual(states.at(-1).repo.bisect.result.map((commit) => commit.subject), ['Step 3']);
+    await performWith(ask, { type: 'bisectReset' });
+    assert.equal(states.at(-1).repo.bisect, null);
+    assert.equal(git('branch', '--show-current'), 'main');
+    git('reset', '--quiet', '--keep', start);
+  },
+
+  async 'shows the history of a file in the graph'({ requests }) {
+    requests.length = 0;
+    await vscode.commands.executeCommand('gitUi.fileHistory', vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md'));
+    await until('the graph looks for the file', () => requests.includes('searchHistory'));
+    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.label, 'Commit Graph');
+  },
+
+  async 'notices folders made and removed elsewhere'({ states }) {
+    const folder = join(vscode.workspace.workspaceFolders[0].uri.fsPath, '..', 'second');
+    git('worktree', 'add', '--quiet', '-b', 'second', folder);
+    await until('both folders are listed', () => states.at(-1)?.repo?.worktrees.length === 2);
+    git('worktree', 'remove', folder);
+    await until('the list is gone', () => states.at(-1)?.repo?.worktrees.length === 0);
   },
 
   async 'opens the sidebar for undo from the command palette'({ requests }) {

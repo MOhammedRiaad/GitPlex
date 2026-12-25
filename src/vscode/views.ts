@@ -1,13 +1,17 @@
 import { randomBytes } from 'node:crypto';
+import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import type { Controller } from '../host/controller';
+import { escapeAttribute } from '../host/html';
+import type { LinesTarget } from '../shared/protocol';
 
-type ViewKind = 'sidebar' | 'graph';
+type ViewKind = 'sidebar' | 'graph' | 'lines';
 
 /** Loads the web app into a sidebar view or an editor tab. */
 export class Views implements vscode.WebviewViewProvider {
   static readonly sidebarId = 'gitUi.sidebar';
-  private panel: vscode.WebviewPanel | undefined;
+  private graph: vscode.WebviewPanel | undefined;
+  private lines: vscode.WebviewPanel | undefined;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -20,29 +24,41 @@ export class Views implements vscode.WebviewViewProvider {
   }
 
   openGraph(): void {
-    if (this.panel) {
-      this.panel.reveal();
+    if (this.graph) {
+      this.graph.reveal();
       return;
     }
-    const panel = vscode.window.createWebviewPanel('gitUi.graph', 'Commit Graph', vscode.ViewColumn.Active, {
+    this.graph = this.createPanel('graph', 'Commit Graph');
+    this.graph.onDidDispose(() => (this.graph = undefined));
+  }
+
+  /** Every file uses the same tab, so choosing lines in many files doesn’t fill the editor with tabs. */
+  openLines(target: LinesTarget): void {
+    this.lines?.dispose();
+    const panel = this.createPanel('lines', `Lines: ${basename(target.path)}`, target);
+    panel.onDidDispose(() => {
+      if (this.lines === panel) this.lines = undefined;
+    });
+    this.lines = panel;
+  }
+
+  private createPanel(kind: ViewKind, title: string, target?: LinesTarget): vscode.WebviewPanel {
+    const panel = vscode.window.createWebviewPanel(`gitUi.${kind}`, title, vscode.ViewColumn.Active, {
       retainContextWhenHidden: true,
     });
     panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'media', 'icon.png');
-    const disconnect = this.attach(panel.webview, 'graph');
-    panel.onDidDispose(() => {
-      disconnect();
-      this.panel = undefined;
-    });
-    this.panel = panel;
+    const disconnect = this.attach(panel.webview, kind, target);
+    panel.onDidDispose(disconnect);
+    return panel;
   }
 
-  private attach(webview: vscode.Webview, kind: ViewKind): () => void {
+  private attach(webview: vscode.Webview, kind: ViewKind, target?: LinesTarget): () => void {
     const dist = vscode.Uri.joinPath(this.extensionUri, 'dist');
     webview.options = { enableScripts: true, localResourceRoots: [dist] };
     const post = (message: unknown) => void webview.postMessage(message);
-    const disconnect = this.controller.connect(post, { primary: kind === 'sidebar' });
+    const disconnect = this.controller.connect(post, { primary: kind === 'sidebar', graph: kind === 'graph' });
     const subscription = webview.onDidReceiveMessage((message) => this.controller.receive(message, post));
-    webview.html = page(webview, dist, kind);
+    webview.html = page(webview, dist, kind, target);
     return () => {
       disconnect();
       subscription.dispose();
@@ -50,7 +66,7 @@ export class Views implements vscode.WebviewViewProvider {
   }
 }
 
-function page(webview: vscode.Webview, dist: vscode.Uri, kind: ViewKind): string {
+function page(webview: vscode.Webview, dist: vscode.Uri, kind: ViewKind, target?: LinesTarget): string {
   const asset = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(dist, name)).toString();
   const nonce = randomBytes(16).toString('base64');
   // Inline style attributes position rows in the graph. Inline scripts stay blocked.
@@ -69,7 +85,7 @@ function page(webview: vscode.Webview, dist: vscode.Uri, kind: ViewKind): string
 <link rel="stylesheet" href="${asset('webview.css')}">
 <title>Git UI</title>
 </head>
-<body data-view="${kind}">
+<body data-view="${kind}"${target ? ` data-target="${escapeAttribute(JSON.stringify(target))}"` : ''}>
 <div id="root"></div>
 <script nonce="${nonce}" src="${asset('webview.js')}"></script>
 </body>

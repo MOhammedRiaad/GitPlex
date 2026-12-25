@@ -48,6 +48,8 @@ export function repoState(overrides: Partial<RepoState> = {}): RepoState {
     inProgress: null,
     sides: null,
     stashes: [],
+    bisect: null,
+    worktrees: [],
     undo: null,
     redo: null,
     ...overrides,

@@ -98,6 +98,21 @@
         "category": "Git UI"
       },
       {
+        "command": "gitUi.findBrokenCommit",
+        "title": "Find the Commit That Broke Something",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.addFolder",
+        "title": "Create a Branch in Its Own Folder",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.fileHistory",
+        "title": "Show File History",
+        "category": "Git UI"
+      },
+      {
         "command": "gitUi.showLog",
         "title": "Show Command Log",
         "category": "Git UI",
@@ -130,6 +145,23 @@
           "command": "gitUi.showLog",
           "when": "view == gitUi.sidebar",
           "group": "1_repo@3"
+        },
+        {
+          "command": "gitUi.findBrokenCommit",
+          "when": "view == gitUi.sidebar",
+          "group": "2_tools@1"
+        },
+        {
+          "command": "gitUi.addFolder",
+          "when": "view == gitUi.sidebar",
+          "group": "2_tools@2"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "gitUi.fileHistory",
+          "when": "resourceScheme == file && !explorerResourceIsRoot",
+          "group": "4_timeline@9"
         }
       ]
     },

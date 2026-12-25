@@ -16,4 +16,8 @@ First version.
 - Edit recent commits: move, combine, rename or remove them (interactive rebase)
 - Conflict guide that names both sides, explains each file and can use one side as a whole
 - Recover earlier versions of files, and commits that no branch holds anymore
+- Stage, unstage or discard single lines
+- Find the commit that broke something (bisect), one question at a time
+- Search the whole history by message, text or file, and see the history of one file
+- Open branches in their own folders (worktrees)
 - Beginner and Expert modes

@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { isInsideGitFolder, isOwnGitFile } from '../../src/host/watching';
+import { GIT_FILES, isInsideGitFolder, isOwnGitFile } from '../../src/host/watching';
 
 describe('deciding which file changes matter', () => {
   // A folder name like this once made every change look like our own.
@@ -10,6 +10,13 @@ describe('deciding which file changes matter', () => {
     expect(isInsideGitFolder(root, join(root, '.git', 'index'))).toBe(true);
     expect(isInsideGitFolder(root, join(root, 'src', 'a.ts'))).toBe(false);
     expect(isInsideGitFolder(root, join(root, '.github', 'ci.yml'))).toBe(false);
+  });
+
+  it('watches everything the interface shows, in a pattern without nested groups', () => {
+    expect(GIT_FILES).toMatch(/^\{[^{}]+\}$/);
+    for (const name of ['HEAD', 'MERGE_HEAD', 'BISECT_LOG', 'refs/**', 'logs/refs/stash', 'worktrees/*/HEAD']) {
+      expect(GIT_FILES.slice(1, -1).split(',')).toContain(name);
+    }
   });
 
   it('ignores only locks and temporary indexes', () => {

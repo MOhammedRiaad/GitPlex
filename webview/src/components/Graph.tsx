@@ -1,8 +1,9 @@
-import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type GraphRow, layoutGraph } from '../../../src/shared/graph';
-import type { CommitSummary, LogPage, Mode, Ref, RepoState } from '../../../src/shared/types';
-import { fullDate, plural, timeAgo } from '../lib/format';
-import { ancestors, lineBetween } from '../lib/history';
+import type { GraphTarget } from '../../../src/shared/protocol';
+import type { CommitSummary, LogPage, Mode, Ref, RepoState, SearchKind } from '../../../src/shared/types';
+import { fullDate, plural, shortVersion, timeAgo } from '../lib/format';
+import { lineBetween } from '../lib/history';
 import { useClient } from '../lib/host';
 import { laneColor } from '../lib/lanes';
 import { Avatar } from './Avatar';
@@ -16,7 +17,19 @@ const PAGE = 300;
 const OVERSCAN = 10;
 /** More would be hard to edit in a list. */
 const MAX_EDITABLE = 100;
+const SEARCHES: Record<SearchKind, { label: string; placeholder: string }> = {
+  message: { label: 'Messages and authors', placeholder: 'Find by message, author or ID' },
+  text: { label: 'Text in files', placeholder: 'Text that was added or removed' },
+  file: { label: 'Files', placeholder: 'Name of a file or folder' },
+};
 const laneX = (lane: number) => LANE / 2 + 3 + Math.min(lane, MAX_LANES) * LANE;
+
+/** What Git found in the whole history, which can go further back than the loaded graph. */
+interface Found {
+  query: string;
+  page: LogPage | null;
+  error: string | null;
+}
 
 export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   const client = useClient();
@@ -25,6 +38,9 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [kind, setKind] = useState<SearchKind>('message');
+  const [found, setFound] = useState<Found | null>(null);
+  const newest = useRef(0);
 
   // Load again only when a branch, a tag or HEAD moved, not after every edited file.
   const tips = JSON.stringify([repo.root, repo.head.oid, repo.refs.map((ref) => [ref.fullName, ref.oid])]);
@@ -51,15 +67,67 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
     () => (query && commits ? commits.filter((commit) => matchesQuery(commit, query)).map((commit) => commit.oid) : null),
     [commits, query],
   );
-  const selectedCommit = commits?.some((commit) => commit.oid === selected) ? selected : null;
+  const listed = found ? (found.page?.commits ?? []) : commits;
+  const selectedCommit = listed?.some((commit) => commit.oid === selected) ? selected : null;
 
-  const history = useMemo(() => ancestors(commits ?? [], repo.head.oid), [commits, repo.head.oid]);
+  const searchAll = useCallback(
+    async (searchKind: SearchKind, text: string): Promise<LogPage | null> => {
+      const number = ++newest.current;
+      const show = (result: Omit<Found, 'query'>) => {
+        // An older search that ends late must not replace a newer one.
+        if (number === newest.current) setFound({ query: text, ...result });
+      };
+      show({ page: null, error: null });
+      try {
+        const result = await client.request('searchHistory', { kind: searchKind, query: text });
+        show({ page: result, error: null });
+        return result;
+      } catch (reason) {
+        show({ page: null, error: (reason as Error).message });
+        return null;
+      }
+    },
+    [client],
+  );
+  const closeResults = useCallback(() => {
+    newest.current++;
+    setFound(null);
+  }, []);
+  const showFile = useCallback(
+    (path: string) => {
+      setKind('file');
+      setSearch(path);
+      setSelected(null);
+      void searchAll('file', path);
+    },
+    [searchAll],
+  );
+
+  // Something to show can arrive before the first commits do.
+  const [target, setTarget] = useState<GraphTarget | null>(null);
+  useEffect(() => client.onShow(setTarget), [client]);
+  useEffect(() => {
+    if (!target || !commits) return;
+    setTarget(null);
+    if ('file' in target) {
+      showFile(target.file);
+      return;
+    }
+    setSelected(target.commit);
+    if (commits.some((commit) => commit.oid === target.commit)) closeResults();
+    else void searchAll('message', target.commit);
+  }, [target, commits, showFile, searchAll, closeResults]);
+
   const editable = useMemo(
     () => (commits && selectedCommit ? lineBetween(commits, repo.head.oid, selectedCommit) : null),
     [commits, repo.head.oid, selectedCommit],
   );
 
-  const nextMatch = (backwards: boolean) => {
+  const submit = (backwards: boolean) => {
+    if (kind !== 'message') {
+      if (search.trim()) void searchAll(kind, search.trim());
+      return;
+    }
     if (!matches || matches.length === 0) return;
     const at = selectedCommit ? matches.indexOf(selectedCommit) : -1;
     const step = backwards ? (at <= 0 ? matches.length - 1 : at - 1) : (at + 1) % matches.length;
@@ -78,35 +146,83 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
           <Icon name="graph" />
           {repo.name}
         </h1>
+        <select
+          className="search-kind"
+          aria-label="Search in"
+          value={kind}
+          onChange={(event) => {
+            setKind(event.target.value as SearchKind);
+            closeResults();
+          }}
+        >
+          {Object.entries(SEARCHES).map(([value, { label }]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
         <div className="search">
           <Icon name="code:search" />
           <input
-          type="search"
-          aria-label="Find commits"
-          placeholder="Find by message, author or ID"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') nextMatch(event.shiftKey);
-          }}
+            type="search"
+            aria-label="Find commits"
+            placeholder={SEARCHES[kind].placeholder}
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              closeResults();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') submit(event.shiftKey);
+            }}
           />
         </div>
         <span className="hint" role="status">
-          {matches && `${plural(matches.length, 'match', 'matches')}${matches.length > 0 ? '. Press Enter for the next one.' : ''}`}
+          {found ? describeFound(found) : describeMatches(kind, query, matches)}
         </span>
+        {found ? (
+          <button type="button" className="link" onClick={closeResults}>
+            Back to the graph
+          </button>
+        ) : (
+          matches &&
+          page!.hasMore && (
+            <button type="button" className="link" onClick={() => void searchAll('message', search.trim())}>
+              Search older commits too
+            </button>
+          )
+        )}
       </div>
       <div className="graph-body">
-        <CommitList
-          commits={commits}
-          rows={layout.rows}
-          laneCount={layout.laneCount}
-          refs={refs}
-          repo={repo}
-          selected={selectedCommit}
-          matches={matches && new Set(matches)}
-          onSelect={setSelected}
-          onReachEnd={() => page!.hasMore && commits.length === limit && setLimit(limit + PAGE)}
-        />
+        {found ? (
+          <CommitList
+            key="found"
+            label="Commits found"
+            commits={listed!}
+            rows={null}
+            laneCount={0}
+            refs={refs}
+            repo={repo}
+            selected={selectedCommit}
+            matches={null}
+            onSelect={setSelected}
+            onReachEnd={() => {}}
+          />
+        ) : (
+          <CommitList
+            key="graph"
+            label="Commits"
+            commits={commits}
+            rows={layout.rows}
+            laneCount={layout.laneCount}
+            refs={refs}
+            repo={repo}
+            selected={selectedCommit}
+            matches={matches && new Set(matches)}
+            onSelect={setSelected}
+            onReachEnd={() => page!.hasMore && commits.length === limit && setLimit(limit + PAGE)}
+          />
+        )}
         {selectedCommit && (
           <CommitPanel
             key={selectedCommit}
@@ -114,10 +230,10 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             repo={repo}
             refs={refs.get(selectedCommit) ?? []}
             expert={mode === 'expert'}
-            lane={layout.rows[commits.findIndex((commit) => commit.oid === selectedCommit)]!.color}
-            inHistory={history.has(selectedCommit)}
+            lane={layout.rows[commits.findIndex((commit) => commit.oid === selectedCommit)]?.color ?? 0}
             editable={editable && editable.length <= MAX_EDITABLE ? editable : null}
             onClose={() => setSelected(null)}
+            onFileHistory={showFile}
           />
         )}
       </div>
@@ -125,7 +241,23 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   );
 }
 
+function describeMatches(kind: SearchKind, query: string, matches: string[] | null): string {
+  if (!query) return '';
+  if (kind !== 'message' || !matches) return 'Press Enter to search the whole history.';
+  return `${plural(matches.length, 'match', 'matches')}${matches.length > 0 ? '. Press Enter for the next one.' : ''}`;
+}
+
+function describeFound({ query: text, page, error }: Found): string {
+  const query = shortVersion(text);
+  if (error) return error;
+  if (!page) return 'Searching…';
+  const { commits, hasMore } = page;
+  if (commits.length === 0) return `Nothing found for “${query}”.`;
+  return hasMore ? `The newest ${commits.length} commits for “${query}”` : `${plural(commits.length, 'commit')} for “${query}”`;
+}
+
 function CommitList({
+  label,
   commits,
   rows,
   laneCount,
@@ -136,8 +268,10 @@ function CommitList({
   onSelect,
   onReachEnd,
 }: {
+  label: string;
   commits: CommitSummary[];
-  rows: GraphRow[];
+  /** Null for a list without the graph. */
+  rows: GraphRow[] | null;
   laneCount: number;
   refs: Map<string, Ref[]>;
   repo: RepoState;
@@ -192,7 +326,7 @@ function CommitList({
       ref={scroller}
       className="commit-list"
       role="listbox"
-      aria-label="Commits"
+      aria-label={label}
       tabIndex={0}
       aria-activedescendant={selected ? `commit-${selected}` : undefined}
       onKeyDown={onKeyDown}
@@ -206,6 +340,7 @@ function CommitList({
         {commits.slice(first, last).map((commit, offset) => {
           const index = first + offset;
           const isHead = commit.oid === repo.head.oid;
+          const lane = rows?.[index]?.color ?? 0;
           return (
             <div
               key={commit.oid}
@@ -214,14 +349,16 @@ function CommitList({
               aria-selected={commit.oid === selected}
               aria-setsize={commits.length}
               aria-posinset={index + 1}
-              className={`commit-row${matches && !matches.has(commit.oid) ? ' dimmed' : ''}`}
+              className={`commit-row${rows ? '' : ' without-graph'}${matches && !matches.has(commit.oid) ? ' dimmed' : ''}`}
               style={{ top: index * ROW, height: ROW }}
               onClick={() => onSelect(commit.oid)}
             >
-              <Lanes row={rows[index]!} previous={rows[index - 1]} width={width} isHead={isHead} merge={commit.parents.length > 1} />
+              {rows && (
+                <Lanes row={rows[index]!} previous={rows[index - 1]} width={width} isHead={isHead} merge={commit.parents.length > 1} />
+              )}
               <span className="commit-subject">
                 {isHead && repo.head.branch === null && (
-                  <span className="ref ref-current" style={tone(rows[index]!.color)}>
+                  <span className="ref ref-current" style={tone(lane)}>
                     <Icon name="code:location" />
                     You are here
                   </span>
@@ -232,7 +369,7 @@ function CommitList({
                     name={ref.name}
                     kind={ref.kind}
                     current={ref.kind === 'local' && ref.name === repo.head.branch}
-                    lane={rows[index]!.color}
+                    lane={lane}
                   />
                 ))}
                 <span className="ellipsis">{commit.subject || '(no message)'}</span>

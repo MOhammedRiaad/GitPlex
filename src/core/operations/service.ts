@@ -2,7 +2,9 @@ import type {
   CommitSummary,
   ConflictSides,
   FileChange,
+  FileDiff,
   InProgressKind,
+  LineSide,
   Mode,
   OperationPlan,
   OperationRequest,
@@ -13,8 +15,11 @@ import type {
   RepoState,
   Risk,
 } from '../../shared/types';
+import { readBisectState } from '../git/bisect';
 import { GitError } from '../git/errors';
+import { readFileDiff } from '../git/filePatch';
 import type { Repository } from '../git/repository';
+import { readWorktrees } from '../git/worktrees';
 import { captureMoment, type Moment } from '../undo/moment';
 import {
   nextRedo,
@@ -76,12 +81,14 @@ export class OperationService {
   }
 
   async state(): Promise<RepoState> {
-    const [status, refs, remotes, inProgress, stashes, points] = await Promise.all([
+    const [status, refs, remotes, inProgress, stashes, bisect, worktrees, points] = await Promise.all([
       this.repo.status(),
       this.repo.refs(),
       this.repo.remotes(),
       this.repo.inProgress(),
       this.repo.stashes(),
+      readBisectState(this.repo),
+      readWorktrees(this.repo),
       this.points.list(),
     ]);
     return {
@@ -93,6 +100,8 @@ export class OperationService {
       inProgress,
       sides: inProgress || status.conflicted.length > 0 ? await this.sides(inProgress, status.head.branch, refs) : null,
       stashes: stashes.map(({ oid, name, branch, date }) => ({ oid, name, branch, date })),
+      bisect,
+      worktrees,
       undo: toUndoEntry(nextUndo(points)),
       redo: toUndoEntry(nextRedo(points)),
     };
@@ -119,6 +128,12 @@ export class OperationService {
       case 'revert':
         return { ours: here, theirs: `the version before ${name}` };
     }
+  }
+
+  /** The changes in one file, to choose lines from. */
+  async fileDiff(path: string, side: LineSide): Promise<FileDiff> {
+    const status = await this.repo.status();
+    return readFileDiff(this.repo, status[side].find((file) => file.path === path), side);
   }
 
   /** Everything that can still be brought back. */
@@ -214,7 +229,8 @@ export class OperationService {
     try {
       if (operation.script) await prepareScript(this.repo, operation.script);
       const env = await this.environment(request, operation);
-      for (const { args } of operation.plan.steps) await this.repo.run(args, { signal, env });
+      const { input: stdin, okCodes } = operation;
+      for (const { args } of operation.plan.steps) await this.repo.run(args, { signal, env, stdin, okCodes });
     } catch (error) {
       failure = error;
     } finally {

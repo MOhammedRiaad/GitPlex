@@ -17,6 +17,10 @@ export interface PlannedOperation {
   restorePoint: boolean;
   /** Instructions for an interactive rebase. */
   script?: RebaseScript;
+  /** What the steps read from standard input. */
+  input?: Buffer;
+  /** Exit codes that count as success. Defaults to only 0. */
+  okCodes?: readonly number[];
 }
 
 export type Planned = { ok: true; operation: PlannedOperation } | { ok: false; problem: string; suggestion?: string };
@@ -36,11 +40,13 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
   doneMessage: string;
   restorePoint?: boolean;
   script?: RebaseScript;
+  input?: Buffer;
+  okCodes?: readonly number[];
   state: RepoState;
 }
 
 export function accept(draft: Draft): Planned {
-  const { label, doneMessage, restorePoint = true, script, state, warnings = [], ...rest } = draft;
+  const { label, doneMessage, restorePoint = true, script, input, okCodes, state, warnings = [], ...rest } = draft;
   const plan = { ...rest, warnings };
   return {
     ok: true,
@@ -50,6 +56,8 @@ export function accept(draft: Draft): Planned {
       doneMessage,
       restorePoint,
       ...(script ? { script } : {}),
+      ...(input ? { input } : {}),
+      ...(okCodes ? { okCodes } : {}),
     },
   };
 }

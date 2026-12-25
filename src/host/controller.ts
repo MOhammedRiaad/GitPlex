@@ -1,9 +1,11 @@
+import { isAbsolute, relative } from 'node:path';
 import { GitError } from '../core/git/errors';
 import { Repository } from '../core/git/repository';
 import type { GitRunner } from '../core/git/runner';
+import { listWorktrees } from '../core/git/worktrees';
 import { OperationService, type PreviewSetting } from '../core/operations/service';
-import type { HostMessage, MethodName, Params, Result, ViewState } from '../shared/protocol';
-import type { Mode, OperationRequest, OperationResult } from '../shared/types';
+import type { GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, ViewState } from '../shared/protocol';
+import type { LogPage, Mode, OperationRequest, OperationResult } from '../shared/types';
 import { parseWebviewMessage } from './validate';
 
 export interface HostSettings {
@@ -20,6 +22,10 @@ export interface Editor {
   folders(): string[];
   openDiff(repository: Repository, params: Params<'openDiff'>): Promise<void>;
   openGraph(): Promise<void>;
+  /** Shows a tab to choose single lines of a file in. */
+  openLines(target: LinesTarget): Promise<void>;
+  /** Opens a folder in a new window. */
+  openFolder(path: string): Promise<void>;
   pickRepository(repositories: Repository[]): Promise<Repository | undefined>;
   initRepository(): Promise<void>;
   cloneRepository(): Promise<void>;
@@ -41,13 +47,25 @@ const NETWORK_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   push: 'Pushing…',
 };
 
+/** More than anyone reads through. The interface asks for a more exact search instead. */
+const MAX_FOUND = 200;
+
+interface View {
+  /** Shows actions started elsewhere, such as from the command palette. */
+  primary: boolean;
+  /** Shows commits that were asked for elsewhere. */
+  graph?: boolean;
+}
+
 /** Holds the open repository and answers every view. */
 export class Controller {
   private sessions: Session[] = [];
   private active: Session | null = null;
   private view: ViewState = { status: 'loading' };
-  private readonly views = new Map<Post, { primary: boolean; ready: boolean }>();
+  private readonly views = new Map<Post, View & { ready: boolean }>();
   private pending: OperationRequest | null = null;
+  private pendingTarget: GraphTarget | null = null;
+  private search: AbortController | null = null;
   private refreshing: Promise<void> | null = null;
   private refreshAgain = false;
   private readonly repositoryListeners = new Set<(repository: Repository | null) => void>();
@@ -69,11 +87,8 @@ export class Controller {
     this.repositoryListeners.add(listener);
   }
 
-  /**
-   * Connects a view. Returns a function that disconnects it. The primary view is the one that shows
-   * actions started elsewhere, such as from the command palette.
-   */
-  connect(post: Post, options: { primary: boolean }): () => void {
+  /** Connects a view. Returns a function that disconnects it. */
+  connect(post: Post, options: View): () => void {
     this.views.set(post, { ...options, ready: false });
     return () => this.views.delete(post);
   }
@@ -131,11 +146,57 @@ export class Controller {
     this.deliverPending();
   }
 
+  /** Opens the graph, and shows a commit or the history of a file there. */
+  async openGraph(target?: GraphTarget): Promise<void> {
+    if (target) this.pendingTarget = target;
+    await this.editor.openGraph();
+    this.deliverPending();
+  }
+
+  /** Shows the history of a file on disk, in the repository it belongs to. */
+  async showFileHistory(path: string): Promise<void> {
+    const owners = this.sessions.flatMap((session) => {
+      const file = relative(session.repository.root, path);
+      return file === '' || file.startsWith('..') || isAbsolute(file) ? [] : [{ session, file }];
+    });
+    // With one repository inside another, the shortest way leads from the inner one.
+    const owner = owners.sort((a, b) => a.file.length - b.file.length)[0];
+    if (!owner) throw new Error('This file isn’t part of an open Git repository.');
+    if (owner.session !== this.active) {
+      this.activate(owner.session);
+      await this.refresh();
+    }
+    await this.openGraph({ file: owner.file.replaceAll('\\', '/') });
+  }
+
   private deliverPending(): void {
-    const target = [...this.views].find(([, view]) => view.primary && view.ready)?.[0];
-    if (!target || !this.pending) return;
-    target({ kind: 'openOperation', operation: this.pending });
-    this.pending = null;
+    const find = (role: 'primary' | 'graph') => [...this.views].find(([, view]) => view[role] && view.ready)?.[0];
+    const [primary, graph] = [find('primary'), find('graph')];
+    if (primary && this.pending) {
+      primary({ kind: 'openOperation', operation: this.pending });
+      this.pending = null;
+    }
+    if (graph && this.pendingTarget) {
+      graph({ kind: 'show', target: this.pendingTarget });
+      this.pendingTarget = null;
+    }
+  }
+
+  private async searchHistory({ kind, query }: Params<'searchHistory'>): Promise<LogPage> {
+    this.search?.abort();
+    const search = new AbortController();
+    this.search = search;
+    try {
+      return await this.session().repository.search(kind, query, MAX_FOUND, search.signal);
+    } finally {
+      if (this.search === search) this.search = null;
+    }
+  }
+
+  private async openWorktree(path: string): Promise<void> {
+    const tree = (await listWorktrees(this.session().repository)).find((candidate) => candidate.path === path);
+    if (!tree || tree.missing) throw new Error('That folder doesn’t exist anymore.');
+    await this.editor.openFolder(tree.path);
   }
 
   /** Answers one message from a view. Unknown messages are ignored. */
@@ -144,7 +205,7 @@ export class Controller {
     if (!message) return;
     const { id, method, params } = message;
     try {
-      post({ kind: 'response', id, ok: true, result: await this.handle(method, params) });
+      post({ kind: 'response', id, ok: true, result: await this.handle(method, params, post) });
       const view = this.views.get(post);
       if (method === 'getState' && view) {
         view.ready = true;
@@ -157,17 +218,21 @@ export class Controller {
     }
   }
 
-  private async handle<M extends MethodName>(method: M, params: unknown): Promise<unknown> {
+  private async handle<M extends MethodName>(method: M, params: unknown, post: Post): Promise<unknown> {
     const handlers: { [K in MethodName]: (params: Params<K>) => Promise<Result<K>> } = {
       getState: async () => this.view,
       getLog: ({ limit }) => this.session().repository.log(limit),
       getCommit: ({ oid }) => this.session().repository.commit(oid),
+      searchHistory: (search) => this.searchHistory(search),
+      getFileDiff: ({ path, side }) => this.session().service.fileDiff(path, side),
       getRecovery: () => this.session().service.recovery(),
       getRecoveryFiles: ({ entry }) => this.session().service.recoveryFiles(entry),
       plan: ({ operation }) => this.session().service.plan(operation, this.editor.settings()),
-      execute: ({ operation, fingerprint }) => this.execute(operation, fingerprint),
+      execute: ({ operation, fingerprint }) => this.execute(operation, fingerprint, post),
       openDiff: async (target) => done(this.editor.openDiff(this.session().repository, target)),
-      openGraph: () => done(this.editor.openGraph()),
+      openGraph: ({ target }) => done(this.openGraph(target)),
+      openLines: ({ path, side }) => done(this.editor.openLines({ root: this.session().repository.root, path, side })),
+      openWorktree: ({ path }) => done(this.openWorktree(path)),
       setMode: async ({ mode }) => {
         await this.editor.setMode(mode);
         return done(this.refresh());
@@ -186,12 +251,15 @@ export class Controller {
     return handlers[method](params as Params<M>);
   }
 
-  private async execute(operation: OperationRequest, fingerprint: string): Promise<OperationResult> {
+  private async execute(operation: OperationRequest, fingerprint: string, from: Post): Promise<OperationResult> {
     const { service } = this.session();
     const title = NETWORK_ACTIONS[operation.type];
     const result = title
       ? await this.editor.withProgress(title, (signal) => service.execute(operation, fingerprint, signal))
       : await service.execute(operation, fingerprint);
+    if (result.status !== 'changed') {
+      for (const post of this.views.keys()) if (post !== from) post({ kind: 'acted' });
+    }
     await this.refresh();
     return result;
   }

@@ -198,7 +198,8 @@ button:disabled {
 }
 
 .danger {
-  color: var(--vscode-errorForeground);
+  /* On its own tint, the plain error color is hard to read in some themes. */
+  color: color-mix(in srgb, var(--vscode-errorForeground) 80%, var(--vscode-foreground));
   background: color-mix(in srgb, var(--vscode-errorForeground) 10%, transparent);
   border-color: var(--vscode-errorForeground);
 }
@@ -534,6 +535,215 @@ button .count {
   border-color: var(--vscode-contrastActiveBorder, transparent);
 }
 
+/* Looking for a broken commit */
+
+.finder {
+  padding: 12px;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, var(--accent) 40%, transparent));
+  border-radius: var(--radius);
+}
+
+.sidebar > .finder {
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.finder h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.finder-commit {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--accent);
+}
+
+.finder-commit .hint {
+  display: block;
+}
+
+.finder-answers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 6px;
+}
+
+.finder-answers button {
+  flex-direction: column;
+  gap: 2px;
+  padding-block: 7px;
+}
+
+.finder-answers .codicon-pass {
+  color: var(--vscode-charts-green);
+}
+
+.finder-answers .codicon-error {
+  color: var(--vscode-charts-red);
+}
+
+.finder-result {
+  display: grid;
+  gap: 8px;
+  max-height: 14em;
+  overflow-y: auto;
+}
+
+.finder-result li {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+
+.finder-result .finder-commit {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Choosing lines */
+
+.lines-view {
+  max-width: 1100px;
+  padding-bottom: 60px;
+}
+
+.lines-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 14px 0;
+}
+
+.lines-header h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.lines-header h1 .hint {
+  font-size: 0.85em;
+  font-weight: normal;
+}
+
+.lines-header .mode-switch {
+  min-width: 200px;
+}
+
+.lines-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 10px 14px;
+  background: var(--vscode-editor-background, Canvas);
+}
+
+.hunks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 0 14px;
+}
+
+.hunk {
+  overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
+  border: 1px solid var(--vscode-contrastBorder, var(--line));
+  border-radius: var(--radius);
+}
+
+.hunk-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px;
+  background: var(--vscode-textCodeBlock-background);
+  border-bottom: 1px solid var(--vscode-contrastBorder, var(--line));
+  cursor: pointer;
+}
+
+.hunk input {
+  margin: 0;
+  accent-color: var(--vscode-button-background);
+}
+
+.diff-line {
+  display: grid;
+  grid-template-columns: 14px 3.2em 3.2em 1ch minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 1px 8px 1px 5px;
+  font-family: var(--vscode-editor-font-family);
+  font-size: var(--vscode-editor-font-size);
+  border-inline-start: 3px solid transparent;
+}
+
+label.diff-line {
+  cursor: pointer;
+  user-select: none;
+}
+
+.diff-line input {
+  align-self: center;
+}
+
+.diff-line code {
+  font-size: 1em;
+  white-space: pre-wrap;
+}
+
+.line-number {
+  color: var(--vscode-editorLineNumber-foreground);
+  text-align: end;
+}
+
+.line-ending {
+  margin-inline-start: 4px;
+  padding-inline: 3px;
+  font-size: 0.8em;
+  color: var(--vscode-descriptionForeground);
+  border: 1px solid currentcolor;
+  border-radius: 3px;
+}
+
+.diff-added {
+  background: var(--vscode-diffEditor-insertedLineBackground, color-mix(in srgb, var(--vscode-charts-green) 14%, transparent));
+}
+
+.diff-deleted {
+  background: var(--vscode-diffEditor-removedLineBackground, color-mix(in srgb, var(--vscode-charts-red) 14%, transparent));
+}
+
+label.diff-line:hover {
+  border-inline-start-color: var(--vscode-descriptionForeground);
+}
+
+label.diff-line.chosen {
+  border-inline-start-color: var(--accent);
+}
+
+.diff-added.chosen {
+  background: color-mix(in srgb, var(--vscode-charts-green) 32%, transparent);
+}
+
+.diff-deleted.chosen {
+  background: color-mix(in srgb, var(--vscode-charts-red) 32%, transparent);
+}
+
+.plan-patch span {
+  display: block;
+  min-height: 1.4em;
+}
+
 summary {
   cursor: pointer;
 }
@@ -733,6 +943,11 @@ summary {
   justify-items: center;
   padding: 8px;
   pointer-events: none;
+}
+
+/* Leaves room to scroll what a message covers into view. */
+body:has(.notice) :is(.sidebar, .lines-view) {
+  padding-bottom: 120px;
 }
 
 .notice {
@@ -1035,6 +1250,10 @@ body[data-view='graph'] #root {
   gap: 8px;
 }
 
+.graph-toolbar .search-kind {
+  width: auto;
+}
+
 .search {
   position: relative;
   width: 300px;
@@ -1080,6 +1299,11 @@ body[data-view='graph'] #root {
   padding-inline: 8px 14px;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.commit-row.without-graph {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 160px) 100px;
+  padding-inline-start: 14px;
 }
 
 .commit-row > * {
@@ -1241,6 +1465,10 @@ body[data-view='graph'] #root {
 
   .commit-row {
     grid-template-columns: auto minmax(0, 1fr) 100px;
+  }
+
+  .commit-row.without-graph {
+    grid-template-columns: minmax(0, 1fr) 100px;
   }
 
   .commit-row .commit-author {

@@ -12,6 +12,8 @@ interface Operations {
    */
   start(operation: OperationRequest, commits?: readonly CommitSummary[]): Promise<OperationResult | null>;
   busy: boolean;
+  /** Tells the user what went wrong. */
+  report(error: unknown): void;
 }
 
 const OperationsContext = createContext<Operations | null>(null);
@@ -24,7 +26,8 @@ export function useOperations(): Operations {
 
 /** Actions that have choices to make, so they always open the dialog. */
 export function hasForm(operation: OperationRequest): boolean {
-  return ['createBranch', 'renameBranch', 'merge', 'pull', 'stash', 'applyStash', 'rebase'].includes(operation.type);
+  if (operation.type === 'bisectStart') return operation.good === '';
+  return ['createBranch', 'renameBranch', 'merge', 'pull', 'stash', 'applyStash', 'rebase', 'addWorktree'].includes(operation.type);
 }
 
 interface OpenDialog {
@@ -67,7 +70,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
         const result = await client.request('execute', { operation, fingerprint: plan.fingerprint });
         if (result.status === 'done') {
           // Staging is visible in the lists, so a message would only be noise.
-          const quiet = operation.type === 'stage' || operation.type === 'unstage';
+          const quiet = ['stage', 'unstage', 'stageLines', 'unstageLines'].includes(operation.type);
           if (!quiet) notify({ tone: 'success', message: result.message, canUndo: result.undoable });
         } else if (result.status === 'conflicts') {
           notify({ tone: 'warning', message: result.message });
@@ -120,6 +123,8 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
     [client, notify, open, reportError, run],
   );
 
+  // Its “Undo” would take back what the other view did, and not what the message says.
+  useEffect(() => client.onActed(() => setNotices([])), [client]);
   useEffect(() => client.onOperation((operation) => void start(operation)), [client, start]);
 
   const confirm = async (operation: OperationRequest, plan: OperationPlan) => {
@@ -133,7 +138,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
     current.finish(result);
   };
 
-  const value = useMemo(() => ({ start, busy: running > 0 }), [start, running]);
+  const value = useMemo(() => ({ start, busy: running > 0, report: reportError }), [start, running, reportError]);
   return (
     <OperationsContext value={value}>
       {children}
@@ -147,6 +152,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
         <OperationDialog
           key={JSON.stringify(dialog.operation)}
           operation={dialog.operation}
+          form={hasForm(dialog.operation)}
           plan={dialog.plan}
           commits={dialog.commits}
           outdated={dialog.outdated}

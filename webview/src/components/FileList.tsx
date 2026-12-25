@@ -7,6 +7,8 @@ export interface FileAction {
   /** Completed with the file name, as in “Stage” to “Stage app.ts”. */
   verb: string;
   run(file: FileChange): void;
+  /** Leaves the action out for files it can’t work on. */
+  applies?(file: FileChange): boolean;
 }
 
 export function FileList({
@@ -40,7 +42,7 @@ export function FileList({
             </button>
             {actions.length > 0 && (
               <span className="row-actions">
-                {actions.map((action) => (
+                {actions.filter((action) => action.applies?.(file) ?? true).map((action) => (
                   <IconButton
                     key={action.verb}
                     icon={action.icon}

@@ -1,4 +1,5 @@
 import type { InProgressKind, UndoEntry } from '../../shared/types';
+import { type BisectSnapshot, sameBisect } from '../git/bisect';
 import type { Repository } from '../git/repository';
 import { type BranchSetting, type Moment, runInternal, type StashRef } from './moment';
 
@@ -39,6 +40,8 @@ interface Metadata {
   settings: BranchSetting[];
   /** The whole list on each side, when the action changed it. */
   stashes?: { before: StashRef[]; after: StashRef[] };
+  /** The search for a broken commit on each side, when the action changed it. */
+  bisect?: { before: BisectSnapshot | null; after: BisectSnapshot | null };
   trees: PointTrees;
 }
 
@@ -70,6 +73,7 @@ export function sameMoment(a: Moment, b: Moment): boolean {
     a.indexTree === b.indexTree &&
     a.worktreeTree === b.worktreeTree &&
     sameStashes(a.stashes, b.stashes) &&
+    sameBisect(a.bisect, b.bisect) &&
     diffRefs(a.refs, b.refs).length === 0
   );
 }
@@ -164,6 +168,7 @@ export class RestorePointStore {
       ...(sameStashes(before.stashes, after.stashes)
         ? {}
         : { stashes: { before: before.stashes, after: after.stashes } }),
+      ...(sameBisect(before.bisect, after.bisect) ? {} : { bisect: { before: before.bisect, after: after.bisect } }),
       trees: {
         beforeWorktree: before.worktreeTree,
         beforeIndex: before.indexTree,

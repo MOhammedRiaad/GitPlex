@@ -2,6 +2,7 @@ import { copyFile, lstat, rm, stat, utimes } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { FileChange, InProgressKind } from '../../shared/types';
+import { type BisectSnapshot, readBisectSnapshot } from '../git/bisect';
 import type { Repository } from '../git/repository';
 import type { RunOptions } from '../git/runner';
 
@@ -25,6 +26,8 @@ export interface Moment {
   inProgress: InProgressKind | null;
   /** Newest first. */
   stashes: StashRef[];
+  /** The search for a broken commit, if one is going on. */
+  bisect: BisectSnapshot | null;
   /** Staged content, or null while there are unresolved conflicts. */
   indexTree: string | null;
   /** Content of the files on disk, including untracked ones but not ignored ones. */
@@ -51,12 +54,13 @@ export function runInternal(repo: Repository, args: readonly string[], options?:
 
 /** Records the current state without changing any file, the index or any branch. */
 export async function captureMoment(repo: Repository, maxFileSize: number): Promise<Moment> {
-  const [status, refs, settings, inProgress, stashes] = await Promise.all([
+  const [status, refs, settings, inProgress, stashes, bisect] = await Promise.all([
     repo.status(),
     readRefs(repo),
     readSettings(repo),
     repo.inProgress(),
     repo.stashes(),
+    readBisectSnapshot(repo),
   ]);
   const { head, unstaged, conflicted } = status;
   const { include, skipped } = await splitBySize(repo, untrackedPaths(unstaged), maxFileSize);
@@ -73,6 +77,7 @@ export async function captureMoment(repo: Repository, maxFileSize: number): Prom
     settings,
     inProgress,
     stashes: stashes.map(({ oid, message }) => ({ oid, message })),
+    bisect,
     indexTree,
     // With no edits, the files on disk are what the index says.
     worktreeTree: editedTree ?? indexTree!,
@@ -170,4 +175,3 @@ export async function withTemporaryIndex<T>(
     await rm(`${temporary}.lock`, { force: true });
   }
 }
-

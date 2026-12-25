@@ -1,6 +1,8 @@
 import type {
   CommitDetails,
   FileChange,
+  FileDiff,
+  LineSide,
   LogPage,
   Mode,
   OperationRequest,
@@ -8,9 +10,20 @@ import type {
   PlanResult,
   Recovery,
   RepoState,
+  SearchKind,
 } from './types';
 
 export type DiffSide = 'staged' | 'unstaged' | 'conflicted';
+
+/** Something to look at in the commit graph. */
+export type GraphTarget = { commit: string } | { file: string };
+
+/** The file whose lines a tab shows. */
+export interface LinesTarget {
+  root: string;
+  path: string;
+  side: LineSide;
+}
 
 /** What the webview shows. `none` covers a workspace without a repository. */
 export type ViewState =
@@ -24,13 +37,18 @@ export interface Methods {
   getState: [Record<string, never>, ViewState];
   getLog: [{ limit: number }, LogPage];
   getCommit: [{ oid: string }, CommitDetails];
+  /** Looks through the whole history. A new search stops the one before it. */
+  searchHistory: [{ kind: SearchKind; query: string }, LogPage];
+  getFileDiff: [{ path: string; side: LineSide }, FileDiff];
   getRecovery: [Record<string, never>, Recovery];
   /** Files that can be brought back to how they were before a recorded action. */
   getRecoveryFiles: [{ entry: string }, FileChange[]];
   plan: [{ operation: OperationRequest }, PlanResult];
   execute: [{ operation: OperationRequest; fingerprint: string }, OperationResult];
   openDiff: [{ path: string; origPath?: string; side?: DiffSide; commit?: string }, null];
-  openGraph: [Record<string, never>, null];
+  openGraph: [{ target?: GraphTarget }, null];
+  openLines: [{ path: string; side: LineSide }, null];
+  openWorktree: [{ path: string }, null];
   setMode: [{ mode: Mode }, null];
   selectRepository: [Record<string, never>, null];
   initRepository: [Record<string, never>, null];
@@ -50,4 +68,7 @@ export type HostMessage =
   | { kind: 'response'; id: number; ok: true; result: unknown }
   | { kind: 'response'; id: number; ok: false; error: { message: string; suggestion?: string } }
   | { kind: 'state'; state: ViewState }
-  | { kind: 'openOperation'; operation: OperationRequest };
+  | { kind: 'openOperation'; operation: OperationRequest }
+  | { kind: 'show'; target: GraphTarget }
+  /** Another view ran an action, so messages about earlier ones are out of date. */
+  | { kind: 'acted' };

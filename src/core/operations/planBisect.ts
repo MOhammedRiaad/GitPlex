@@ -1,0 +1,127 @@
+import type { BisectAnswer, OperationRequest } from '../../shared/types';
+import type { PlanContext } from './context';
+import { accept, countCommits, type Planned, refuse, shorten, step, UNDO_YES } from './planning';
+
+/** Looking for the commit that broke something, which Git calls bisecting. */
+
+/** What still works while the search has another commit checked out. */
+const ALLOWED: readonly OperationRequest['type'][] = [
+  'stage',
+  'unstage',
+  'discard',
+  'stageLines',
+  'unstageLines',
+  'discardLines',
+  'stash',
+  'applyStash',
+  'dropStash',
+  'restoreFiles',
+  'resolve',
+  'continue',
+  'skip',
+  'abort',
+  'fetch',
+  'addWorktree',
+  'removeWorktree',
+  'bisectStart',
+  'bisectMark',
+  'bisectReset',
+];
+
+export function blockedByBisect(request: OperationRequest, { state }: PlanContext): Planned | null {
+  const staysHere = request.type === 'createBranch' && !request.checkout;
+  if (!state.bisect || staysHere || ALLOWED.includes(request.type)) return null;
+  return refuse('You’re looking for the commit that broke something.', 'Stop the search first.');
+}
+
+export function planBisectStart(request: { good: string }, { state, target, outgoing }: PlanContext): Planned {
+  if (state.bisect) return refuse('A search is already going on.', 'Stop it before you start another one.');
+  if (!state.head.oid) return refuse('There are no commits yet.');
+  if (!request.good.trim()) return refuse('Enter a version that still worked.', 'A commit ID, a tag or a branch.');
+  if (!target) return refuse(`There’s no commit, tag or branch named “${shorten(request.good)}”.`);
+  if (target.oid === state.head.oid) {
+    return refuse('That’s the version you have now.', 'Choose an older one that still worked.');
+  }
+  if (!target.inHead) {
+    return refuse('That version isn’t part of the history of the current one.', 'Choose an older commit from the same branch.');
+  }
+  const { total } = outgoing;
+  const checks = Math.max(1, Math.ceil(Math.log2(total)));
+  const changed = state.staged.length + state.unstaged.length > 0;
+  return accept({
+    title: 'Find the commit that broke something',
+    summary:
+      total === 1
+        ? `Only one commit came after “${shorten(target.subject)}”, so that has to be the one.`
+        : `It worked at “${shorten(target.subject)}” and is broken now. One of ${countCommits(total)} caused that. Git takes you to one in the middle, you try it out and say whether it works, and after about ${checks} ${checks === 1 ? 'check' : 'checks'} you know which one it was.`,
+    steps: [
+      step(
+        ['bisect', 'start', state.head.oid, target.oid],
+        'Remembers the broken and the working version, and checks out a commit between them.',
+      ),
+    ],
+    risk: changed ? 'caution' : 'safe',
+    warnings: changed
+      ? ['You have uncommitted changes. They come along and can affect what you see, so stash them first if you can.']
+      : [],
+    ...(total > 1 ? { commits: { heading: 'Commits that could be the cause', ...outgoing } } : {}),
+    undo: UNDO_YES,
+    confirmLabel: 'Start the search',
+    label: 'Start looking for a broken commit',
+    doneMessage: total === 1 ? 'Found it.' : 'Try out this version, then say whether it works.',
+    state,
+  });
+}
+
+const ANSWERS: Record<BisectAnswer, { label: string; done: string; explanation: string }> = {
+  good: { label: 'works', done: 'Noted that this version works.', explanation: 'Says that the problem came later.' },
+  bad: { label: 'is broken', done: 'Noted that this version is broken.', explanation: 'Says that the problem was already there.' },
+  skip: { label: 'can’t be tested', done: 'Skipped this version.', explanation: 'Moves on to another commit nearby.' },
+};
+
+export function planBisectMark(request: { answer: BisectAnswer }, { state }: PlanContext): Planned {
+  const { bisect } = state;
+  if (!bisect?.current) return refuse('No search is going on.');
+  if (bisect.result) return refuse('The search is finished.', 'Stop it to go back to where you were.');
+  const { current, bad, good, skipped, terms } = bisect;
+  if (current.oid === bad || good.includes(current.oid) || skipped.includes(current.oid)) {
+    return refuse(
+      'You already answered for this version.',
+      'If Git couldn’t go to the next one, undo your answer, stash your changes and answer again.',
+    );
+  }
+  const { label, done, explanation } = ANSWERS[request.answer];
+  const title = `“${shorten(current.subject)}” ${label}`;
+  return accept({
+    title,
+    summary: 'Tells Git about this version, which then checks out the next one to try.',
+    steps: [step(['bisect', request.answer === 'skip' ? 'skip' : terms[request.answer]], explanation)],
+    // Git reports this way that only skipped commits are left.
+    okCodes: [0, 2],
+    risk: 'routine',
+    undo: UNDO_YES,
+    confirmLabel: 'Continue',
+    label: title,
+    doneMessage: done,
+    state,
+  });
+}
+
+export function planBisectReset({ state }: PlanContext): Planned {
+  const { bisect } = state;
+  if (!bisect) return refuse('No search is going on.');
+  const back = state.refs.some((ref) => ref.kind === 'local' && ref.name === bisect.start)
+    ? bisect.start
+    : bisect.start.slice(0, 7);
+  return accept({
+    title: 'Stop the search',
+    summary: `Forgets your answers and goes back to “${back}”.`,
+    steps: [step(['bisect', 'reset'], 'Ends the search and checks out what you had before it.')],
+    risk: 'routine',
+    undo: UNDO_YES,
+    confirmLabel: 'Stop the search',
+    label: 'Stop looking for a broken commit',
+    doneMessage: `Back on ${back}.`,
+    state,
+  });
+}

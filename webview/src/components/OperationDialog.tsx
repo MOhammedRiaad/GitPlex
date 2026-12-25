@@ -7,6 +7,8 @@ import { RebaseEditor } from './RebaseEditor';
 
 interface Props {
   operation: OperationRequest;
+  /** Whether there are choices to make. */
+  form: boolean;
   /** Null for actions with a form, which are planned as the user fills it in. */
   plan: OperationPlan | null;
   /** Details of the commits in a form that lists them. */
@@ -31,12 +33,17 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   stash: 'Stash your changes',
   applyStash: 'Bring back stashed changes',
   rebase: 'Edit commits',
+  bisectStart: 'Find the commit that broke something',
+  addWorktree: 'Open a branch in its own folder',
 };
 
 const ICONS: Record<OperationRequest['type'], IconName> = {
   stage: 'code:add',
   unstage: 'code:remove',
   discard: 'discard-changes',
+  stageLines: 'choose-lines',
+  unstageLines: 'choose-lines',
+  discardLines: 'discard-changes',
   commit: 'commit',
   uncommit: 'undo',
   createBranch: 'branch',
@@ -54,6 +61,11 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   dropStash: 'code:trash',
   resolve: 'code:check',
   restoreFiles: 'code:history',
+  bisectStart: 'find-broken',
+  bisectMark: 'find-broken',
+  bisectReset: 'find-broken',
+  addWorktree: 'worktree',
+  removeWorktree: 'code:trash',
   fetch: 'fetch',
   pull: 'pull',
   push: 'push',
@@ -65,7 +77,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
 };
 
 /** Shows what an action will do, lets the user adjust it, and asks for a yes. */
-export function OperationDialog({ operation: initial, plan, commits, outdated, expert, busy, onConfirm, onCancel }: Props) {
+export function OperationDialog({ operation: initial, form, plan, commits, outdated, expert, busy, onConfirm, onCancel }: Props) {
   const client = useClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -123,11 +135,11 @@ export function OperationDialog({ operation: initial, plan, commits, outdated, e
   const fields =
     operation.type === 'rebase' ? (
       <RebaseEditor operation={operation} commits={commits} onChange={change} />
-    ) : (
+    ) : form ? (
       renderFields(operation, expert, change)
-    );
+    ) : null;
   // Don't complain about an empty name before anything was typed.
-  const showProblem = planning.status === 'refused' && (edited || !('name' in operation || 'to' in operation));
+  const showProblem = planning.status === 'refused' && (edited || !startsEmpty(initial));
 
   return (
     <dialog
@@ -185,6 +197,21 @@ export function OperationDialog({ operation: initial, plan, commits, outdated, e
   );
 }
 
+function startsEmpty(operation: OperationRequest): boolean {
+  switch (operation.type) {
+    case 'createBranch':
+      return true;
+    case 'renameBranch':
+      return true;
+    case 'bisectStart':
+      return true;
+    case 'addWorktree':
+      return operation.create;
+    default:
+      return false;
+  }
+}
+
 function Message({ tone, children }: { tone: 'info' | 'warning' | 'error'; children: ReactNode }) {
   return (
     <p className={`message message-${tone}`}>
@@ -206,7 +233,7 @@ function Plan({ plan }: { plan: OperationPlan }) {
       {plan.files && (
         <section>
           <h2>{plan.files.heading}</h2>
-          <ul className="plan-list">
+          <ul className="plan-list" tabIndex={0} aria-label={plan.files.heading}>
             {plan.files.paths.map((path) => (
               <li key={path}>{path}</li>
             ))}
@@ -216,7 +243,7 @@ function Plan({ plan }: { plan: OperationPlan }) {
       {plan.commits && plan.commits.total > 0 && (
         <section>
           <h2>{plan.commits.heading}</h2>
-          <ul className="plan-list">
+          <ul className="plan-list" tabIndex={0} aria-label={plan.commits.heading}>
             {plan.commits.items.map((commit) => (
               <li key={commit.oid} className="plan-commit">
                 <Icon name="commit" />
@@ -247,10 +274,22 @@ function Plan({ plan }: { plan: OperationPlan }) {
           </ol>
         </section>
       )}
+      {plan.patch && (
+        <section>
+          <h2>Lines</h2>
+          <pre className="plan-todo plan-patch" tabIndex={0} role="region" aria-label="Lines in the patch">
+            {patchLines(plan.patch).map((line, index) => (
+              <span key={index} className={line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-deleted' : undefined}>
+                {line}
+              </span>
+            ))}
+          </pre>
+        </section>
+      )}
       {plan.todo && (
         <section>
           <h2>Instructions for Git, oldest commit first</h2>
-          <pre className="plan-todo">{plan.todo.join('\n')}</pre>
+          <pre className="plan-todo" tabIndex={0} role="region" aria-label="Instructions for Git">{plan.todo.join('\n')}</pre>
         </section>
       )}
       <p className={plan.undo.available ? 'undo-note available' : 'undo-note'}>
@@ -259,6 +298,12 @@ function Plan({ plan }: { plan: OperationPlan }) {
       </p>
     </>
   );
+}
+
+/** Without the file names, which the title and the summary already give. */
+function patchLines(patch: string): string[] {
+  const lines = patch.trimEnd().split('\n');
+  return lines.slice(lines.findIndex((line) => line.startsWith('@@')));
 }
 
 function renderFields(
@@ -290,6 +335,30 @@ function renderFields(
           value={operation.to}
           onChange={(to) => change({ ...operation, to })}
         />
+      );
+    case 'bisectStart':
+      return (
+        <>
+          <TextField
+            label="A version that still worked"
+            value={operation.good}
+            onChange={(good) => change({ ...operation, good })}
+          />
+          <p className="hint">A tag, a branch or a commit ID. You can also start from a commit in the graph.</p>
+        </>
+      );
+    case 'addWorktree':
+      return (
+        <>
+          {operation.create && (
+            <TextField label="Name for the new branch" value={operation.branch} onChange={(branch) => change({ ...operation, branch })} />
+          )}
+          <TextField
+            label="Folder name (optional)"
+            value={operation.folder}
+            onChange={(folder) => change({ ...operation, folder })}
+          />
+        </>
       );
     case 'stash':
       return (

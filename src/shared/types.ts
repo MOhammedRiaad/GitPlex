@@ -78,6 +78,8 @@ export interface CommitDetails extends CommitSummary {
   files: FileChange[];
   /** True when at least one remote branch contains the commit. */
   published: boolean;
+  /** Whether it’s part of the history of the current commit. */
+  inHead: boolean;
 }
 
 export interface UndoEntry {
@@ -105,6 +107,64 @@ export interface ConflictSides {
   step?: { current: number; total: number };
 }
 
+export interface BisectState {
+  /** Where the search started: a branch name, or a commit ID when there was no branch. */
+  start: string;
+  /** Git’s names for the two answers. Usually “bad” and “good”. */
+  terms: { bad: string; good: string };
+  bad: string | null;
+  good: string[];
+  skipped: string[];
+  /** The commit to test now. */
+  current: CommitSummary | null;
+  /** How many commits could still be the cause. */
+  suspects: number;
+  /** Roughly how many more answers it takes. */
+  checksLeft: number;
+  /** Set at the end. More than one commit when skipped ones make it impossible to tell. */
+  result: CommitSummary[] | null;
+}
+
+/** A folder with its own checked-out branch that shares this repository. */
+export interface Worktree {
+  path: string;
+  name: string;
+  /** Null when no branch is checked out there. */
+  branch: string | null;
+  commit: string | null;
+  /** The folder the repository was created in. It can’t be removed. */
+  main: boolean;
+  current: boolean;
+  locked: boolean;
+  /** The folder was deleted without telling Git. */
+  missing: boolean;
+}
+
+export type LineSide = 'staged' | 'unstaged';
+
+export interface DiffLine {
+  kind: 'context' | 'added' | 'deleted';
+  text: string;
+  /** Line numbers on each side, or null when the line isn’t there. */
+  oldLine: number | null;
+  newLine: number | null;
+}
+
+export interface DiffHunk {
+  /** The function or section around it, when Git knows. */
+  heading: string;
+  lines: DiffLine[];
+}
+
+/** The changes in one file, to choose lines from. */
+export type FileDiff =
+  /** `id` changes whenever the content does. */
+  | { status: 'lines'; id: string; hunks: DiffHunk[] }
+  | { status: 'none' }
+  | { status: 'unsupported'; reason: string };
+
+export type SearchKind = 'message' | 'text' | 'file';
+
 export interface RepoState {
   root: string;
   name: string;
@@ -119,6 +179,10 @@ export interface RepoState {
   sides: ConflictSides | null;
   /** Newest first. */
   stashes: Stash[];
+  /** Set while looking for the commit that broke something. */
+  bisect: BisectState | null;
+  /** Every folder with this repository, this one included. Empty when there’s only this one. */
+  worktrees: Worktree[];
   undo: UndoEntry | null;
   redo: UndoEntry | null;
 }
@@ -152,6 +216,8 @@ export interface RebaseItem {
   message?: string;
 }
 
+export type BisectAnswer = 'good' | 'bad' | 'skip';
+
 export type MergeStrategy = 'auto' | 'no-ff' | 'ff-only' | 'squash';
 export type PullStrategy = 'merge' | 'rebase' | 'ff-only';
 
@@ -175,6 +241,20 @@ export type OperationRequest =
   | { type: 'stash'; message: string; untracked: boolean }
   | { type: 'applyStash'; stash: string; keep: boolean }
   | { type: 'dropStash'; stash: string }
+  /**
+   * Work on single lines. `lines` counts through every line of the diff, starting at 0, and `diff` is
+   * the ID of the diff they were chosen from.
+   */
+  | { type: 'stageLines'; path: string; diff: string; lines: number[] }
+  | { type: 'unstageLines'; path: string; diff: string; lines: number[] }
+  | { type: 'discardLines'; path: string; diff: string; lines: number[] }
+  /** Looks for the commit that broke something, between `good` and the current commit. */
+  | { type: 'bisectStart'; good: string }
+  | { type: 'bisectMark'; answer: BisectAnswer }
+  | { type: 'bisectReset' }
+  /** Without a folder name, the planner chooses one. */
+  | { type: 'addWorktree'; branch: string; create: boolean; folder: string }
+  | { type: 'removeWorktree'; path: string }
   | { type: 'resolve'; paths: string[]; side: 'ours' | 'theirs' }
   /** Brings back files as they were before a recorded action. */
   | { type: 'restoreFiles'; entry: string; paths: string[] }
@@ -218,6 +298,8 @@ export interface OperationPlan {
   files?: { heading: string; paths: string[] };
   /** The instructions Git gets for a rebase, oldest commit first. */
   todo?: string[];
+  /** The lines Git gets as a patch. */
+  patch?: string;
   undo: { available: boolean; note: string };
   confirmLabel: string;
   /** Changes whenever the plan or the state it relies on changes. */

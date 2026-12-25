@@ -8,6 +8,10 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Do everyday work without the terminal.** Stage, commit, amend, branch, merge, revert, fetch, pull and push.
 - **Preview before anything happens.** The preview lists the commits you'll get, the files likely to conflict, and the exact Git command with an explanation.
 - **Undo.** Git UI takes a restore point before each action on this computer. Undo puts back branches, staged changes and files, including new files that were never committed. Redo works too.
+- **Commit only the lines you mean.** Open a changed file and choose single lines to stage, unstage or discard.
+- **Find what broke.** Choose a commit that still worked. Git UI opens versions in between and asks you if each one works, until it finds the commit that broke it.
+- **Search the whole history.** Look for commits by message or author, by text that was added or removed, or by file.
+- **Work on two branches at once.** Open a branch in its own folder and window, without stashing first.
 - **Get through conflicts.** Git UI explains what happened to each file and names both sides. Use one side for the whole file, or open it and choose line by line. A whole merge or rebase can be undone as one action.
 - **Put changes aside.** Stash them, bring them back later, and undo either step, even after deleting a stash.
 - **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones, or to copy a commit from another branch.
@@ -27,6 +31,7 @@ You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for mer
 - **Pushes.** Other people may already have the commits. Revert them instead.
 - **Ignored files.** Restore points leave out files that `.gitignore` excludes.
 - **Large new files.** Untracked files over 10 MB are left out. Git UI warns you before discarding one, and you can change the limit.
+- **Removing a folder.** Its branch stays, but its undo history and any ignored files in it are gone. The preview lists those files first, and Git UI never removes a folder with changes you haven't committed.
 - **Changes made outside Git UI.** If a terminal command moved a branch, Git UI refuses to undo rather than guess.
 
 Restore points are stored inside your repository under `refs/worktree/git-ui/`. Git UI keeps the newest 50 and never pushes them. They do appear in `git log --all`.

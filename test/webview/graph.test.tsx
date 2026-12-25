@@ -24,6 +24,7 @@ async function open(options: { list?: CommitSummary[]; hasMore?: boolean; mode?:
       body: 'Why it matters.',
       files: [{ path: 'src/new.ts', origPath: 'src/old.ts', kind: 'renamed' }],
       published: false,
+      inHead: true,
     }),
     ...handlers,
   });
@@ -32,12 +33,13 @@ async function open(options: { list?: CommitSummary[]; hasMore?: boolean; mode?:
   return { host, user };
 }
 
-const selected = () => screen.queryByRole('option', { selected: true });
+const history = () => within(screen.getByRole('listbox'));
+const selected = () => history().queryByRole('option', { selected: true });
 
 describe('the graph', () => {
   it('lists commits with their branches and tags', async () => {
     await open();
-    const rows = screen.getAllByRole('option');
+    const rows = history().getAllByRole('option');
     expect(rows).toHaveLength(3);
     expect(rows[0]).toHaveTextContent('Current branch: mainv1Merge search');
     expect(rows[1]).toHaveTextContent('origin/search');
@@ -108,7 +110,7 @@ describe('the graph', () => {
       commit({ oid: i.toString(16).padStart(40, '0'), parents: [(i + 1).toString(16).padStart(40, '0')], subject: `Commit ${i}` }),
     );
     const { host } = await open({ list });
-    expect(screen.getAllByRole('option').length).toBeLessThan(60);
+    expect(history().getAllByRole('option').length).toBeLessThan(60);
     const listbox = screen.getByRole('listbox');
     fireEvent.scroll(listbox, { target: { scrollTop: 290 * 30 } });
     await waitFor(() => expect(host.sent('getLog').map(({ limit }) => limit)).toEqual([300, 600]));
@@ -135,7 +137,7 @@ describe('commit details', () => {
   it('show the message and files, and open comparisons', async () => {
     const { host, user, panel } = await openCommit('Add search');
     expect(panel.getByText('1 file changed')).toBeInTheDocument();
-    await user.click(panel.getByRole('button', { name: /new\.ts/ }));
+    await user.click(panel.getByRole('button', { name: /^Renamed.*new\.ts/ }));
     expect(host.sent('openDiff')).toEqual([{ path: 'src/new.ts', origPath: 'src/old.ts', commit: OID('c') }]);
     await user.click(panel.getByRole('button', { name: 'Close details' }));
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();

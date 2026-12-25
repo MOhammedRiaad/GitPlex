@@ -1,4 +1,4 @@
-import type { HostMessage, MethodName, Params, Result, ViewState, WebviewMessage } from '../../../src/shared/protocol';
+import type { GraphTarget, HostMessage, MethodName, Params, Result, ViewState, WebviewMessage } from '../../../src/shared/protocol';
 import type { OperationRequest } from '../../../src/shared/types';
 
 export interface HostApi {
@@ -22,14 +22,34 @@ interface Waiting {
   reject(error: Error): void;
 }
 
+/** Hands messages to one listener, and keeps the last one that arrives before anyone listens. */
+class Inbox<T> {
+  private listener: ((message: T) => void) | null = null;
+  private early: { message: T } | null = null;
+
+  listen(listener: (message: T) => void): () => void {
+    this.listener = listener;
+    if (this.early) listener(this.early.message);
+    this.early = null;
+    return () => {
+      if (this.listener === listener) this.listener = null;
+    };
+  }
+
+  deliver(message: T): void {
+    if (this.listener) this.listener(message);
+    else this.early = { message };
+  }
+}
+
 /** Talks to the extension host. */
 export class HostClient {
   private nextId = 1;
   private readonly waiting = new Map<number, Waiting>();
+  private readonly showListener = new Inbox<GraphTarget>();
+  private readonly operationListener = new Inbox<OperationRequest>();
+  private readonly actedListeners = new Set<() => void>();
   private readonly stateListeners = new Set<(state: ViewState) => void>();
-  private operationListener: ((operation: OperationRequest) => void) | null = null;
-  /** An operation that arrived before the interface was ready for it. */
-  private earlyOperation: OperationRequest | null = null;
 
   constructor(
     private readonly api: HostApi,
@@ -51,15 +71,19 @@ export class HostClient {
     return () => this.stateListeners.delete(listener);
   }
 
+  /** Another view ran an action. */
+  onActed(listener: () => void): () => void {
+    this.actedListeners.add(listener);
+    return () => this.actedListeners.delete(listener);
+  }
+
   onOperation(listener: (operation: OperationRequest) => void): () => void {
-    this.operationListener = listener;
-    if (this.earlyOperation) {
-      listener(this.earlyOperation);
-      this.earlyOperation = null;
-    }
-    return () => {
-      if (this.operationListener === listener) this.operationListener = null;
-    };
+    return this.operationListener.listen(listener);
+  }
+
+  /** Something to show in the graph, asked for elsewhere. */
+  onShow(listener: (target: GraphTarget) => void): () => void {
+    return this.showListener.listen(listener);
   }
 
   /** A value that survives the view being hidden and shown again. */
@@ -78,8 +102,13 @@ export class HostClient {
         for (const listener of this.stateListeners) listener(message.state);
         break;
       case 'openOperation':
-        if (this.operationListener) this.operationListener(message.operation);
-        else this.earlyOperation = message.operation;
+        this.operationListener.deliver(message.operation);
+        break;
+      case 'acted':
+        for (const listener of this.actedListeners) listener();
+        break;
+      case 'show':
+        this.showListener.deliver(message.target);
         break;
       case 'response': {
         const waiting = this.waiting.get(message.id);

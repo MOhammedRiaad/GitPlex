@@ -1,6 +1,7 @@
 import { lstat, realpath, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { parseRawDiff, type TreeChange } from '../git/parsers';
+import { sameBisect, writeBisectSnapshot } from '../git/bisect';
 import type { Repository } from '../git/repository';
 import { type Moment, runInternal, type StashRef, withTemporaryIndex } from './moment';
 import { type PointTrees, type RestorePoint, sameStashes } from './restorePoints';
@@ -36,7 +37,8 @@ export async function prepareReversal(
   const movedRef = point.refs.find((change) => (now.refs.get(change.ref) ?? null) !== change.after);
   const headMoved = now.headRef !== point.after.headRef || now.headOid !== point.after.headOid;
   const stashesChanged = point.stashes !== undefined && !sameStashes(now.stashes, point.stashes.after);
-  if (movedRef || headMoved || stashesChanged || now.inProgress !== point.after.inProgress) {
+  const searchChanged = point.bisect !== undefined && !sameBisect(now.bisect, point.bisect.after);
+  if (movedRef || headMoved || stashesChanged || searchChanged || now.inProgress !== point.after.inProgress) {
     return {
       ok: false,
       problem: 'The repository changed after this action, so it can’t be undone safely.',
@@ -68,6 +70,7 @@ export async function applyReversal(repo: Repository, reversal: Reversal): Promi
   if (now.inProgress) await runInternal(repo, [now.inProgress, '--quit']);
   await restoreRefs(repo, point);
   if (point.stashes) await restoreStashes(repo, point.stashes.after, point.stashes.before);
+  if (point.bisect) await writeBisectSnapshot(repo, point.bisect.before);
   await repo.run(['update-index', '-q', '--refresh'], { okCodes: [0, 1] });
 }
 

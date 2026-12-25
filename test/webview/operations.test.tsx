@@ -48,6 +48,14 @@ describe('running an action', () => {
     await waitFor(() => expect(host.executed()).toContainEqual({ type: 'undo' }));
   });
 
+  it('drops a message when another view ran something, because its undo would mean something else', async () => {
+    const { host, begin } = setup({ type: 'uncommit' }, agreeable);
+    await begin();
+    await screen.findByRole('button', { name: 'Undo' });
+    act(() => host.send({ kind: 'acted' }));
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
   it('stays quiet about staging', async () => {
     const { host, begin } = setup({ type: 'stage', paths: ['a'] }, agreeable);
     await begin();
@@ -108,6 +116,8 @@ describe('the preview', () => {
       expect(dialog).toHaveTextContent(text);
     }
     expect(button('Do it now')).toHaveFocus();
+    // Long lists scroll, which has to work with the keyboard too.
+    for (const name of ['Files affected', 'Commits']) expect(screen.getByRole('list', { name })).toHaveAttribute('tabindex', '0');
     await user.click(button('Do it now'));
     expect(host.executed()).toHaveLength(1);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

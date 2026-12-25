@@ -1,10 +1,11 @@
 import { type ReactNode, useState } from 'react';
 import { formatCommand } from '../../../src/shared/quote';
 import type { DiffSide } from '../../../src/shared/protocol';
-import type { FileChange, Mode, RepoState } from '../../../src/shared/types';
+import type { FileChange, LineSide, Mode, RepoState } from '../../../src/shared/types';
 import { describeSync, plural } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
+import { Bisect } from './Bisect';
 import { Branches } from './Branches';
 import { type FileAction, FileList } from './FileList';
 import { Conflicts } from './Conflicts';
@@ -13,6 +14,7 @@ import { Icon, IconButton } from './Icon';
 import { Recover } from './Recover';
 import { Stashes } from './Stashes';
 import { SyncTrack } from './SyncTrack';
+import { Worktrees } from './Worktrees';
 
 export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode: Mode; repositoryCount: number }) {
   const beginner = mode === 'beginner';
@@ -20,12 +22,16 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
     <main className="sidebar">
       <Header repo={repo} repositoryCount={repositoryCount} beginner={beginner} />
       {repo.inProgress && <InProgress repo={repo} />}
+      <Bisect repo={repo} beginner={beginner} />
       {/* Only a merge ends with a commit of your own. The others have their own button to finish. */}
-      {(repo.inProgress === null || repo.inProgress === 'merge') && <CommitBox repo={repo} beginner={beginner} />}
+      {(repo.inProgress === null || repo.inProgress === 'merge') && !repo.bisect && (
+        <CommitBox repo={repo} beginner={beginner} />
+      )}
       <Conflicts repo={repo} beginner={beginner} />
       <Changes repo={repo} beginner={beginner} />
       <Stashes repo={repo} beginner={beginner} />
       <Branches repo={repo} />
+      <Worktrees repo={repo} beginner={beginner} />
       <Recover repo={repo} />
       <footer>
         <ModeSwitch mode={mode} />
@@ -55,7 +61,10 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
         </button>
       </div>
       <SyncTrack head={head} hasRemote={hasRemote} />
-      <p className="hint">{head.oid ? describeSync(head, hasRemote) : 'No commits yet. Stage some files to make the first one.'}</p>
+      {/* The search explains where you are. */}
+      {!repo.bisect && (
+        <p className="hint">{head.oid ? describeSync(head, hasRemote) : 'No commits yet. Stage some files to make the first one.'}</p>
+      )}
       {hasRemote && (
         <div className="sync-actions">
           <button
@@ -249,6 +258,12 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
     verb: 'Unstage',
     run: (f) => void start({ type: 'unstage', paths: [f.path] }),
   };
+  const chooseLines = (side: LineSide): FileAction => ({
+    icon: 'choose-lines',
+    verb: 'Choose lines in',
+    run: ({ path }) => void client.request('openLines', { path, side }),
+    applies: (file) => !file.submodule && file.kind !== 'typechange' && !file.path.endsWith('/'),
+  });
   const discard: FileAction = {
     icon: 'discard-changes',
     verb: 'Discard changes in',
@@ -289,7 +304,7 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
             label="Staged files"
             files={staged}
             onOpen={openFrom('staged')}
-            actions={[unstage]}
+            actions={[chooseLines('staged'), unstage]}
             disabled={busy}
           />
         </Group>
@@ -324,7 +339,7 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
             label="Files not staged"
             files={unstaged}
             onOpen={openFrom('unstaged')}
-            actions={[discard, stage]}
+            actions={[chooseLines('unstaged'), discard, stage]}
             disabled={busy}
           />
         </Group>

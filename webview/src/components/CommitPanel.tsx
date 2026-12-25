@@ -15,9 +15,9 @@ export function CommitPanel({
   refs,
   expert,
   lane,
-  inHistory,
   editable,
   onClose,
+  onFileHistory,
 }: {
   oid: string;
   repo: RepoState;
@@ -25,11 +25,10 @@ export function CommitPanel({
   expert: boolean;
   /** Color of the lane this commit is on. */
   lane: number;
-  /** Whether the current branch has this commit. */
-  inHistory: boolean;
   /** This commit and the newer ones, newest first, when they can be edited. */
   editable: CommitSummary[] | null;
   onClose: () => void;
+  onFileHistory: (path: string) => void;
 }) {
   const client = useClient();
   const { start, busy } = useOperations();
@@ -45,7 +44,7 @@ export function CommitPanel({
     return () => {
       current = false;
     };
-  }, [client, oid]);
+  }, [client, oid, repo.head.oid]);
 
   const edit = (line: CommitSummary[]) =>
     void start(
@@ -91,7 +90,7 @@ export function CommitPanel({
               <Icon name="branch" />
               New branch here
             </button>
-            {inHistory ? (
+            {commit.inHead ? (
               <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'revert', commit: oid })}>
                 <Icon name="revert" />
                 Revert commit
@@ -117,6 +116,18 @@ export function CommitPanel({
               <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'uncommit' })}>
                 <Icon name="undo" />
                 Take back commit
+              </button>
+            )}
+            {commit.inHead && !isHead && !repo.bisect && (
+              <button
+                type="button"
+                className="secondary"
+                title="Use this when it worked at this commit and is broken now"
+                disabled={busy}
+                onClick={() => void start({ type: 'bisectStart', good: oid })}
+              >
+                <Icon name="find-broken" />
+                Find what broke after this
               </button>
             )}
             {expert && !isHead && (
@@ -170,6 +181,7 @@ export function CommitPanel({
           <FileList
             label="Changed files"
             files={commit.files}
+            actions={[{ icon: 'code:history', verb: 'Show history of', run: (file) => onFileHistory(file.path) }]}
             onOpen={(file) =>
               void client.request('openDiff', {
                 path: file.path,

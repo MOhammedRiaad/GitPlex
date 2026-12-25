@@ -2,6 +2,9 @@ import { branchNameConflict, branchNameProblem } from '../../shared/branchName';
 import type { InProgressKind, OperationRequest, RepoState } from '../../shared/types';
 import { isObjectId } from '../git/repository';
 import { findMergeable, findRef, type PlanContext } from './context';
+import { blockedByBisect, planBisectMark, planBisectReset, planBisectStart } from './planBisect';
+import { planLines } from './planLines';
+import { openElsewhere, planAddWorktree, planRemoveWorktree } from './planWorktrees';
 import {
   planApplyStash,
   planCherryPick,
@@ -38,7 +41,7 @@ export type PlannableRequest = Exclude<OperationRequest, { type: 'undo' | 'redo'
 
 /** Decides what an action will do, or why it can’t be done. Doesn’t touch the repository. */
 export function planOperation(request: PlannableRequest, context: PlanContext): Planned {
-  const blocked = blockedByProgress(request, context.state);
+  const blocked = blockedByProgress(request, context.state) ?? blockedByBisect(request, context);
   if (blocked) return blocked;
   switch (request.type) {
     case 'stage':
@@ -47,6 +50,10 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
       return planUnstage(request.paths, context);
     case 'discard':
       return planDiscard(request.paths, context);
+    case 'stageLines':
+    case 'unstageLines':
+    case 'discardLines':
+      return planLines(request, context);
     case 'commit':
       return planCommit(request, context);
     case 'uncommit':
@@ -81,6 +88,16 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
       return planResolve(request, context);
     case 'restoreFiles':
       return planRestoreFiles(request, context);
+    case 'bisectStart':
+      return planBisectStart(request, context);
+    case 'bisectMark':
+      return planBisectMark(request, context);
+    case 'bisectReset':
+      return planBisectReset(context);
+    case 'addWorktree':
+      return planAddWorktree(request, context);
+    case 'removeWorktree':
+      return planRemoveWorktree(context);
     case 'fetch':
       return planFetch(request.prune, context);
     case 'pull':
@@ -96,10 +113,26 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
   }
 }
 
+const ALLOWED_IN_PROGRESS: readonly OperationRequest['type'][] = [
+  'stage',
+  'unstage',
+  'discard',
+  'stageLines',
+  'unstageLines',
+  'discardLines',
+  'resolve',
+  'fetch',
+  'addWorktree',
+  'removeWorktree',
+  'continue',
+  'skip',
+  'abort',
+];
+
 function blockedByProgress(request: PlannableRequest, state: RepoState): Planned | null {
   const { inProgress } = state;
   if (!inProgress) return null;
-  const allowed = ['stage', 'unstage', 'discard', 'resolve', 'fetch', 'continue', 'skip', 'abort'].includes(request.type);
+  const allowed = ALLOWED_IN_PROGRESS.includes(request.type);
   const finishesMerge = request.type === 'commit' && inProgress === 'merge' && !request.amend;
   if (allowed || finishesMerge) return null;
   return refuse(`A ${inProgress} is in progress.`, `Finish or abort the ${inProgress} first.`);
@@ -313,6 +346,13 @@ function planSwitch(branch: string, context: PlanContext): Planned {
   const { state } = context;
   if (!findRef(state, 'local', branch)) return refuse(`There’s no branch named “${branch}”.`);
   if (state.head.branch === branch) return refuse(`You’re already on “${branch}”.`);
+  const other = openElsewhere(state, branch);
+  if (other) {
+    return refuse(
+      `“${branch}” is open in the folder “${other.name}”, and a branch can only be open once.`,
+      'Open that folder instead.',
+    );
+  }
   return accept({
     title: 'Switch branch',
     summary: `Changes your files to match “${branch}”.${carriesChanges(state)}`,
@@ -395,6 +435,8 @@ function planDelete(branch: string, { state, orphans }: PlanContext): Planned {
   if (state.head.branch === branch) {
     return refuse('You’re on this branch right now.', 'Switch to another branch, then delete it.');
   }
+  const other = openElsewhere(state, branch);
+  if (other) return refuse(`“${branch}” is open in the folder “${other.name}”.`, 'Remove that folder first.');
   const losesCommits = orphans.total > 0;
   return accept({
     title: 'Delete a branch',

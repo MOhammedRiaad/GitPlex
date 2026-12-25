@@ -1,5 +1,9 @@
 import type { CommitSummary, FileChange, OperationRequest, Ref, RepoState } from '../../shared/types';
-import type { Repository } from '../git/repository';
+import { type PatchResult, readPatch } from '../git/filePatch';
+import { isObjectId, type Repository } from '../git/repository';
+import { exists, listWorktrees } from '../git/worktrees';
+import { changedFile, isLinesRequest, linesSide } from './planLines';
+import { defaultFolder, type FolderFacts } from './planWorktrees';
 import { firstRewritten } from './rebaseRange';
 import { splitBySize, untrackedPaths } from '../undo/moment';
 
@@ -42,6 +46,10 @@ export interface PlanContext {
   recovery: { label: string; tree: string; files: FileChange[] } | null;
   /** Conflicted files that still have conflict markers in them. */
   markers: string[];
+  /** The changes in the file to choose lines from. */
+  lines: PatchResult | null;
+  /** The folder to create or remove. */
+  folder: FolderFacts | null;
 }
 
 export function emptyContext(state: RepoState): PlanContext {
@@ -61,6 +69,8 @@ export function emptyContext(state: RepoState): PlanContext {
     rewritesPublished: false,
     recovery: null,
     markers: [],
+    lines: null,
+    folder: null,
   };
 }
 
@@ -96,7 +106,28 @@ export async function buildContext(
     }
   }
 
+  if (isLinesRequest(request)) {
+    const file = changedFile(request, state);
+    context.lines = await readPatch(repo, file, linesSide(request.type));
+    if (request.type === 'discardLines' && file?.kind === 'untracked') {
+      context.unrecoverable = (await splitBySize(repo, [file.path], maxFileSize)).skipped;
+    }
+  }
+
   switch (request.type) {
+    case 'bisectStart':
+      if (head && context.target?.inHead) context.outgoing = await repo.commits([head, `^${context.target.oid}`]);
+      break;
+    case 'addWorktree':
+      context.folder = await newFolder(repo, request);
+      break;
+    case 'removeWorktree':
+      context.folder = await existingFolder(repo, request.path);
+      if (context.folder?.tree?.branch === null && context.folder.tree.commit) {
+        const kept = ['--branches', '--tags', '--remotes', ...(head ? [head] : [])];
+        context.orphans = await repo.commits([context.folder.tree.commit, '--not', ...kept]);
+      }
+      break;
     case 'push':
       if (head && !summary) context.outgoing = await repo.commits([head, '--not', '--remotes']);
       break;
@@ -153,6 +184,27 @@ export async function buildContext(
   return context;
 }
 
+/** New folders go next to the one the repository was created in. */
+async function newFolder(repo: Repository, request: { branch: string; folder: string }): Promise<FolderFacts | null> {
+  const main = (await listWorktrees(repo))[0];
+  if (!main) return null;
+  const name = request.folder.trim() || defaultFolder(main.name.replace(/\.git$/, ''), request.branch);
+  // Git writes paths with forward slashes on every system, and so do the commands we show.
+  const path = `${main.path.slice(0, main.path.lastIndexOf('/'))}/${name}`;
+  return { path, exists: await exists(path), tree: null, changes: [], ignored: [], inProgress: null };
+}
+
+async function existingFolder(repo: Repository, path: string): Promise<FolderFacts | null> {
+  const tree = (await listWorktrees(repo)).find((candidate) => candidate.path === path);
+  if (!tree) return null;
+  const facts = { path, exists: !tree.missing, tree, changes: [], ignored: [], inProgress: null };
+  if (tree.missing || tree.current || tree.main) return facts;
+  const other = await repo.at(path);
+  const [status, inProgress, ignored] = await Promise.all([other.status(), other.inProgress(), other.ignored()]);
+  const changes = [...status.staged, ...status.unstaged, ...status.conflicted].map((file) => file.path);
+  return { ...facts, changes: [...new Set(changes)], ignored, inProgress };
+}
+
 function orphanQuery(fullName: string, head: string | null): string[] {
   return [fullName, '--not', `--exclude=${fullName}`, '--branches', '--tags', '--remotes', ...(head ? [head] : [])];
 }
@@ -170,9 +222,18 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
     case 'cherryPick':
     case 'checkoutCommit':
       return request.commit;
+    case 'bisectStart':
+      return knownVersion(state, request.good.trim());
     default:
       return null;
   }
+}
+
+/** People can type a branch, a tag or the start of a commit ID, but not every way Git has to name one. */
+function knownVersion(state: RepoState, name: string): string | null {
+  const ref = state.refs.find((candidate) => candidate.name === name);
+  if (ref) return ref.oid;
+  return isObjectId(name) || /^[0-9a-f]{4,}$/i.test(name) ? name : null;
 }
 
 export function findRef(state: RepoState, kind: Ref['kind'], name: string): Ref | null {

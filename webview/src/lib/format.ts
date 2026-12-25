@@ -34,6 +34,11 @@ export function stashName({ name, branch }: Stash): string {
   return name ?? (branch ? `Changes from ${branch}` : 'Unnamed changes');
 }
 
+/** Shortens a commit ID, and leaves the name of a branch or tag as it is. */
+export function shortVersion(version: string): string {
+  return /^[0-9a-f]{40,}$/.test(version) ? version.slice(0, 7) : version;
+}
+
 export function splitPath(path: string): { name: string; folder: string } {
   const slash = path.lastIndexOf('/', path.length - 2);
   return { name: path.slice(slash + 1), folder: slash === -1 ? '' : path.slice(0, slash) };

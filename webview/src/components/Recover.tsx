@@ -1,27 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FileChange, Recovery, RecoveryEntry, RepoState } from '../../../src/shared/types';
 import { splitPath, timeAgo } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
+import { useLoaded } from '../lib/useLoaded';
 import { FileBadge, Icon } from './Icon';
-
-/** Loads `request` again whenever `key` changes. */
-function useLoaded<T>(request: () => Promise<T>, key: unknown): { value: T | null; error: string | null } {
-  const [loaded, setLoaded] = useState<{ value: T | null; error: string | null }>({ value: null, error: null });
-  useEffect(() => {
-    let current = true;
-    request().then(
-      (value) => current && setLoaded({ value, error: null }),
-      (reason: Error) => current && setLoaded({ value: null, error: reason.message }),
-    );
-    return () => {
-      current = false;
-    };
-    // The caller says through `key` when the answer could be different.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return loaded;
-}
 
 /** Earlier versions of files, and commits that no branch holds anymore. Read only while it’s open. */
 export function Recover({ repo }: { repo: RepoState }) {

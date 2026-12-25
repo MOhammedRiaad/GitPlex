@@ -99,6 +99,30 @@ export const GIT_ICONS = {
       <path d="M2 9v4.5h12V9M8 1.5v7.3M5.2 6L8 8.8 10.8 6" />
     </>
   ),
+  // A list with one line picked.
+  'choose-lines': (
+    <>
+      <path d="M7 3.5h7M7 8h7M7 12.5h7" />
+      <rect x={1.8} y={2} width={3} height={3} rx={0.6} />
+      <rect x={1.8} y={6.5} width={3} height={3} rx={0.6} className="accent" />
+      <rect x={1.8} y={11} width={3} height={3} rx={0.6} />
+    </>
+  ),
+  // One commit under a magnifying glass.
+  'find-broken': (
+    <>
+      <circle cx={6.8} cy={6.8} r={4.8} />
+      <path d="M10.4 10.4L14.2 14.2" />
+      <circle cx={6.8} cy={6.8} r={1.7} className="accent" />
+    </>
+  ),
+  // A folder with a line of commits of its own.
+  worktree: (
+    <>
+      <path d="M1.8 13.2V2.8h4.5l1.6 2h6.3v8.4zM4.4 9h1.8M9.8 9h1.8" />
+      <circle cx={8} cy={9} r={1.7} className="accent" />
+    </>
+  ),
   undo: <path d="M6 3L3 6l3 3M3 6h6.2a3.7 3.7 0 010 7.4H6" />,
   redo: <path d="M10 3l3 3-3 3M13 6H6.8a3.7 3.7 0 000 7.4H10" />,
   // A crossed-out page. It must not look like undo, because it does the opposite of keeping work.

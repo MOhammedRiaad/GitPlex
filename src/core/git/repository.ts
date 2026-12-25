@@ -7,6 +7,7 @@ import type {
   InProgressKind,
   LogPage,
   Ref,
+  SearchKind,
 } from '../../shared/types';
 import { GitError } from './errors';
 import {
@@ -26,6 +27,8 @@ import {
 import type { GitRunner, RunOptions, RunResult } from './runner';
 
 export const MINIMUM_GIT_VERSION = [2, 25] as const;
+/** Looking for text reads every version of every file, which can take long in a big repository. */
+const SEARCH_TIMEOUT = 120_000;
 const OBJECT_ID = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 
 export function isObjectId(value: string): boolean {
@@ -66,6 +69,11 @@ export class Repository {
     return new Repository(runner, root, gitDir, absoluteCommon, version);
   }
 
+  /** The same repository, seen from another one of its folders. */
+  at(path: string): Promise<Repository> {
+    return Repository.open(this.runner, path);
+  }
+
   get name(): string {
     return basename(this.root);
   }
@@ -84,6 +92,12 @@ export class Repository {
 
   async status(): Promise<ParsedStatus> {
     return parseStatus((await this.read(STATUS_ARGS)).stdout);
+  }
+
+  /** Files and whole folders that Git ignores. */
+  async ignored(): Promise<string[]> {
+    const { stdout } = await this.read(['status', '--porcelain', '-z', '--ignored', '--untracked-files=normal']);
+    return stdout.split('\0').flatMap((entry) => (entry.startsWith('!! ') ? [entry.slice(3)] : []));
   }
 
   async refs(): Promise<Ref[]> {
@@ -152,21 +166,52 @@ export class Repository {
 
   /** History of every branch, tag and HEAD, children before parents. */
   async log(limit: number): Promise<LogPage> {
-    const hasHead = (await this.resolve('HEAD')) !== null;
     const { stdout } = await this.read([
       'log',
       '-z',
       `--format=${LOG_FORMAT}`,
       '--topo-order',
       `--max-count=${limit + 1}`,
-      '--branches',
-      '--remotes',
-      '--tags',
-      ...(hasHead ? ['HEAD'] : []),
+      ...(await this.everywhere()),
       '--',
     ]);
-    const commits = parseLog(stdout);
-    return { commits: commits.slice(0, limit), hasMore: commits.length > limit };
+    return toPage(parseLog(stdout), limit);
+  }
+
+  private async everywhere(): Promise<string[]> {
+    const hasHead = (await this.resolve('HEAD')) !== null;
+    return ['--branches', '--remotes', '--tags', ...(hasHead ? ['HEAD'] : [])];
+  }
+
+  /** Commits from the whole history that match, newest first. */
+  async search(kind: SearchKind, query: string, limit: number, signal?: AbortSignal): Promise<LogPage> {
+    const everywhere = await this.everywhere();
+    const log = async (options: string[], paths: string[] = [], env: Record<string, string> = {}) => {
+      const { stdout, code } = await this.read(
+        ['log', '-z', `--format=${LOG_FORMAT}`, `--max-count=${limit + 1}`, ...options, ...everywhere, '--', ...paths],
+        { okCodes: [0, 128], signal, timeoutMs: SEARCH_TIMEOUT, env },
+      );
+      return code === 0 ? parseLog(stdout) : [];
+    };
+    switch (kind) {
+      case 'message': {
+        const matching = (option: string) => log(['--fixed-strings', '--regexp-ignore-case', option]);
+        const byId = /^[0-9a-f]{4,64}$/i.test(query) ? this.find(query) : null;
+        const found = await Promise.all([matching(`--grep=${query}`), matching(`--author=${query}`), byId]);
+        const [messages, authors, commit] = found;
+        const all = new Map([...(commit ? [commit] : []), ...messages, ...authors].map((item) => [item.oid, item]));
+        return toPage([...all.values()].sort((a, b) => b.date - a.date), limit);
+      }
+      case 'text':
+        return toPage(await log([`-S${query}`]), limit);
+      case 'file': {
+        const path = query.replaceAll('\\', '/').replace(/^\.?\/|\/$/g, '');
+        // An exact name also finds the time before a file was renamed.
+        const exact = await log(['--follow'], [path], { GIT_LITERAL_PATHSPECS: '1' });
+        if (exact.length > 0) return toPage(exact, limit);
+        return toPage(await log([], [`:(icase)*${path.replace(/[*?[\]\\]/g, '\\$&')}*`]), limit);
+      }
+    }
   }
 
   /** Commits selected by `revisions`, newest first, with the total even when the list is cut. */
@@ -200,8 +245,12 @@ export class Repository {
     const fields = stdout.split('\0');
     const [summary] = parseLog(fields.slice(0, 6).join('\0'));
     if (!summary) throw new Error(`Commit ${oid} wasn’t found.`);
-    const [files, published] = await Promise.all([this.commitFiles(summary), this.isPublished(oid)]);
-    return { ...summary, body: (fields[6] ?? '').trim(), files, published };
+    const [files, published, inHead] = await Promise.all([
+      this.commitFiles(summary),
+      this.isPublished(oid),
+      this.isInHead(oid),
+    ]);
+    return { ...summary, body: (fields[6] ?? '').trim(), files, published, inHead };
   }
 
   /** Files changed by a commit. Merges are compared with their first parent. */
@@ -230,6 +279,12 @@ export class Repository {
 
   async isAncestor(ancestor: string, descendant: string): Promise<boolean> {
     const { code } = await this.read(['merge-base', '--is-ancestor', ancestor, descendant], { okCodes: [0, 1] });
+    return code === 0;
+  }
+
+  private async isInHead(oid: string): Promise<boolean> {
+    // Fails before the first commit of a new branch without history.
+    const { code } = await this.read(['merge-base', '--is-ancestor', oid, 'HEAD'], { okCodes: [0, 1, 128] });
     return code === 0;
   }
 
@@ -291,6 +346,10 @@ export class Repository {
     });
     return stdout;
   }
+}
+
+function toPage(commits: CommitSummary[], limit: number): LogPage {
+  return { commits: commits.slice(0, limit), hasMore: commits.length > limit };
 }
 
 function exists(path: string): Promise<boolean> {

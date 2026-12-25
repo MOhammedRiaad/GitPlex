@@ -2,7 +2,7 @@ import { basename, join } from 'node:path';
 import * as vscode from 'vscode';
 import type { Repository } from '../core/git/repository';
 import type { Editor, HostSettings } from '../host/controller';
-import type { Params } from '../shared/protocol';
+import type { LinesTarget, Params } from '../shared/protocol';
 import type { Mode } from '../shared/types';
 import { BlobProvider } from './blobs';
 
@@ -65,6 +65,14 @@ export class VsCodeEditor implements Editor {
 
   async openGraph(): Promise<void> {
     await vscode.commands.executeCommand('gitUi.openGraph');
+  }
+
+  async openLines(target: LinesTarget): Promise<void> {
+    await vscode.commands.executeCommand('gitUi.openLines', target);
+  }
+
+  async openFolder(path: string): Promise<void> {
+    await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(path), { forceNewWindow: true });
   }
 
   async pickRepository(repositories: Repository[]): Promise<Repository | undefined> {

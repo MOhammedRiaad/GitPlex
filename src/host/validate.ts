@@ -13,12 +13,24 @@ const paths = z.array(path).min(1);
 const revision = z.string().min(1).max(1000).refine((value) => !value.startsWith('-') && !value.includes('\0'));
 const oid = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
+const lines = z.strictObject({
+  path,
+  diff: z.string().regex(/^[0-9a-f]{16}$/),
+  lines: z.array(z.number().int().min(0).max(10_000_000)).min(1).max(100_000),
+});
+const side = z.enum(['staged', 'unstaged']);
+// Only compared with the folders Git lists, never used as it is.
+const folderPath = z.string().min(1).max(10_000);
+
 const entry = z.string().regex(/^\d{1,20}$/);
 
 export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('stage'), paths }),
   z.strictObject({ type: z.literal('unstage'), paths }),
   z.strictObject({ type: z.literal('discard'), paths }),
+  lines.extend({ type: z.literal('stageLines') }),
+  lines.extend({ type: z.literal('unstageLines') }),
+  lines.extend({ type: z.literal('discardLines') }),
   z.strictObject({ type: z.literal('commit'), message: text, amend: z.boolean(), all: z.boolean() }),
   z.strictObject({ type: z.literal('uncommit') }),
   // Names are checked by the planner, which explains what's wrong with them.
@@ -59,6 +71,11 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('dropStash'), stash: oid }),
   z.strictObject({ type: z.literal('resolve'), paths, side: z.enum(['ours', 'theirs']) }),
   z.strictObject({ type: z.literal('restoreFiles'), entry, paths }),
+  z.strictObject({ type: z.literal('bisectStart'), good: text }),
+  z.strictObject({ type: z.literal('bisectMark'), answer: z.enum(['good', 'bad', 'skip']) }),
+  z.strictObject({ type: z.literal('bisectReset') }),
+  z.strictObject({ type: z.literal('addWorktree'), branch: text, create: z.boolean(), folder: text }),
+  z.strictObject({ type: z.literal('removeWorktree'), path: folderPath }),
   z.strictObject({ type: z.literal('fetch'), prune: z.boolean() }),
   z.strictObject({ type: z.literal('pull'), strategy: z.enum(['merge', 'rebase', 'ff-only']) }),
   z.strictObject({ type: z.literal('push'), force: z.boolean(), remote: revision.optional() }),
@@ -77,6 +94,14 @@ const messageSchema = z.discriminatedUnion('method', [
   request('getState', empty),
   request('getLog', z.strictObject({ limit: z.number().int().min(1).max(100_000) })),
   request('getCommit', z.strictObject({ oid })),
+  request(
+    'searchHistory',
+    z.strictObject({
+      kind: z.enum(['message', 'text', 'file']),
+      query: z.string().min(1).max(1000).refine((value) => !/[\0\n]/.test(value)),
+    }),
+  ),
+  request('getFileDiff', z.strictObject({ path, side })),
   request('getRecovery', empty),
   request('getRecoveryFiles', z.strictObject({ entry })),
   request('plan', z.strictObject({ operation: operationSchema })),
@@ -90,7 +115,12 @@ const messageSchema = z.discriminatedUnion('method', [
       commit: oid.optional(),
     }),
   ),
-  request('openGraph', empty),
+  request(
+    'openGraph',
+    z.strictObject({ target: z.union([z.strictObject({ commit: oid }), z.strictObject({ file: path })]).optional() }),
+  ),
+  request('openLines', z.strictObject({ path, side })),
+  request('openWorktree', z.strictObject({ path: folderPath })),
   request('setMode', z.strictObject({ mode: z.enum(['beginner', 'expert']) })),
   request('selectRepository', empty),
   request('initRepository', empty),

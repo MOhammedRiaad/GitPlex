@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { ConflictKind, FileChange, RebaseItem, RepoState } from '../../src/shared/types';
 import { App } from '../../webview/src/App';
 import { explainConflict } from '../../webview/src/components/Conflicts';
-import { ancestors, lineBetween } from '../../webview/src/lib/history';
+import { lineBetween } from '../../webview/src/lib/history';
 import { commit, OID } from '../helpers/state';
 import { agreeable, FakeHost, plan, ready, show } from './fakeHost';
 
@@ -222,7 +222,7 @@ describe('the graph', () => {
       ...agreeable,
       getState: () => ready({ head, refs: [] }),
       getLog: () => ({ commits, hasMore: false }),
-      getCommit: ({ oid }) => ({ ...commits.find((c) => c.oid === oid)!, body: 'Because.', files: [], published: false }),
+      getCommit: ({ oid }) => ({ ...commits.find((c) => c.oid === oid)!, body: 'Because.', files: [], published: false, inHead: oid !== OID('d') }),
       plan: () => ({ ok: true, plan: plan({ todo: ['pick 1234567 Middle'] }), needsConfirm: false }),
       ...handlers,
     });
@@ -315,11 +315,6 @@ describe('finding commits to edit', () => {
     commit({ oid: 'b', parents: ['a'] }),
     commit({ oid: 'z', parents: ['a'] }),
   ];
-
-  it('follows every parent for the history', () => {
-    expect([...ancestors(commits, 'd')].sort()).toEqual(['a', 'b', 'c', 'd', 'x']);
-    expect(ancestors(commits, null).size).toBe(0);
-  });
 
   it('stops at merges, other branches and the end of what’s loaded', () => {
     expect(lineBetween(commits, 'c', 'b')?.map(({ oid }) => oid)).toEqual(['c', 'b']);

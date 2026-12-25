@@ -24,7 +24,7 @@ export default tseslint.config(
     rules: { 'no-restricted-imports': ['error', { paths: ['vscode'], patterns: ['node:*', '**/core/**', '**/src/host/*'] }] },
   },
   {
-    files: ['webview/**/*.tsx'],
+    files: ['webview/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' },
   },

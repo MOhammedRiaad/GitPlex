@@ -4,9 +4,10 @@ import type { Repository } from '../core/git/repository';
 import { GitRunner } from '../core/git/runner';
 import { Controller } from '../host/controller';
 import { debounce } from '../host/debounce';
-import { isOwnGitFile, isInsideGitFolder } from '../host/watching';
+import { GIT_FILES, isInsideGitFolder, isOwnGitFile } from '../host/watching';
 import { BlobProvider } from './blobs';
 import { VsCodeEditor } from './editor';
+import type { LinesTarget } from '../shared/protocol';
 import type { OperationRequest } from '../shared/types';
 import { Views } from './views';
 
@@ -32,7 +33,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     watchers = repository ? watchRepository(repository, () => refresh.call()) : [];
   });
 
-  const command = (name: string, run: () => unknown) => vscode.commands.registerCommand(`gitUi.${name}`, run);
+  const command = <T extends unknown[]>(name: string, run: (...args: T) => unknown) => vscode.commands.registerCommand(`gitUi.${name}`, run);
   const startInSidebar = async (operation: OperationRequest) => {
     await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
     controller.requestOperation(operation);
@@ -44,6 +45,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     BlobProvider.register(controller),
     vscode.window.registerWebviewViewProvider(Views.sidebarId, views),
     command('openGraph', () => views.openGraph()),
+    // Only for the views. It isn’t in the command palette, because it needs a file.
+    command('openLines', (target: LinesTarget) => views.openLines(target)),
+    command('fileHistory', async (uri?: vscode.Uri) => {
+      const file = uri ?? vscode.window.activeTextEditor?.document.uri;
+      if (file?.scheme !== 'file') {
+        await vscode.window.showInformationMessage('Open a file first to see its history.');
+        return;
+      }
+      await controller.showFileHistory(file.fsPath).catch((error: Error) => vscode.window.showInformationMessage(error.message));
+    }),
+    command('findBrokenCommit', () => startInSidebar({ type: 'bisectStart', good: '' })),
+    command('addFolder', () => startInSidebar({ type: 'addWorktree', branch: '', create: true, folder: '' })),
     command('refresh', () => controller.discover()),
     command('undo', () => startInSidebar({ type: 'undo' })),
     command('redo', () => startInSidebar({ type: 'redo' })),
@@ -84,10 +97,9 @@ function watchRepository(repository: Repository, onChange: () => void): vscode.D
     watcher.onDidDelete(handle);
     return watcher;
   };
-  const gitFiles = '{HEAD,index,packed-refs,config,MERGE_HEAD,CHERRY_PICK_HEAD,REVERT_HEAD,rebase-merge,rebase-apply,refs/**,logs/refs/stash}';
   return [
     watch(repository.root, '**', (path) => isInsideGitFolder(repository.root, path)),
-    watch(repository.gitDir, gitFiles, isOwnGitFile),
-    ...(repository.commonDir === repository.gitDir ? [] : [watch(repository.commonDir, gitFiles, isOwnGitFile)]),
+    watch(repository.gitDir, GIT_FILES, isOwnGitFile),
+    ...(repository.commonDir === repository.gitDir ? [] : [watch(repository.commonDir, GIT_FILES, isOwnGitFile)]),
   ];
 }

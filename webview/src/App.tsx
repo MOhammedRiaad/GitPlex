@@ -1,20 +1,24 @@
-import type { ViewState } from '../../src/shared/protocol';
+import type { LinesTarget, ViewState } from '../../src/shared/protocol';
 import { Graph } from './components/Graph';
 import { Icon } from './components/Icon';
+import { Lines } from './components/Lines';
 import { Sidebar } from './components/Sidebar';
 import { useClient, useViewState } from './lib/host';
 import { OperationsProvider } from './lib/operations';
 
-export type ViewKind = 'sidebar' | 'graph';
+export type ViewKind = 'sidebar' | 'graph' | 'lines';
 
-export function App({ view }: { view: ViewKind }) {
+/** `target` says which file the `lines` view is about. */
+export function App({ view, target = null }: { view: ViewKind; target?: LinesTarget | null }) {
   const state = useViewState();
   if (state.status !== 'ready') return <NotReady state={state} />;
   const { repo, mode, repositoryCount } = state;
   // The key starts over when another repository is chosen, so nothing carries across.
   return (
     <OperationsProvider key={repo.root} expert={mode === 'expert'}>
-      {view === 'graph' ? (
+      {view === 'lines' && target ? (
+        <Lines repo={repo} mode={mode} target={target} />
+      ) : view === 'graph' ? (
         <Graph repo={repo} mode={mode} />
       ) : (
         <Sidebar repo={repo} mode={mode} repositoryCount={repositoryCount} />

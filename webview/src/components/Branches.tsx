@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import type { Ref, RepoState } from '../../../src/shared/types';
+import type { Ref, RepoState, Worktree } from '../../../src/shared/types';
+import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { Count } from './Count';
 import { Icon, IconButton } from './Icon';
@@ -44,7 +45,12 @@ export function Branches({ repo }: { repo: RepoState }) {
       )}
       <ul className="file-list" aria-label="Your branches">
         {local.map((ref) => (
-          <LocalBranch key={ref.fullName} branch={ref} current={isCurrent(ref)} />
+          <LocalBranch
+            key={ref.fullName}
+            branch={ref}
+            current={isCurrent(ref)}
+            elsewhere={repo.worktrees.find((tree) => tree.branch === ref.name && !tree.current) ?? null}
+          />
         ))}
       </ul>
       {filter && local.length + remote.length === 0 && <p className="hint">No branch matches “{filter}”.</p>}
@@ -84,25 +90,36 @@ export function Branches({ repo }: { repo: RepoState }) {
   );
 }
 
-function LocalBranch({ branch, current }: { branch: Ref; current: boolean }) {
-  const { start, busy } = useOperations();
+function LocalBranch({
+  branch,
+  current,
+  elsewhere,
+}: {
+  branch: Ref;
+  current: boolean;
+  /** Another folder that has this branch open. */
+  elsewhere: Worktree | null;
+}) {
+  const client = useClient();
+  const { start, busy, report } = useOperations();
   const { name, ahead = 0, behind = 0 } = branch;
-  const distance = [ahead > 0 && `${ahead} to push`, behind > 0 && `${behind} to pull`].filter(Boolean).join(', ');
+  const details = [elsewhere && `open in ${elsewhere.name}`, ahead > 0 && `${ahead} to push`, behind > 0 && `${behind} to pull`].filter(Boolean).join(', ');
   return (
     <li className="row" aria-current={current ? 'true' : undefined}>
       <button
         type="button"
         className="row-main"
-        title={current ? `${name} is the current branch` : `Switch to ${name}`}
+        title={current ? `${name} is the current branch` : elsewhere ? `Open the folder ${elsewhere.name}` : `Switch to ${name}`}
         disabled={busy}
         aria-disabled={current}
         onClick={() => {
-          if (!current) void start({ type: 'switchBranch', branch: name });
+          if (elsewhere) client.request('openWorktree', { path: elsewhere.path }).catch(report);
+          else if (!current) void start({ type: 'switchBranch', branch: name });
         }}
       >
-        <Icon name={current ? 'code:check' : 'branch'} />
+        <Icon name={current ? 'code:check' : elsewhere ? 'worktree' : 'branch'} />
         <span className="row-name">{name}</span>
-        {distance && <span className="row-detail">{distance}</span>}
+        {details && <span className="row-detail">{details}</span>}
       </button>
       <span className="row-actions">
         {!current && (
@@ -113,13 +130,21 @@ function LocalBranch({ branch, current }: { branch: Ref; current: boolean }) {
             onClick={() => void start({ type: 'merge', source: name, strategy: 'auto' })}
           />
         )}
+        {!current && !elsewhere && (
+          <IconButton
+            icon="worktree"
+            label={`Open ${name} in its own folder`}
+            disabled={busy}
+            onClick={() => void start({ type: 'addWorktree', branch: name, create: false, folder: '' })}
+          />
+        )}
         <IconButton
           icon="code:edit"
           label={`Rename ${name}`}
           disabled={busy}
           onClick={() => void start({ type: 'renameBranch', from: name, to: name })}
         />
-        {!current && (
+        {!current && !elsewhere && (
           <IconButton
             icon="code:trash"
             label={`Delete ${name}`}
