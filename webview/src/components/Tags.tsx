@@ -1,0 +1,80 @@
+import { useState } from 'react';
+import type { RepoState } from '../../../src/shared/types';
+import { useClient } from '../lib/host';
+import { useOperations } from '../lib/operations';
+import { Count } from './Count';
+import { Icon, IconButton } from './Icon';
+
+const FILTER_FROM = 8;
+/** Some projects have thousands. The filter finds the others. */
+const MAX_SHOWN = 50;
+
+/** Tags, with the highest version first. New ones start from a commit in the graph. */
+export function Tags({ repo }: { repo: RepoState }) {
+  const client = useClient();
+  const { start, busy } = useOperations();
+  const [filter, setFilter] = useState('');
+  const all = repo.refs.filter((ref) => ref.kind === 'tag');
+  if (all.length === 0) return null;
+  const text = filter.trim().toLowerCase();
+  const found = all
+    .filter((ref) => ref.name.toLowerCase().includes(text))
+    .sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true }));
+  const hasRemote = repo.remotes.length > 0;
+  return (
+    <section aria-label="Tags">
+      <details>
+        <summary>
+          <h2 className="summary-title">
+            Tags
+            <Count value={all.length} />
+          </h2>
+        </summary>
+        {all.length > FILTER_FROM && (
+          <input
+            type="search"
+            aria-label="Filter tags"
+            placeholder="Filter tags"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        )}
+        <ul className="file-list" aria-label="Tags">
+          {found.slice(0, MAX_SHOWN).map(({ fullName, name, oid }) => (
+            <li key={fullName} className="row">
+              <button
+                type="button"
+                className="row-main"
+                title={`Show ${name} in the graph`}
+                onClick={() => void client.request('openGraph', { target: { commit: oid } })}
+              >
+                <Icon name="code:tag" />
+                <span className="row-name">{name}</span>
+              </button>
+              <span className="row-actions">
+                {hasRemote && (
+                  <IconButton
+                    icon="push"
+                    label={`Push ${name}`}
+                    disabled={busy}
+                    onClick={() => void start({ type: 'pushTag', tag: name })}
+                  />
+                )}
+                <IconButton
+                  icon="code:trash"
+                  label={`Delete ${name}`}
+                  disabled={busy}
+                  onClick={() => void start({ type: 'deleteTag', tag: name, ...(hasRemote ? { onRemote: false } : {}) })}
+                />
+              </span>
+            </li>
+          ))}
+        </ul>
+        {found.length === 0 && <p className="hint">No tag matches “{filter}”.</p>}
+        {found.length > MAX_SHOWN && (
+          <p className="hint">These are the first {MAX_SHOWN}. Use the filter to find others.</p>
+        )}
+      </details>
+    </section>
+  );
+}

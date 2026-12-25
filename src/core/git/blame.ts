@@ -1,0 +1,106 @@
+import type { Blame, BlameBlock, CommitSummary, LineRange, LogPage } from '../../shared/types';
+import { LOG_FORMAT, parseLog } from './parsers';
+import type { Repository } from './repository';
+
+/** Who changed each line of a file, and when. Git calls this blame. */
+
+/** Git follows every line back through the history, which can take long for old files. */
+const TIMEOUT = 60_000;
+/** More than that is generated, and slow to show. */
+const MAX_LINES = 20_000;
+
+/** As the file is on disk, or as it was in `commit`. */
+export async function readBlame(repo: Repository, path: string, commit: string | null): Promise<Blame> {
+  const { stdout, stderr, code } = await repo.read(['blame', '--porcelain', ...(commit ? [commit] : []), '--', path], {
+    okCodes: [0, 128],
+    timeoutMs: TIMEOUT,
+  });
+  if (code !== 0) {
+    if (/no such path/i.test(stderr)) return unsupported('This file isn’t in any commit yet, so there’s nobody to show.');
+    if (/cannot l?stat/i.test(stderr)) return unsupported('This file isn’t on your disk anymore.');
+    return unsupported('Git can’t say who changed this file.');
+  }
+  if (/^\t.*\0/m.test(stdout)) return unsupported('This isn’t a text file, so it has no lines to show.');
+  const blame = parseBlame(stdout);
+  const count = blame.blocks.reduce((sum, block) => sum + block.lines.length, 0);
+  if (count === 0) return unsupported('This file is empty.');
+  if (count > MAX_LINES) return unsupported(`This file has more than ${MAX_LINES.toLocaleString('en')} lines, which is too many to show.`);
+  return { status: 'lines', ...blame };
+}
+
+function unsupported(reason: string): Blame {
+  return { status: 'unsupported', reason };
+}
+
+type BlameCommit = Omit<CommitSummary, 'parents'>;
+
+/** Parses `git blame --porcelain`. */
+export function parseBlame(output: string): { blocks: BlameBlock[]; commits: Record<string, BlameCommit> } {
+  const blocks: BlameBlock[] = [];
+  const commits = new Map<string, BlameCommit>();
+  // Git gives the details of a commit once, and the path again when it differs between lines.
+  const versions = new Map<string, { path: string; previous: BlameBlock['previous'] }>();
+  let previous: BlameBlock['previous'] = null;
+  let oid = '';
+  let block: BlameBlock | null = null;
+  for (const line of output.split('\n')) {
+    if (line.startsWith('\t')) {
+      const version = versions.get(oid)!;
+      block!.original.path = version.path;
+      block!.previous = version.previous;
+      block!.lines.push(line.slice(1).replace(/\r$/, ''));
+      continue;
+    }
+    const start = /^([0-9a-f]{40,64}) (\d+) (\d+)( \d+)?$/.exec(line);
+    if (start) {
+      oid = start[1]!;
+      if (!commits.has(oid)) commits.set(oid, { oid, author: '', email: '', date: 0, subject: '' });
+      // Only the first line of a block says how many there are.
+      if (start[4]) {
+        const isCommitted = !/^0+$/.test(oid);
+        const original = { path: '', first: Number(start[2]) };
+        block = { commit: isCommitted ? oid : null, first: Number(start[3]), lines: [], original, previous: null };
+        blocks.push(block);
+      }
+      continue;
+    }
+    const space = line.indexOf(' ');
+    const [key, value] = space === -1 ? [line, ''] : [line.slice(0, space), line.slice(space + 1)];
+    const commit = commits.get(oid);
+    if (!commit) continue;
+    if (key === 'author') commit.author = value;
+    else if (key === 'author-mail') commit.email = value.replace(/^<|>$/g, '');
+    else if (key === 'author-time') commit.date = Number(value);
+    else if (key === 'summary') commit.subject = value;
+    else if (key === 'previous') {
+      const [from, ...path] = value.split(' ');
+      previous = { commit: from!, path: unquote(path.join(' ')) };
+    } else if (key === 'filename') {
+      versions.set(oid, { path: unquote(value), previous });
+      previous = null;
+    }
+  }
+  return { blocks, commits: Object.fromEntries([...commits].filter(([id]) => !/^0+$/.test(id))) };
+}
+
+/** Git puts unusual names in quotes and writes them as C would, with bytes as octal numbers. */
+export function unquote(name: string): string {
+  if (!/^".*"$/s.test(name)) return name;
+  const escapes: Record<string, string> = { n: '\n', t: '\t', r: '\r', a: '\x07', b: '\b', f: '\f', v: '\v' };
+  const bytes: Buffer[] = [];
+  for (const [, octal, letter, plain] of name.slice(1, -1).matchAll(/\\([0-7]{3})|\\(.)|([^\\]+)/gs)) {
+    bytes.push(octal ? Buffer.from([parseInt(octal, 8)]) : Buffer.from(letter ? (escapes[letter] ?? letter) : plain!));
+  }
+  return Buffer.concat(bytes).toString('utf8');
+}
+
+/** Commits that changed some lines, newest first. Follows the lines when they move or the file gets another name. */
+export async function readLineHistory(repo: Repository, range: LineRange, limit: number): Promise<LogPage> {
+  const { path, commit, from, to } = range;
+  const { stdout } = await repo.read(
+    ['log', '--no-patch', '-z', `--format=${LOG_FORMAT}`, `--max-count=${limit + 1}`, `-L${from},${to}:${path}`, commit, '--'],
+    { timeoutMs: TIMEOUT },
+  );
+  const commits = parseLog(stdout);
+  return { commits: commits.slice(0, limit), hasMore: commits.length > limit };
+}

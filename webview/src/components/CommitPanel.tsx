@@ -119,30 +119,55 @@ export function CommitPanel({
                 Take back commit
               </button>
             )}
-            {commit.inHead && !isHead && !repo.bisect && (
-              <button
-                type="button"
-                className="secondary"
-                title="Use this when it worked at this commit and is broken now"
-                disabled={busy}
-                onClick={() => void start({ type: 'bisectStart', good: oid })}
-              >
-                <Icon name="find-broken" />
-                Find what broke after this
-              </button>
-            )}
-            {expert && !isHead && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => void start({ type: 'checkoutCommit', commit: oid })}
-              >
-                <Icon name="code:location" />
-                Go to commit
-              </button>
-            )}
           </div>
+          <details>
+            <summary>More actions</summary>
+            <div className="button-row">
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => void start({ type: 'createTag', name: '', commit: oid, message: '' })}
+              >
+                <Icon name="code:tag" />
+                Tag this commit
+              </button>
+              {repo.head.branch && !isHead && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void start({ type: 'moveBranch', commit: oid, keep: 'uncommitted' })}
+                >
+                  <Icon name="move-branch" />
+                  Move {repo.head.branch} here
+                </button>
+              )}
+              {commit.inHead && !isHead && !repo.bisect && (
+                <button
+                  type="button"
+                  className="secondary"
+                  title="Use this when it worked at this commit and is broken now"
+                  disabled={busy}
+                  onClick={() => void start({ type: 'bisectStart', good: oid })}
+                >
+                  <Icon name="find-broken" />
+                  Find what broke after this
+                </button>
+              )}
+              {expert && !isHead && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void start({ type: 'checkoutCommit', commit: oid })}
+                >
+                  <Icon name="code:location" />
+                  Go to commit
+                </button>
+              )}
+            </div>
+          </details>
           {branches.length > 0 && (
             <ul className="file-list" aria-label="Branches at this commit">
               {branches.map((ref) => (

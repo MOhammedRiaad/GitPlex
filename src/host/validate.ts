@@ -26,6 +26,11 @@ const hookName = z.string().regex(/^[a-z-]{1,50}$/);
 
 const entry = z.string().regex(/^\d{1,20}$/);
 
+const lineNumber = z.number().int().min(1).max(10_000_000);
+const lineRange = z
+  .strictObject({ path, commit: oid, from: lineNumber, to: lineNumber })
+  .refine(({ from, to }) => from <= to);
+
 export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('stage'), paths }),
   z.strictObject({ type: z.literal('unstage'), paths }),
@@ -50,7 +55,12 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('merge'),
     source: revision,
-    strategy: z.enum(['auto', 'no-ff', 'ff-only', 'squash']),
+    strategy: z.enum(['auto', 'no-ff', 'ff-only', 'squash', 'rebase']),
+  }),
+  z.strictObject({
+    type: z.literal('moveBranch'),
+    commit: oid,
+    keep: z.enum(['staged', 'unstaged', 'uncommitted', 'nothing']),
   }),
   z.strictObject({ type: z.literal('revert'), commit: oid }),
   z.strictObject({ type: z.literal('cherryPick'), commit: oid }),
@@ -95,6 +105,21 @@ export const operationSchema = z.discriminatedUnion('type', [
     everywhere: z.boolean(),
   }),
   z.strictObject({ type: z.literal('stopSigning') }),
+  z.strictObject({ type: z.literal('createTag'), name: text, commit: oid, message: text }),
+  z.strictObject({ type: z.literal('deleteTag'), tag: revision, onRemote: z.boolean().optional() }),
+  z.strictObject({ type: z.literal('pushTag'), tag: revision }),
+  z.strictObject({ type: z.literal('addRemote'), name: text, url: text }),
+  z.strictObject({ type: z.literal('editRemote'), remote: revision, name: text, url: text }),
+  z.strictObject({ type: z.literal('removeRemote'), remote: revision }),
+  z.strictObject({ type: z.literal('deleteRemoteBranch'), branch: revision }),
+  z.strictObject({ type: z.literal('setIdentity'), name: text, email: text, everywhere: z.boolean() }),
+  z.strictObject({
+    type: z.literal('setPreference'),
+    name: z.enum(['rememberConflicts', 'showOriginal', 'pruneBranches', 'pushTags', 'longPaths']),
+    enabled: z.boolean(),
+  }),
+  z.strictObject({ type: z.literal('optimize') }),
+  z.strictObject({ type: z.literal('deleteIgnored'), paths: paths.max(5000) }),
   z.strictObject({ type: z.literal('fetch'), prune: z.boolean() }),
   z.strictObject({ type: z.literal('pull'), strategy: z.enum(['merge', 'rebase', 'ff-only']) }),
   z.strictObject({ type: z.literal('push'), force: z.boolean(), remote: revision.optional() }),
@@ -121,6 +146,8 @@ const messageSchema = z.discriminatedUnion('method', [
     }),
   ),
   request('getFileDiff', z.strictObject({ path, side })),
+  request('getBlame', z.strictObject({ path, commit: oid.nullable() })),
+  request('getLineHistory', z.strictObject({ lines: lineRange })),
   request('getSetup', empty),
   request('getRecovery', empty),
   request('getRecoveryFiles', z.strictObject({ entry })),
@@ -137,7 +164,11 @@ const messageSchema = z.discriminatedUnion('method', [
   ),
   request(
     'openGraph',
-    z.strictObject({ target: z.union([z.strictObject({ commit: oid }), z.strictObject({ file: path })]).optional() }),
+    z.strictObject({
+      target: z
+        .union([z.strictObject({ commit: oid }), z.strictObject({ file: path }), z.strictObject({ lines: lineRange })])
+        .optional(),
+    }),
   ),
   request('openLines', z.strictObject({ path, side })),
   request('openWorktree', z.strictObject({ path: folderPath })),

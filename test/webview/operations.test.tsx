@@ -222,8 +222,8 @@ describe('forms', () => {
   });
 
   it.each([
-    [{ type: 'merge', source: 'x', strategy: 'auto' }, 'squash', false, 3],
-    [{ type: 'merge', source: 'x', strategy: 'auto' }, 'ff-only', true, 4],
+    [{ type: 'merge', source: 'x', strategy: 'auto' }, 'squash', false, 4],
+    [{ type: 'merge', source: 'x', strategy: 'auto' }, 'ff-only', true, 5],
     [{ type: 'pull', strategy: 'merge' }, 'rebase', false, 3],
   ] as const)('let you choose how to combine: %j', async (operation, choice, expert, options) => {
     const { host, user, begin } = setup(operation, { ...agreeable, plan: preview() }, expert);

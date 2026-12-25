@@ -1,7 +1,9 @@
 import type {
+  Blame,
   CommitDetails,
   FileChange,
   FileDiff,
+  LineRange,
   LineSide,
   LogPage,
   Mode,
@@ -17,13 +19,19 @@ import type {
 export type DiffSide = 'staged' | 'unstaged' | 'conflicted';
 
 /** Something to look at in the commit graph. */
-export type GraphTarget = { commit: string } | { file: string };
+export type GraphTarget = { commit: string } | { file: string } | { lines: LineRange };
 
 /** The file whose lines a tab shows. */
 export interface LinesTarget {
   root: string;
   path: string;
   side: LineSide;
+}
+
+/** The file whose authors a tab shows. */
+export interface BlameTarget {
+  root: string;
+  path: string;
 }
 
 /** What the webview shows. `none` covers a workspace without a repository. */
@@ -41,6 +49,9 @@ export interface Methods {
   /** Looks through the whole history. A new search stops the one before it. */
   searchHistory: [{ kind: SearchKind; query: string }, LogPage];
   getFileDiff: [{ path: string; side: LineSide }, FileDiff];
+  /** Without a commit, the file as it is on disk. */
+  getBlame: [{ path: string; commit: string | null }, Blame];
+  getLineHistory: [{ lines: LineRange }, LogPage];
   getSetup: [Record<string, never>, ProjectSetup];
   getRecovery: [Record<string, never>, Recovery];
   /** Files that can be brought back to how they were before a recorded action. */

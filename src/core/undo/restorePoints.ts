@@ -6,6 +6,8 @@ import { type BranchSetting, type Moment, runInternal, type StashRef } from './m
 
 /** Kept per worktree and never pushed or fetched. */
 export const RESTORE_REF_PREFIX = 'refs/worktree/git-ui/';
+/** Keeps the tags in restore points. A tag with a message is an object of its own, which Git would clean up. */
+const TAG_PREFIX = `${RESTORE_REF_PREFIX}tags/`;
 const MAX_POINTS = 50;
 
 /**
@@ -142,8 +144,10 @@ export class RestorePointStore {
     for (const line of stdout.split('\n')) {
       const [ref, commit, json] = line.split('\0');
       if (!ref || !commit || !json) continue;
-      const metadata = parseMetadata(json);
-      if (metadata) points.push({ ...metadata, id: ref.slice(RESTORE_REF_PREFIX.length), commit });
+      const id = ref.slice(RESTORE_REF_PREFIX.length);
+      // Anyone can write what a tag says, so never read one as a restore point.
+      const metadata = /^\d+$/.test(id) ? parseMetadata(json) : null;
+      if (metadata) points.push({ ...metadata, id, commit });
     }
     return points;
   }
@@ -187,8 +191,10 @@ export class RestorePointStore {
       ...(hidden ? { hidden } : {}),
       trees,
     };
+    const surplus = Math.max(0, points.length + 1 - MAX_POINTS);
+    await this.keepTags(refs, points.slice(surplus));
     const commit = await this.write(id, metadata);
-    await this.remove(points.slice(0, Math.max(0, points.length + 1 - MAX_POINTS)).map((point) => point.id));
+    await this.remove(points.slice(0, surplus).map((point) => point.id));
     return { ...metadata, id, commit };
   }
 
@@ -198,6 +204,7 @@ export class RestorePointStore {
     for (const change of diffRefs(before.refs, after.refs)) {
       changes.set(change.ref, { ...change, before: changes.get(change.ref)?.before ?? change.before });
     }
+    await this.keepTags([...changes.values()], (await this.list()).filter((other) => other.id !== point.id));
     const { id, commit: _commit, hidden: known, ...metadata } = point;
     const trees = { ...point.trees, afterWorktree: after.worktreeTree, afterIndex: after.indexTree };
     const hidden = await this.hiddenChanges(trees, new Set([...(known?.before ?? []), ...before.hidden]), after.hidden);
@@ -228,6 +235,20 @@ export class RestorePointStore {
     if (ids.length === 0) return;
     const stdin = ids.map((id) => `delete ${RESTORE_REF_PREFIX}${id}\n`).join('');
     await runInternal(this.repo, ['update-ref', '--stdin'], { stdin });
+  }
+
+  /** Holds on to the tags that changed, and lets go of those that no other point needs. */
+  private async keepTags(changes: readonly RefChange[], others: readonly RestorePoint[]): Promise<void> {
+    const wanted = tagObjects(changes);
+    if (wanted.size === 0) return;
+    const { stdout } = await this.repo.read(['for-each-ref', '--format=%(refname)', TAG_PREFIX]);
+    const kept = new Set(stdout.split('\n').filter(Boolean).map((ref) => ref.slice(TAG_PREFIX.length)));
+    const needed = new Set([...wanted, ...others.flatMap((point) => [...tagObjects(point.refs)])]);
+    const commands = [
+      ...[...wanted].filter((oid) => !kept.has(oid)).map((oid) => `create ${TAG_PREFIX}${oid} ${oid}\n`),
+      ...[...kept].filter((oid) => !needed.has(oid)).map((oid) => `delete ${TAG_PREFIX}${oid}\n`),
+    ];
+    if (commands.length > 0) await runInternal(this.repo, ['update-ref', '--stdin'], { stdin: commands.join('') });
   }
 
   private async write(id: string, metadata: Metadata): Promise<string> {
@@ -261,6 +282,11 @@ export class RestorePointStore {
     await runInternal(this.repo, ['update-ref', `${RESTORE_REF_PREFIX}${id}`, commit]);
     return commit;
   }
+}
+
+function tagObjects(changes: readonly RefChange[]): Set<string> {
+  const tags = changes.filter((change) => change.ref.startsWith('refs/tags/'));
+  return new Set(tags.flatMap(({ before, after }) => [before, after]).filter((oid) => oid !== null));
 }
 
 function pickStored(moment: Moment): StoredMoment {

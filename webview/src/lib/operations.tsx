@@ -36,10 +36,15 @@ const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
   'addSubmodule',
   'trackLargeFiles',
   'addHook',
+  'moveBranch',
+  'createTag',
+  'addRemote',
+  'editRemote',
 ]);
 
 /** Actions that have choices to make, so they always open the dialog. */
 export function hasForm(operation: OperationRequest): boolean {
+  if (operation.type === 'deleteTag') return operation.onRemote !== undefined;
   if (operation.type === 'bisectStart') return operation.good === '';
   return FORMS.has(operation.type);
 }

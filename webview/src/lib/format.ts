@@ -26,6 +26,14 @@ export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+export function fileSize(bytes: number): string {
+  const units = ['KB', 'MB', 'GB'];
+  let [size, unit] = [bytes / 1024, 0];
+  while (size >= 1000 && unit < units.length - 1) [size, unit] = [size / 1024, unit + 1];
+  if (size > 0 && size < 1) return 'less than 1 KB';
+  return `${size < 10 && unit > 0 ? size.toFixed(1) : Math.round(size)} ${units[unit]}`;
+}
+
 export function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

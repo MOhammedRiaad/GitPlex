@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import type { CommitSummary, OperationPlan, OperationRequest } from '../../../src/shared/types';
+import type { CommitSummary, KeepChanges, OperationPlan, OperationRequest } from '../../../src/shared/types';
 import { timeAgo } from '../lib/format';
 import { useClient } from '../lib/host';
 import { Icon, type IconName } from './Icon';
@@ -38,6 +38,11 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   addSubmodule: 'Add a repository inside this one',
   trackLargeFiles: 'Store large files with Git LFS',
   addHook: 'Add a check',
+  moveBranch: 'Move the branch to another commit',
+  createTag: 'Tag a commit',
+  deleteTag: 'Delete a tag',
+  addRemote: 'Connect to a remote',
+  editRemote: 'Change a remote',
 };
 
 const ICONS: Record<OperationRequest['type'], IconName> = {
@@ -56,6 +61,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   renameBranch: 'code:edit',
   deleteBranch: 'code:trash',
   merge: 'merge',
+  moveBranch: 'move-branch',
   revert: 'revert',
   cherryPick: 'copy-commit',
   rebase: 'edit-commits',
@@ -81,6 +87,17 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   toggleHook: 'code:checklist',
   startSigning: 'code:key',
   stopSigning: 'code:key',
+  createTag: 'code:tag',
+  deleteTag: 'code:trash',
+  pushTag: 'push',
+  addRemote: 'remote',
+  editRemote: 'remote',
+  removeRemote: 'code:debug-disconnect',
+  deleteRemoteBranch: 'code:trash',
+  setIdentity: 'code:account',
+  setPreference: 'code:settings',
+  optimize: 'code:archive',
+  deleteIgnored: 'code:trash',
   fetch: 'fetch',
   pull: 'pull',
   push: 'push',
@@ -175,7 +192,7 @@ export function OperationDialog({ operation: initial, form, plan, commits, outda
       >
         <h1 id={titleId}>
           <span className="title-icon">
-            <Icon name={operation.type === 'push' && danger ? 'force-push' : ICONS[operation.type]} />
+            <Icon name={operation.type === 'push' && danger ? 'force-push' : operation.type === 'merge' && operation.strategy === 'rebase' ? 'on-top' : ICONS[operation.type]} />
           </span>
           {shown?.title ?? TITLES[operation.type] ?? 'Review'}
         </h1>
@@ -220,7 +237,11 @@ function startsEmpty(operation: OperationRequest): boolean {
     case 'addSubmodule':
     case 'trackLargeFiles':
     case 'addHook':
+    case 'createTag':
+    case 'editRemote':
       return true;
+    case 'addRemote':
+      return operation.url === '';
     case 'addWorktree':
       return operation.create;
     default:
@@ -315,7 +336,7 @@ function Plan({ plan }: { plan: OperationPlan }) {
         </section>
       )}
       <p className={plan.undo.available ? 'undo-note available' : 'undo-note'}>
-        <Icon name={plan.undo.available ? 'undo' : 'code:circle-slash'} />
+        <Icon name={plan.undo.available ? 'undo' : 'code:info'} />
         <span>{plan.undo.note}</span>
       </p>
     </>
@@ -327,6 +348,12 @@ function patchLines(patch: string): string[] {
   const lines = patch.trimEnd().split('\n');
   return lines.slice(lines.findIndex((line) => line.startsWith('@@')));
 }
+
+const KEEP: readonly (readonly [KeepChanges, string])[] = [
+  ['uncommitted', 'My uncommitted changes (keep)'],
+  ['unstaged', 'All my files as they are (mixed)'],
+  ['staged', 'All my files as they are, staged (soft)'],
+];
 
 function renderFields(
   operation: OperationRequest,
@@ -412,6 +439,56 @@ function renderFields(
           />
         </>
       );
+    case 'moveBranch':
+      return (
+        <Choice
+          label="What to keep"
+          value={operation.keep}
+          onChange={(keep) => change({ ...operation, keep })}
+          options={[
+            ...KEEP,
+            // Throwing away uncommitted work isn't a choice to come across by accident.
+            ...(expert || operation.keep === 'nothing' ? ([['nothing', 'Nothing, not even uncommitted changes (hard)']] as const) : []),
+          ]}
+        />
+      );
+    case 'createTag':
+      return (
+        <>
+          <TextField label="Tag name" value={operation.name} onChange={(name) => change({ ...operation, name })} />
+          <p className="hint">Often a version, such as v1.2.0.</p>
+          <TextField
+            label="Message (optional)"
+            value={operation.message}
+            onChange={(message) => change({ ...operation, message })}
+          />
+        </>
+      );
+    case 'deleteTag':
+      return (
+        <Checkbox
+          label="Delete it on the remote too"
+          checked={operation.onRemote ?? false}
+          onChange={(onRemote) => change({ ...operation, onRemote })}
+        />
+      );
+    case 'addRemote':
+      return (
+        <>
+          <TextField label="Address" value={operation.url} onChange={(url) => change({ ...operation, url })} />
+          <p className="hint">
+            Create an empty repository on GitHub, GitLab or another server first, and copy its address from there.
+          </p>
+          <TextField label="Name" value={operation.name} onChange={(name) => change({ ...operation, name })} />
+        </>
+      );
+    case 'editRemote':
+      return (
+        <>
+          <TextField label="Address" value={operation.url} onChange={(url) => change({ ...operation, url })} />
+          <TextField label="Name" value={operation.name} onChange={(name) => change({ ...operation, name })} />
+        </>
+      );
     case 'stash':
       return (
         <>
@@ -445,6 +522,7 @@ function renderFields(
             ['auto', 'Let Git decide'],
             ['no-ff', 'Always create a merge commit'],
             ['squash', 'Combine everything into one change (squash)'],
+            ['rebase', 'Put my commits on top instead (rebase)'],
             ...(expert ? ([['ff-only', 'Fast-forward only']] as const) : []),
           ]}
         />

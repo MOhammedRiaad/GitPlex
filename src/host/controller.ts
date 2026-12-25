@@ -6,7 +6,7 @@ import type { GitRunner } from '../core/git/runner';
 import { readSubmodules } from '../core/git/submodules';
 import { listWorktrees } from '../core/git/worktrees';
 import { OperationService, type PreviewSetting } from '../core/operations/service';
-import type { GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, ViewState } from '../shared/protocol';
+import type { BlameTarget, GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, ViewState } from '../shared/protocol';
 import type { LogPage, Mode, OperationRequest, OperationResult } from '../shared/types';
 import { parseWebviewMessage } from './validate';
 
@@ -28,6 +28,8 @@ export interface Editor {
   openSetup(): Promise<void>;
   /** Shows a tab to choose single lines of a file in. */
   openLines(target: LinesTarget): Promise<void>;
+  /** Shows a tab with who changed each line of a file. */
+  openBlame(target: BlameTarget): Promise<void>;
   /** Opens a file to edit. */
   openFile(path: string): Promise<void>;
   /** Opens a folder in a new window. */
@@ -36,7 +38,7 @@ export interface Editor {
   initRepository(): Promise<void>;
   cloneRepository(): Promise<void>;
   showLog(): void;
-  /** Shows progress for actions that use the network and can be cancelled. */
+  /** Shows progress for actions that can take long, and lets people cancel them. */
   withProgress<T>(title: string, task: (signal: AbortSignal) => Promise<T>): Promise<T>;
 }
 
@@ -47,14 +49,23 @@ interface Session {
   service: OperationService;
 }
 
-const NETWORK_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
+/** Actions that use the network, or work through the whole history. */
+const SLOW_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   fetch: 'Fetching…',
   pull: 'Pulling…',
   push: 'Pushing…',
   updateSubmodules: 'Downloading repositories…',
   addSubmodule: 'Downloading the repository…',
   downloadLargeFiles: 'Downloading large files…',
+  pushTag: 'Pushing the tag…',
+  deleteRemoteBranch: 'Deleting the branch on the remote…',
+  optimize: 'Tidying up the history…',
 };
+
+function progressTitle(operation: OperationRequest): string | undefined {
+  if (operation.type === 'deleteTag' && operation.onRemote) return 'Deleting the tag…';
+  return SLOW_ACTIONS[operation.type];
+}
 
 /** More than anyone reads through. The interface asks for a more exact search instead. */
 const MAX_FOUND = 200;
@@ -164,6 +175,17 @@ export class Controller {
 
   /** Shows the history of a file on disk, in the repository it belongs to. */
   async showFileHistory(path: string): Promise<void> {
+    await this.openGraph({ file: await this.fileInRepository(path) });
+  }
+
+  /** Shows who changed each line of a file on disk, in the repository it belongs to. */
+  async showBlame(path: string): Promise<void> {
+    const file = await this.fileInRepository(path);
+    await this.editor.openBlame({ root: this.session().repository.root, path: file });
+  }
+
+  /** Switches to the repository that a file belongs to. Returns the path Git uses for the file. */
+  private async fileInRepository(path: string): Promise<string> {
     const owners = this.sessions.flatMap((session) => {
       const file = relative(session.repository.root, path);
       return file === '' || file.startsWith('..') || isAbsolute(file) ? [] : [{ session, file }];
@@ -175,7 +197,7 @@ export class Controller {
       this.activate(owner.session);
       await this.refresh();
     }
-    await this.openGraph({ file: owner.file.replaceAll('\\', '/') });
+    return owner.file.replaceAll('\\', '/');
   }
 
   private deliverPending(): void {
@@ -247,6 +269,8 @@ export class Controller {
       getCommit: ({ oid }) => this.session().repository.commit(oid),
       searchHistory: (search) => this.searchHistory(search),
       getFileDiff: ({ path, side }) => this.session().service.fileDiff(path, side),
+      getBlame: ({ path, commit }) => this.session().service.blame(path, commit),
+      getLineHistory: ({ lines }) => this.session().service.lineHistory(lines, MAX_FOUND),
       getSetup: () => this.session().service.setup(),
       getRecovery: () => this.session().service.recovery(),
       getRecoveryFiles: ({ entry }) => this.session().service.recoveryFiles(entry),
@@ -279,7 +303,7 @@ export class Controller {
 
   private async execute(operation: OperationRequest, fingerprint: string, from: Post): Promise<OperationResult> {
     const { service } = this.session();
-    const title = NETWORK_ACTIONS[operation.type];
+    const title = progressTitle(operation);
     const result = title
       ? await this.editor.withProgress(title, (signal) => service.execute(operation, fingerprint, signal))
       : await service.execute(operation, fingerprint);

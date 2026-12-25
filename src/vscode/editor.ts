@@ -2,7 +2,7 @@ import { basename, join } from 'node:path';
 import * as vscode from 'vscode';
 import type { Repository } from '../core/git/repository';
 import type { Editor, HostSettings } from '../host/controller';
-import type { LinesTarget, Params } from '../shared/protocol';
+import type { BlameTarget, LinesTarget, Params } from '../shared/protocol';
 import type { Mode } from '../shared/types';
 import { BlobProvider } from './blobs';
 
@@ -69,6 +69,10 @@ export class VsCodeEditor implements Editor {
 
   async openLines(target: LinesTarget): Promise<void> {
     await vscode.commands.executeCommand('gitUi.openLines', target);
+  }
+
+  async openBlame(target: BlameTarget): Promise<void> {
+    await vscode.commands.executeCommand('gitUi.openBlame', target);
   }
 
   async openSetup(): Promise<void> {

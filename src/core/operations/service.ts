@@ -1,10 +1,13 @@
 import type {
+  Blame,
   CommitSummary,
   ConflictSides,
   FileChange,
   FileDiff,
   InProgressKind,
+  LineRange,
   LineSide,
+  LogPage,
   Mode,
   OperationPlan,
   OperationRequest,
@@ -16,6 +19,7 @@ import type {
   RepoState,
   Risk,
 } from '../../shared/types';
+import { readBlame, readLineHistory } from '../git/blame';
 import { readBisectState } from '../git/bisect';
 import { readSetup } from '../git/setup';
 import { GitError } from '../git/errors';
@@ -55,6 +59,7 @@ const FILE_ACTIONS = new Set<OperationRequest['type']>([
   'discard',
   'resolve',
   'restoreFiles',
+  'deleteIgnored',
 ]);
 /**
  * Makes a name such as “[a].txt” mean that file and not a pattern. Only for actions that name files,
@@ -147,6 +152,15 @@ export class OperationService {
   async fileDiff(path: string, side: LineSide): Promise<FileDiff> {
     const status = await this.repo.status();
     return readFileDiff(this.repo, status[side].find((file) => file.path === path), side);
+  }
+
+  /** Who changed each line of a file, as it is on disk or in a commit. */
+  blame(path: string, commit: string | null): Promise<Blame> {
+    return readBlame(this.repo, path, commit);
+  }
+
+  lineHistory(range: LineRange, limit: number): Promise<LogPage> {
+    return readLineHistory(this.repo, range, limit);
   }
 
   setup(): Promise<ProjectSetup> {
@@ -280,17 +294,18 @@ export class OperationService {
 
   /** What a check said when it stopped an action. Git only passes on its output, without a reason. */
   private async stoppedByHook(request: OperationRequest, error: unknown): Promise<OperationResult | null> {
-    const names = { commit: ['pre-commit', 'prepare-commit-msg', 'commit-msg'], push: ['pre-push'] };
-    if (request.type !== 'commit' && request.type !== 'push') return null;
+    const pushes = ['push', 'pushTag', 'deleteTag', 'deleteRemoteBranch'].includes(request.type);
+    if (request.type !== 'commit' && !pushes) return null;
+    const names = pushes ? ['pre-push'] : ['pre-commit', 'prepare-commit-msg', 'commit-msg'];
     if (!(error instanceof GitError) || !['unknown', 'hook'].includes(error.kind)) return null;
     const { items } = await readHooks(this.repo);
-    if (!items.some((hook) => hook.enabled && names[request.type].includes(hook.name))) return null;
+    if (!items.some((hook) => hook.enabled && names.includes(hook.name))) return null;
     // Checks often write in color, for a terminal.
     // eslint-disable-next-line no-control-regex
     const output = error.stderr.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').trim().slice(-MAX_OUTPUT);
     return {
       status: 'failed',
-      message: `A check in this project stopped the ${request.type}.`,
+      message: `A check in this project stopped the ${pushes ? 'push' : 'commit'}.`,
       suggestion: output ? 'This is what it said. Fix that, then try again.' : 'It didn’t say why.',
       details: error.stderr,
       ...(output ? { output } : {}),

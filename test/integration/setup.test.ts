@@ -29,6 +29,6 @@ describe('the setup page', () => {
   it('works in a repository without commits', async () => {
     const test = await TestRepo.create({ commit: false });
     const setup = await readSetup(test.repo);
-    expect(Object.values(setup).map((section) => section.ok)).toEqual([true, true, true, true, true]);
+    expect(Object.values(setup).map((section) => section.ok)).toEqual(Array(9).fill(true));
   });
 });

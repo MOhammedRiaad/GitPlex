@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCommand, quoteArgument } from '../../src/shared/quote';
+import { formatCommand, hidePassword, quoteArgument } from '../../src/shared/quote';
 
 describe('formatCommand', () => {
   it('leaves simple arguments alone', () => {
@@ -18,5 +18,20 @@ describe('formatCommand', () => {
     ['*.ts', "'*.ts'"],
   ])('quotes %j', (argument, expected) => {
     expect(quoteArgument(argument)).toBe(expected);
+  });
+});
+
+describe('hidePassword', () => {
+  it.each([
+    ['https://ada:secret@example.com/a.git', 'https://ada:•••@example.com/a.git'],
+    ['https://:token@example.com', 'https://:•••@example.com'],
+    ['git push https://a:b@x.y main', 'git push https://a:•••@x.y main'],
+    ['https://ada@example.com/a.git', 'https://ada@example.com/a.git'],
+    ['https://example.com:8080/a@b', 'https://example.com:8080/a@b'],
+    ['git@github.com:ada/a.git', 'git@github.com:ada/a.git'],
+    ['ssh://git@example.com:22/a.git', 'ssh://git@example.com:22/a.git'],
+    ['C:/work/a:b@c', 'C:/work/a:b@c'],
+  ])('turns %s into %s', (address, expected) => {
+    expect(hidePassword(address)).toBe(expected);
   });
 });

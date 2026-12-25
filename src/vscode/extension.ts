@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { formatCommand } from '../shared/quote';
+import { formatCommand, hidePassword } from '../shared/quote';
 import type { Repository } from '../core/git/repository';
 import { GitRunner } from '../core/git/runner';
 import { Controller } from '../host/controller';
@@ -7,7 +7,7 @@ import { debounce } from '../host/debounce';
 import { GIT_FILES, isInsideGitFolder, isOwnGitFile } from '../host/watching';
 import { BlobProvider } from './blobs';
 import { VsCodeEditor } from './editor';
-import type { LinesTarget } from '../shared/protocol';
+import type { BlameTarget, LinesTarget } from '../shared/protocol';
 import type { OperationRequest } from '../shared/types';
 import { Views } from './views';
 
@@ -17,9 +17,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
   const runner = new GitRunner({
     gitPath: configuredGitPath(),
     onCommand: ({ args, code, durationMs, stderr }) => {
-      const line = `${formatCommand(args)} [${durationMs} ms]`;
+      const line = `${hidePassword(formatCommand(args))} [${durationMs} ms]`;
       if (code === 0) log.debug(line);
-      else log.info(`${line} exit code ${code}\n${stderr.trim()}`);
+      else log.info(`${line} exit code ${code}\n${hidePassword(stderr.trim())}`);
     },
   });
   const editor = new VsCodeEditor(log);
@@ -34,6 +34,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
   });
 
   const command = <T extends unknown[]>(name: string, run: (...args: T) => unknown) => vscode.commands.registerCommand(`gitUi.${name}`, run);
+  /** Runs with the chosen file, or the one in the editor. */
+  const withFile = async (uri: vscode.Uri | undefined, run: (path: string) => Promise<void>) => {
+    const file = uri ?? vscode.window.activeTextEditor?.document.uri;
+    if (file?.scheme !== 'file') {
+      await vscode.window.showInformationMessage('Open a file first.');
+      return;
+    }
+    await run(file.fsPath).catch((error: Error) => vscode.window.showInformationMessage(error.message));
+  };
   const startInSidebar = async (operation: OperationRequest) => {
     await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
     controller.requestOperation(operation);
@@ -48,14 +57,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     command('openSetup', () => views.openSetup()),
     // Only for the views. It isn’t in the command palette, because it needs a file.
     command('openLines', (target: LinesTarget) => views.openLines(target)),
-    command('fileHistory', async (uri?: vscode.Uri) => {
-      const file = uri ?? vscode.window.activeTextEditor?.document.uri;
-      if (file?.scheme !== 'file') {
-        await vscode.window.showInformationMessage('Open a file first to see its history.');
-        return;
-      }
-      await controller.showFileHistory(file.fsPath).catch((error: Error) => vscode.window.showInformationMessage(error.message));
-    }),
+    command('openBlame', (target: BlameTarget) => views.openBlame(target)),
+    command('fileHistory', (uri?: vscode.Uri) => withFile(uri, (path) => controller.showFileHistory(path))),
+    command('blame', (uri?: vscode.Uri) => withFile(uri, (path) => controller.showBlame(path))),
     command('findBrokenCommit', () => startInSidebar({ type: 'bisectStart', good: '' })),
     command('addFolder', () => startInSidebar({ type: 'addWorktree', branch: '', create: true, folder: '' })),
     command('refresh', () => controller.discover()),

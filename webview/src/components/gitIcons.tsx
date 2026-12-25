@@ -123,6 +123,25 @@ export const GIT_ICONS = {
       <circle cx={8} cy={9} r={1.7} className="accent" />
     </>
   ),
+  // A line of commits that moves on top of another one.
+  'on-top': (
+    <>
+      <path d="M4 5v6M4 3h4.6" strokeDasharray="1.8 1.8" />
+      <path d="M12 9v2M10 7l2-2 2 2" />
+      {dot(4, 13)}
+      {dot(12, 13)}
+      <circle cx={12} cy={3} r={2} className="accent" />
+    </>
+  ),
+  // A branch name that goes to an older commit.
+  'move-branch': (
+    <>
+      <path d="M4 5v6" />
+      {dot(4, 3)}
+      {dot(4, 13, true)}
+      <path d="M8 3h4.5v10H8.5M10.3 11l-2 2 2 2" />
+    </>
+  ),
   // A smaller repository inside a repository.
   submodule: (
     <>

@@ -1,10 +1,11 @@
-import type { CommitSummary, FileChange, Hooks, LargeFiles, OperationRequest, Ref, RepoState } from '../../shared/types';
+import type { CommitSummary, FileChange, Hooks, Identity, LargeFiles, OperationRequest, Ref, Remote, RepoState } from '../../shared/types';
 import { type PatchResult, readPatch } from '../git/filePatch';
 import { isObjectId, type Repository } from '../git/repository';
 import { exists, listWorktrees } from '../git/worktrees';
 import type { SubmoduleFacts } from '../git/submodules';
 import { changedFile, isLinesRequest, linesSide } from './planLines';
 import { defaultFolder, type FolderFacts } from './planWorktrees';
+import { splitRemoteBranch } from './planning';
 import { firstRewritten } from './rebaseRange';
 import { type FolderChoice, setupContext, type SigningFacts } from './setupContext';
 import { splitBySize, untrackedPaths } from '../undo/moment';
@@ -63,6 +64,15 @@ export interface PlanContext {
   matching: string[];
   hooks: Hooks | null;
   signing: SigningFacts | null;
+  /** Whether the commits to move include merges. */
+  hasMerges: boolean;
+  /** Whether Git is set to sign every tag. */
+  signsTags: boolean;
+  remotes: Remote[];
+  identity: Identity | null;
+  /** Names of settings that this project has on its own, in lower case. */
+  ownSettings: ReadonlySet<string>;
+  ignored: { path: string; isRepository: boolean }[];
 }
 
 export function emptyContext(state: RepoState): PlanContext {
@@ -92,6 +102,12 @@ export function emptyContext(state: RepoState): PlanContext {
     matching: [],
     hooks: null,
     signing: null,
+    hasMerges: false,
+    signsTags: false,
+    remotes: [],
+    identity: null,
+    ownSettings: new Set(),
+    ignored: [],
   };
 }
 
@@ -117,12 +133,12 @@ export async function buildContext(
     const containsHead = head !== null && ahead === 0;
     context.target = { ...summary, inHead, containsHead };
 
-    if (head && ['merge', 'pull', 'push'].includes(request.type)) {
+    if (head && ['merge', 'pull', 'push', 'moveBranch'].includes(request.type)) {
       const diverged = !inHead && !containsHead;
       [context.incoming, context.outgoing, context.predictedConflicts] = await Promise.all([
         repo.commits([target, `^${head}`]),
         repo.commits([head, `^${target}`]),
-        diverged && request.type !== 'push' ? repo.predictConflicts(head, target) : diverged ? null : [],
+        !diverged ? [] : ['merge', 'pull'].includes(request.type) ? repo.predictConflicts(head, target) : null,
       ]);
     }
   }
@@ -154,7 +170,45 @@ export async function buildContext(
       break;
     case 'deleteBranch': {
       const ref = findRef(state, 'local', request.branch);
-      if (ref) context.orphans = await repo.commits(orphanQuery(ref.fullName, state.head.oid));
+      if (ref) context.orphans = await repo.commits(orphanQuery([ref], state.head.oid));
+      break;
+    }
+    case 'deleteTag': {
+      const ref = findRef(state, 'tag', request.tag);
+      if (ref) context.orphans = await repo.commits(orphanQuery([ref], state.head.oid));
+      break;
+    }
+    case 'deleteRemoteBranch': {
+      const ref = findRef(state, 'remote', request.branch);
+      if (ref) context.orphans = await repo.commits(orphanQuery([ref], state.head.oid));
+      break;
+    }
+    case 'removeRemote': {
+      const refs = state.refs.filter((ref) => ref.kind === 'remote' && splitRemoteBranch(state, ref.name)?.remote === request.remote);
+      if (refs.length > 0) context.orphans = await repo.commits(orphanQuery(refs, state.head.oid));
+      break;
+    }
+    case 'moveBranch': {
+      const branch = state.head.branch && findRef(state, 'local', state.head.branch);
+      if (!head || !summary || !branch) break;
+      const left = [head, `^${summary.oid}`];
+      const [kept, notPublished] = await Promise.all([
+        repo.commits(orphanQuery([branch], summary.oid)),
+        repo.commits([...left, '--not', '--remotes'], 1),
+      ]);
+      context.orphans = kept;
+      context.rewritesPublished = notPublished.total < context.outgoing.total;
+      break;
+    }
+    case 'merge': {
+      if (!head || !summary || request.strategy !== 'rebase') break;
+      const own = [head, `^${summary.oid}`];
+      const [notPublished, merges] = await Promise.all([
+        repo.commits([...own, '--not', '--remotes'], 1),
+        repo.commits(['--merges', ...own], 1),
+      ]);
+      context.rewritesPublished = notPublished.total < context.outgoing.total;
+      context.hasMerges = merges.total > 0;
       break;
     }
     case 'switchBranch':
@@ -226,8 +280,14 @@ async function existingFolder(repo: Repository, path: string): Promise<FolderFac
   return { ...facts, changes: [...new Set(changes)], ignored, inProgress };
 }
 
-function orphanQuery(fullName: string, head: string | null): string[] {
-  return [fullName, '--not', `--exclude=${fullName}`, '--branches', '--tags', '--remotes', ...(head ? [head] : [])];
+/** Commits that nothing holds on to anymore once these refs are gone. */
+function orphanQuery(refs: readonly Ref[], head: string | null): string[] {
+  const kept = (['local', 'tag', 'remote'] as const).flatMap((kind) => [
+    // Git compares with the short name here. Some versions use the full one, so give it both.
+    ...refs.filter((ref) => ref.kind === kind).flatMap((ref) => [`--exclude=${ref.name}`, `--exclude=${ref.fullName}`]),
+    { local: '--branches', tag: '--tags', remote: '--remotes' }[kind],
+  ]);
+  return [...refs.map((ref) => ref.fullName), '--not', ...kept, ...(head ? [head] : [])];
 }
 
 function targetRevision(state: RepoState, request: OperationRequest): string | null {
@@ -242,6 +302,8 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
     case 'revert':
     case 'cherryPick':
     case 'checkoutCommit':
+    case 'moveBranch':
+    case 'createTag':
       return request.commit;
     case 'bisectStart':
       return knownVersion(state, request.good.trim());

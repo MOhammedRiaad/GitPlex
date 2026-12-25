@@ -80,6 +80,12 @@ export function Branches({ repo }: { repo: RepoState }) {
                     disabled={busy}
                     onClick={() => void start({ type: 'merge', source: ref.name, strategy: 'auto' })}
                   />
+                  <IconButton
+                    icon="code:trash"
+                    label={`Delete ${ref.name} on the remote`}
+                    disabled={busy}
+                    onClick={() => void start({ type: 'deleteRemoteBranch', branch: ref.name })}
+                  />
                 </span>
               </li>
             ))}

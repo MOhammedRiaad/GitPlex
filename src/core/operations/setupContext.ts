@@ -5,6 +5,8 @@ import { readHooks } from '../git/hooks';
 import { hugeFiles, readLargeFiles } from '../git/largeFiles';
 import type { Repository } from '../git/repository';
 import { readSigning, SIGNING_SETTINGS } from '../git/signing';
+import { readRemotes } from '../git/remotes';
+import { identityFrom, readSettings } from '../git/settings';
 import { readSubmodules } from '../git/submodules';
 import { exists } from '../git/worktrees';
 import type { PlanContext } from './context';
@@ -54,6 +56,24 @@ export async function setupContext(repo: Repository, state: RepoState, request: 
     case 'stopSigning': {
       const own = await Promise.all(SIGNING_SETTINGS.map((name) => repo.setting(name, '--local')));
       return { signing: { ...(await readSigning(repo)), local: SIGNING_SETTINGS.filter((_, index) => own[index] !== null) } };
+    }
+    case 'createTag':
+      return { signsTags: (await repo.setting('tag.gpgSign', '--type=bool')) === 'true' };
+    case 'editRemote':
+    case 'removeRemote':
+      return { remotes: await readRemotes(repo) };
+    case 'setIdentity':
+    case 'setPreference': {
+      const settings = await readSettings(repo);
+      return { identity: identityFrom(settings), ownSettings: new Set(settings.own.keys()) };
+    }
+    case 'deleteIgnored': {
+      const paths = await repo.ignored();
+      return {
+        ignored: await Promise.all(
+          paths.map(async (path) => ({ path, isRepository: path.endsWith('/') && (await exists(join(repo.root, path, '.git'))) })),
+        ),
+      };
     }
     default:
       return {};

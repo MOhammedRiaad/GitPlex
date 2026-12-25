@@ -134,6 +134,30 @@ const tests = {
     assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.label, 'Commit Graph');
   },
 
+  async 'opens a tab with who changed each line'({ ask, requests }) {
+    requests.length = 0;
+    const file = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md');
+    await vscode.commands.executeCommand('gitUi.blame', file);
+    // The tab only asks for the authors when it knows which file it is for.
+    await until('the tab asks for the authors', () => requests.includes('getBlame'));
+    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.label, 'Who changed: README.md');
+
+    const commit = git('rev-parse', 'HEAD');
+    const blame = await ask('getBlame', { path: 'README.md', commit });
+    assert.equal(blame.blocks.length, 1);
+    const { original } = blame.blocks[0];
+    requests.length = 0;
+    await ask('openGraph', { target: { lines: { path: original.path, commit, from: 1, to: 1 } } });
+    await until('the graph asks for the history of the line', () => requests.includes('getLineHistory'));
+  },
+
+  async 'tags a commit, and undoes that'({ ask, states }) {
+    await performWith(ask, { type: 'createTag', name: 'v1', commit: git('rev-parse', 'HEAD'), message: 'First' });
+    assert.equal(git('cat-file', '-t', 'v1'), 'tag');
+    await performWith(ask, { type: 'undo' });
+    assert.ok(!states.at(-1).repo.refs.some((ref) => ref.name === 'v1'));
+  },
+
   async 'notices folders made and removed elsewhere'({ states }) {
     const folder = join(vscode.workspace.workspaceFolders[0].uri.fsPath, '..', 'second');
     git('worktree', 'add', '--quiet', '-b', 'second', folder);

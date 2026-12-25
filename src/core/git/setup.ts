@@ -3,19 +3,27 @@ import { readFolders } from './folders';
 import { readHooks } from './hooks';
 import { readLargeFiles } from './largeFiles';
 import type { Repository } from './repository';
+import { readRemotes } from './remotes';
+import { identityFrom, preferencesFrom, readSettings } from './settings';
 import { readSigning } from './signing';
+import { readSpace } from './space';
 import { readSubmodules } from './submodules';
 
 /** Everything on the setup page. It’s only read while that page is open. */
 export async function readSetup(repo: Repository): Promise<ProjectSetup> {
-  const [submodules, folders, largeFiles, hooks, signing] = await Promise.all([
+  const settings = readSettings(repo);
+  const [identity, remotes, submodules, folders, largeFiles, hooks, signing, preferences, space] = await Promise.all([
+    section(settings.then(identityFrom)),
+    section(readRemotes(repo)),
     section(readSubmodules(repo).then((all) => all.map(toSubmodule))),
     section(readFolders(repo)),
     section(readLargeFiles(repo)),
     section(readHooks(repo)),
     section(readSigning(repo)),
+    section(settings.then((all) => preferencesFrom(all))),
+    section(readSpace(repo)),
   ]);
-  return { submodules, folders, largeFiles, hooks, signing };
+  return { identity, remotes, submodules, folders, largeFiles, hooks, signing, preferences, space };
 }
 
 function toSubmodule({ path, url, status, branch, changes }: Submodule): Submodule {

@@ -17,8 +17,9 @@ import { useOperations } from '../lib/operations';
 import { useLoaded } from '../lib/useLoaded';
 import { FolderPicker } from './FolderPicker';
 import { Icon, IconButton, type IconName } from './Icon';
+import { Preferences, Remotes, Space, Who } from './SetupBasics';
 
-/** A tab for what you set up once per project, and not with every commit. */
+/** A tab for what you set up once, and not with every commit. */
 export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
   const client = useClient();
   const { value: setup, error } = useLoaded<ProjectSetup>(() => client.request('getSetup', {}), repo);
@@ -31,12 +32,28 @@ export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
           Project setup
           <span className="hint">{repo.name}</span>
         </h1>
-        {beginner && <p className="hint">Everything here is optional. Most projects need none of it.</p>}
+        {beginner && <p className="hint">Most projects only need your name and a remote. Everything else is optional.</p>}
       </header>
       {error && <p className="hint">{error}</p>}
       {!setup && !error && <p className="hint">Loading…</p>}
       {setup && (
         <>
+          <Part
+            icon="code:account"
+            title="Your name and email"
+            about="Git writes them into every commit, so that others know who made it."
+            section={setup.identity}
+          >
+            {(identity) => <Who key={JSON.stringify(identity)} identity={identity} />}
+          </Part>
+          <Part
+            icon="remote"
+            title="Remotes"
+            about="Where you share this project, such as a repository on GitHub or GitLab. You push to it and pull from it."
+            section={setup.remotes}
+          >
+            {(remotes) => <Remotes remotes={remotes} />}
+          </Part>
           <Part
             icon="submodule"
             title="Repositories inside this one"
@@ -76,6 +93,22 @@ export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
             section={setup.signing}
           >
             {(signing) => <Sign signing={signing} />}
+          </Part>
+          <Part
+            icon="code:settings"
+            title="How Git works for you"
+            about="These apply to all your projects, also when you use Git in a terminal."
+            section={setup.preferences}
+          >
+            {(preferences) => <Preferences preferences={preferences} />}
+          </Part>
+          <Part
+            icon="code:archive"
+            title="Disk space"
+            about="Make the project smaller without losing any of your work."
+            section={setup.space}
+          >
+            {(space) => <Space space={space} />}
           </Part>
         </>
       )}

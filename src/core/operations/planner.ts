@@ -1,14 +1,18 @@
 import { branchNameConflict, branchNameProblem } from '../../shared/branchName';
-import type { InProgressKind, OperationRequest, RepoState } from '../../shared/types';
+import type { InProgressKind, MergeStrategy, OperationRequest, Ref, RepoState } from '../../shared/types';
 import { isObjectId } from '../git/repository';
 import { findMergeable, findRef, type PlanContext } from './context';
 import { blockedByBisect, planBisectMark, planBisectReset, planBisectStart } from './planBisect';
 import { planShowAllFolders, planShowFolders } from './planFolders';
+import { planDeleteIgnored, planOptimize, planSetIdentity, planSetPreference } from './planCare';
 import { planAddHook, planToggleHook } from './planHooks';
 import { planDownloadLargeFiles, planTrackLargeFiles, planUntrackLargeFiles } from './planLargeFiles';
 import { planLines } from './planLines';
+import { planMoveBranch } from './planMoveBranch';
+import { planAddRemote, planDeleteRemoteBranch, planEditRemote, planRemoveRemote } from './planRemotes';
 import { planStartSigning, planStopSigning } from './planSigning';
 import { planAddSubmodule, planRemoveSubmodule, planUpdateSubmodules } from './planSubmodules';
+import { planCreateTag, planDeleteTag, planPushTag } from './planTags';
 import { openElsewhere, planAddWorktree, planRemoveWorktree } from './planWorktrees';
 import {
   planApplyStash,
@@ -26,7 +30,9 @@ import {
   conflictNotice,
   countCommits,
   countFiles,
+  defaultRemote,
   localNames,
+  NO_REMOTE,
   orphanNotice,
   outsideFlag,
   type Planned,
@@ -78,6 +84,8 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
       return planDelete(request.branch, context);
     case 'merge':
       return planMerge(request, context);
+    case 'moveBranch':
+      return planMoveBranch(request, context);
     case 'revert':
       return planRevert(request.commit, context);
     case 'cherryPick':
@@ -128,6 +136,28 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
       return planStartSigning(request, context);
     case 'stopSigning':
       return planStopSigning(context);
+    case 'createTag':
+      return planCreateTag(request, context);
+    case 'deleteTag':
+      return planDeleteTag(request, context);
+    case 'pushTag':
+      return planPushTag(request, context);
+    case 'addRemote':
+      return planAddRemote(request, context);
+    case 'editRemote':
+      return planEditRemote(request, context);
+    case 'removeRemote':
+      return planRemoveRemote(request, context);
+    case 'deleteRemoteBranch':
+      return planDeleteRemoteBranch(request, context);
+    case 'setIdentity':
+      return planSetIdentity(request, context);
+    case 'setPreference':
+      return planSetPreference(request, context);
+    case 'optimize':
+      return planOptimize(context);
+    case 'deleteIgnored':
+      return planDeleteIgnored(request, context);
     case 'fetch':
       return planFetch(request.prune, context);
     case 'pull':
@@ -142,6 +172,17 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
       return planAbort(context);
   }
 }
+
+/** These don’t touch files, commits or branches on this computer. */
+export const SETTINGS_ONLY = [
+  'pushTag',
+  'addRemote',
+  'editRemote',
+  'removeRemote',
+  'deleteRemoteBranch',
+  'setIdentity',
+  'setPreference',
+] as const satisfies readonly OperationRequest['type'][];
 
 const ALLOWED_IN_PROGRESS: readonly OperationRequest['type'][] = [
   'stage',
@@ -158,6 +199,7 @@ const ALLOWED_IN_PROGRESS: readonly OperationRequest['type'][] = [
   'toggleHook',
   'startSigning',
   'stopSigning',
+  ...SETTINGS_ONLY,
   'continue',
   'skip',
   'abort',
@@ -522,9 +564,10 @@ function planDelete(branch: string, { state, orphans }: PlanContext): Planned {
 }
 
 function planMerge(
-  request: { source: string; strategy: 'auto' | 'no-ff' | 'ff-only' | 'squash' },
-  { state, target, incoming, predictedConflicts }: PlanContext,
+  request: { source: string; strategy: MergeStrategy },
+  context: PlanContext,
 ): Planned {
+  const { state, target, incoming, predictedConflicts } = context;
   const source = findMergeable(state, request.source);
   if (!source || !target) return refuse(`There’s no branch named “${request.source}”.`);
   if (!state.head.oid) return refuse('Make your first commit before merging.');
@@ -536,6 +579,7 @@ function planMerge(
   if (request.strategy === 'ff-only' && !target.containsHead) {
     return refuse('Both branches have new commits, so a fast-forward isn’t possible.', 'Choose another way to merge.');
   }
+  if (request.strategy === 'rebase') return planRebaseOnto(source, context);
   const flags = { auto: [], 'no-ff': ['--no-ff'], 'ff-only': ['--ff-only'], squash: ['--squash'] }[request.strategy];
   const fastForward = target.containsHead && (request.strategy === 'auto' || request.strategy === 'ff-only');
   const squash = request.strategy === 'squash';
@@ -559,6 +603,45 @@ function planMerge(
     confirmLabel: 'Merge',
     label: `Merge ${source.name}`,
     doneMessage: squash ? `Staged the changes from ${source.name}. Commit them when ready.` : `Merged ${source.name}.`,
+    state,
+  });
+}
+
+/** Like pulling with a rebase, but from any branch. */
+function planRebaseOnto(source: Ref, context: PlanContext): Planned {
+  const { state, target, incoming, outgoing, predictedConflicts, rewritesPublished, hasMerges } = context;
+  if (!state.head.branch) return refuse('You’re not on a branch.', 'Switch to a branch first.');
+  if ([...state.staged, ...state.unstaged, ...state.conflicted].some((file) => file.kind !== 'untracked')) {
+    return refuse('You have changes that aren’t committed.', 'Commit or stash them first.');
+  }
+  const notice = conflictNotice(predictedConflicts);
+  const isOwn = !target!.containsHead;
+  return accept({
+    title: 'Put your commits on top',
+    summary: isOwn
+      ? `Moves your ${countCommits(outgoing.total)} on “${state.head.branch}” so that ${outgoing.total === 1 ? 'it comes' : 'they come'} after everything in “${source.name}”. The history stays in one line, without a merge commit. Git calls this a rebase.`
+      : `Moves “${state.head.branch}” forward to include ${countCommits(incoming.total)} from “${source.name}”. You have no commits of your own to move.`,
+    steps: [
+      step(
+        ['rebase', ...(hasMerges ? ['--rebase-merges'] : []), refArgument(state, source)],
+        hasMerges
+          ? 'Builds your commits again on top of the other branch, and does your merges again too.'
+          : 'Builds your commits again, one by one, on top of the other branch.',
+      ),
+    ],
+    ...notice,
+    risk: isOwn ? 'caution' : 'safe',
+    warnings: [
+      ...(rewritesPublished
+        ? ['Some of your commits are already on a remote. They get new IDs, so you’d have to force push, which affects anyone who has them.']
+        : []),
+      ...notice.warnings,
+    ],
+    ...(isOwn ? { commits: { heading: 'Your commits, which get new IDs', ...outgoing } } : {}),
+    undo: UNDO_YES,
+    confirmLabel: 'Put on top',
+    label: `Put ${state.head.branch} on top of ${source.name}`,
+    doneMessage: `${state.head.branch} now comes after ${source.name}.`,
     state,
   });
 }
@@ -627,7 +710,7 @@ function planPush(request: { force: boolean; remote?: string }, context: PlanCon
   if (!state.head.oid) return refuse('Make your first commit before pushing.');
   if (!branch) return refuse('You’re not on a branch.', 'Create a branch for these commits, then push it.');
   if (state.remotes.length === 0) {
-    return refuse('This repository has no remote to push to.', 'Add one with “git remote add origin <address>”.');
+    return refuse(NO_REMOTE.problem, NO_REMOTE.suggestion);
   }
   const undo = {
     available: false,
@@ -637,7 +720,7 @@ function planPush(request: { force: boolean; remote?: string }, context: PlanCon
 
   if (!target || !upstream) {
     const previous = upstream ? splitRemoteBranch(state, upstream) : null;
-    const remote = request.remote ?? previous?.remote ?? (state.remotes.includes('origin') ? 'origin' : state.remotes[0]!);
+    const remote = request.remote ?? previous?.remote ?? defaultRemote(state)!;
     if (!state.remotes.includes(remote)) return refuse(`There’s no remote named “${remote}”.`);
     return accept({
       title: 'Publish branch',

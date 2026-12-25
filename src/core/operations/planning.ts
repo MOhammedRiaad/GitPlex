@@ -118,6 +118,16 @@ export function splitRemoteBranch(state: RepoState, name: string): { remote: str
   return remote ? { remote, branch: name.slice(remote.length + 1) } : null;
 }
 
+export const NO_REMOTE = {
+  problem: 'This repository isn’t connected to a remote.',
+  suggestion: 'Connect it under Project setup first.',
+};
+
+/** Where things go when nobody said so. */
+export function defaultRemote(state: RepoState): string | null {
+  return state.remotes.includes('origin') ? 'origin' : (state.remotes[0] ?? null);
+}
+
 export function carriesChanges(state: RepoState): string {
   return state.staged.length + state.unstaged.length > 0
     ? ' Your uncommitted changes come along if they don’t clash.'

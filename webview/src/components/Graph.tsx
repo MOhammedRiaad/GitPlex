@@ -1,8 +1,8 @@
 import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type GraphRow, layoutGraph } from '../../../src/shared/graph';
 import type { GraphTarget } from '../../../src/shared/protocol';
-import type { CommitSummary, LogPage, Mode, Ref, RepoState, SearchKind } from '../../../src/shared/types';
-import { fullDate, plural, shortVersion, timeAgo } from '../lib/format';
+import type { CommitSummary, LineRange, LogPage, Mode, Ref, RepoState, SearchKind } from '../../../src/shared/types';
+import { fullDate, plural, shortVersion, splitPath, timeAgo } from '../lib/format';
 import { lineBetween } from '../lib/history';
 import { useClient } from '../lib/host';
 import { laneColor } from '../lib/lanes';
@@ -70,24 +70,32 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   const listed = found ? (found.page?.commits ?? []) : commits;
   const selectedCommit = listed?.some((commit) => commit.oid === selected) ? selected : null;
 
+  const find = useCallback(async (text: string, request: () => Promise<LogPage>): Promise<void> => {
+    const number = ++newest.current;
+    const show = (result: Omit<Found, 'query'>) => {
+      // An older search that ends late must not replace a newer one.
+      if (number === newest.current) setFound({ query: text, ...result });
+    };
+    show({ page: null, error: null });
+    try {
+      show({ page: await request(), error: null });
+    } catch (reason) {
+      show({ page: null, error: (reason as Error).message });
+    }
+  }, []);
   const searchAll = useCallback(
-    async (searchKind: SearchKind, text: string): Promise<LogPage | null> => {
-      const number = ++newest.current;
-      const show = (result: Omit<Found, 'query'>) => {
-        // An older search that ends late must not replace a newer one.
-        if (number === newest.current) setFound({ query: text, ...result });
-      };
-      show({ page: null, error: null });
-      try {
-        const result = await client.request('searchHistory', { kind: searchKind, query: text });
-        show({ page: result, error: null });
-        return result;
-      } catch (reason) {
-        show({ page: null, error: (reason as Error).message });
-        return null;
-      }
+    (searchKind: SearchKind, text: string) =>
+      find(text, () => client.request('searchHistory', { kind: searchKind, query: text })),
+    [client, find],
+  );
+  const showLines = useCallback(
+    (lines: LineRange) => {
+      setSearch('');
+      setSelected(null);
+      const which = lines.from === lines.to ? `line ${lines.from}` : `lines ${lines.from} to ${lines.to}`;
+      void find(`${which} of ${splitPath(lines.path).name}`, () => client.request('getLineHistory', { lines }));
     },
-    [client],
+    [client, find],
   );
   const closeResults = useCallback(() => {
     newest.current++;
@@ -113,10 +121,14 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
       showFile(target.file);
       return;
     }
+    if ('lines' in target) {
+      showLines(target.lines);
+      return;
+    }
     setSelected(target.commit);
     if (commits.some((commit) => commit.oid === target.commit)) closeResults();
     else void searchAll('message', target.commit);
-  }, [target, commits, showFile, searchAll, closeResults]);
+  }, [target, commits, showFile, showLines, searchAll, closeResults]);
 
   const editable = useMemo(
     () => (commits && selectedCommit ? lineBetween(commits, repo.head.oid, selectedCommit) : null),

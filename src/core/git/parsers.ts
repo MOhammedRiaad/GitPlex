@@ -158,7 +158,7 @@ function describeRef(fullName: string): Pick<Ref, 'kind' | 'name'> | null {
   return null;
 }
 
-export const LOG_FORMAT = '%H%x00%P%x00%an%x00%ae%x00%ct%x00%s';
+export const LOG_FORMAT = '%H%x00%P%x00%an%x00%ae%x00%at%x00%s';
 const LOG_FIELDS = 6;
 
 /** Parses `git log -z --format=LOG_FORMAT`. */

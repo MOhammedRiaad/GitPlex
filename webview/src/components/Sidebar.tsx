@@ -14,6 +14,7 @@ import { Icon, IconButton } from './Icon';
 import { Recover } from './Recover';
 import { Stashes } from './Stashes';
 import { SyncTrack } from './SyncTrack';
+import { Tags } from './Tags';
 import { Worktrees } from './Worktrees';
 
 export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode: Mode; repositoryCount: number }) {
@@ -32,6 +33,7 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
       <Changes repo={repo} beginner={beginner} />
       <Stashes repo={repo} beginner={beginner} />
       <Branches repo={repo} />
+      <Tags repo={repo} />
       <Worktrees repo={repo} beginner={beginner} />
       <Recover repo={repo} />
       <footer>
@@ -66,6 +68,17 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
       {/* The search explains where you are. */}
       {!repo.bisect && (
         <p className="hint">{head.oid ? describeSync(head, hasRemote) : 'No commits yet. Stage some files to make the first one.'}</p>
+      )}
+      {!hasRemote && head.oid && !repo.bisect && (
+        <button
+          type="button"
+          className="secondary wide"
+          disabled={busy}
+          onClick={() => void start({ type: 'addRemote', name: 'origin', url: '' })}
+        >
+          <Icon name="remote" />
+          Connect to a remote
+        </button>
       )}
       {hasRemote && (
         <div className="sync-actions">

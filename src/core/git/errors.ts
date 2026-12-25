@@ -18,6 +18,7 @@ export type GitErrorKind =
   | 'unsafe-directory'
   | 'not-a-repository'
   | 'remote-missing'
+  | 'tag-exists'
   | 'git-missing'
   | 'timeout'
   | 'cancelled'
@@ -77,7 +78,7 @@ const RULES: [RegExp, FriendlyError][] = [
     {
       kind: 'identity',
       message: 'Git doesn’t know your name and email yet, and every commit needs them.',
-      suggestion: 'Run “git config --global user.name” and “git config --global user.email” with your details.',
+      suggestion: 'Enter them under Project setup, then try again.',
     },
   ],
   [
@@ -94,6 +95,14 @@ const RULES: [RegExp, FriendlyError][] = [
       kind: 'protected-branch',
       message: 'The server doesn’t accept this push.',
       suggestion: 'The branch may be protected. Push to a new branch and open a pull request.',
+    },
+  ],
+  [
+    /\(already exists\)|tag already exists in the remote/i,
+    {
+      kind: 'tag-exists',
+      message: 'The remote already has a tag with this name, for another commit.',
+      suggestion: 'Create yours again under another name, because others may already use that one.',
     },
   ],
   [
@@ -145,7 +154,7 @@ const RULES: [RegExp, FriendlyError][] = [
     },
   ],
   [
-    /would be overwritten by|contains modified or untracked files|cannot pull with rebase: You have unstaged changes|Your index contains uncommitted changes|cannot rebase: You have|Please commit your changes or stash them/i,
+    /would be overwritten by|contains modified or untracked files|cannot pull with rebase: You have unstaged changes|Your index contains uncommitted changes|cannot rebase: You have|not uptodate\. Cannot merge|Please commit your changes or stash them/i,
     {
       kind: 'would-overwrite',
       message: 'You have changes that this action would overwrite, so nothing was done.',

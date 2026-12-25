@@ -238,6 +238,7 @@ button:disabled {
 }
 
 input[type='text'],
+input[type='email'],
 input[type='search'],
 textarea,
 select {
@@ -748,6 +749,89 @@ summary {
   cursor: pointer;
 }
 
+/* Who changed each line: the commit on the left, its lines on the right. */
+
+.blame-view {
+  padding-bottom: 60px;
+}
+
+.blame-step {
+  align-items: center;
+}
+
+.blame-about {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.blame-blocks {
+  border-top: 1px solid var(--line);
+}
+
+.blame-block {
+  display: grid;
+  grid-template-columns: clamp(120px, 32%, 270px) minmax(0, 1fr);
+  content-visibility: auto;
+  border-bottom: 1px solid var(--line);
+}
+
+.blame-by {
+  display: grid;
+  align-content: start;
+  padding: 1px 10px 1px 8px;
+  text-align: start;
+  border: 0;
+  /* Strong for new changes and faint for old ones. */
+  border-inline-start: 4px solid color-mix(in srgb, var(--accent) var(--fresh), transparent);
+  border-radius: 0;
+}
+
+.blame-by:focus-visible {
+  outline-offset: -1px;
+}
+
+.blame-by:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+/* With a single line, only the title fits. */
+.blame-block:not(:has(.blame-lines > li + li)) .blame-by .hint {
+  display: none;
+}
+
+.blame-block.related {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.blame-block.selected {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+  outline-offset: -1px;
+}
+
+.blame-lines {
+  min-width: 0;
+  padding-block: 1px;
+  font-family: var(--vscode-editor-font-family);
+  font-size: var(--vscode-editor-font-size);
+  border-inline-start: 1px solid var(--line);
+}
+
+.blame-lines li {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  gap: 12px;
+}
+
+.blame-lines code {
+  min-height: 1.45em;
+  font-size: 1em;
+  white-space: pre-wrap;
+}
+
 /* Project setup: what it is on the left, what it does here on the right. */
 
 .setup-view {
@@ -835,6 +919,28 @@ summary {
 .setup-problem .codicon {
   margin-top: 2px;
   color: var(--vscode-notificationsWarningIcon-foreground);
+}
+
+.setup-form {
+  display: grid;
+  gap: 10px;
+  max-width: 420px;
+}
+
+.preference {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 8px;
+}
+
+.preference input {
+  margin: 0;
+  accent-color: var(--vscode-button-background);
+}
+
+.preference .hint {
+  grid-column: 2;
 }
 
 .setup-view a {
@@ -1073,7 +1179,7 @@ summary {
 }
 
 /* Leaves room to scroll what a message covers into view. */
-body:has(.notice) :is(.sidebar, .lines-view, .setup-view) {
+body:has(.notice) :is(.sidebar, .lines-view, .setup-view, .blame-view) {
   padding-bottom: 120px;
 }
 
@@ -1562,6 +1668,11 @@ body[data-view='graph'] #root {
   padding: 12px 14px 60px;
   overflow-y: auto;
   border-inline-start: 1px solid var(--vscode-panel-border);
+}
+
+/* Few people need these often, and all buttons at once are a lot to read. */
+.commit-panel details .button-row {
+  padding-top: 8px;
 }
 
 .commit-body {

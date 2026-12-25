@@ -3,16 +3,18 @@ import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import type { Controller } from '../host/controller';
 import { escapeAttribute } from '../host/html';
-import type { LinesTarget } from '../shared/protocol';
+import type { BlameTarget, LinesTarget } from '../shared/protocol';
 
-type ViewKind = 'sidebar' | 'graph' | 'lines' | 'setup';
+type ViewKind = 'sidebar' | 'graph' | 'lines' | 'setup' | 'blame';
+type Target = LinesTarget | BlameTarget;
 
 /** Loads the web app into a sidebar view or an editor tab. */
 export class Views implements vscode.WebviewViewProvider {
   static readonly sidebarId = 'gitUi.sidebar';
   private graph: vscode.WebviewPanel | undefined;
   private setup: vscode.WebviewPanel | undefined;
-  private lines: vscode.WebviewPanel | undefined;
+  /** Every file uses the same tab, so looking at many files doesn’t fill the editor with tabs. */
+  private readonly files: { lines?: vscode.WebviewPanel; blame?: vscode.WebviewPanel } = {};
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -42,17 +44,24 @@ export class Views implements vscode.WebviewViewProvider {
     this.setup.onDidDispose(() => (this.setup = undefined));
   }
 
-  /** Every file uses the same tab, so choosing lines in many files doesn’t fill the editor with tabs. */
   openLines(target: LinesTarget): void {
-    this.lines?.dispose();
-    const panel = this.createPanel('lines', `Lines: ${basename(target.path)}`, target);
-    panel.onDidDispose(() => {
-      if (this.lines === panel) this.lines = undefined;
-    });
-    this.lines = panel;
+    this.openFile('lines', `Lines: ${basename(target.path)}`, target);
   }
 
-  private createPanel(kind: ViewKind, title: string, target?: LinesTarget): vscode.WebviewPanel {
+  openBlame(target: BlameTarget): void {
+    this.openFile('blame', `Who changed: ${basename(target.path)}`, target);
+  }
+
+  private openFile(kind: 'lines' | 'blame', title: string, target: Target): void {
+    this.files[kind]?.dispose();
+    const panel = this.createPanel(kind, title, target);
+    panel.onDidDispose(() => {
+      if (this.files[kind] === panel) delete this.files[kind];
+    });
+    this.files[kind] = panel;
+  }
+
+  private createPanel(kind: ViewKind, title: string, target?: Target): vscode.WebviewPanel {
     const panel = vscode.window.createWebviewPanel(`gitUi.${kind}`, title, vscode.ViewColumn.Active, {
       // The setup page reads a lot after every change, so it starts over instead of staying up to date unseen.
       retainContextWhenHidden: kind !== 'setup',
@@ -63,7 +72,7 @@ export class Views implements vscode.WebviewViewProvider {
     return panel;
   }
 
-  private attach(webview: vscode.Webview, kind: ViewKind, target?: LinesTarget): () => void {
+  private attach(webview: vscode.Webview, kind: ViewKind, target?: Target): () => void {
     const dist = vscode.Uri.joinPath(this.extensionUri, 'dist');
     webview.options = { enableScripts: true, localResourceRoots: [dist] };
     const post = (message: unknown) => void webview.postMessage(message);
@@ -77,7 +86,7 @@ export class Views implements vscode.WebviewViewProvider {
   }
 }
 
-function page(webview: vscode.Webview, dist: vscode.Uri, kind: ViewKind, target?: LinesTarget): string {
+function page(webview: vscode.Webview, dist: vscode.Uri, kind: ViewKind, target?: Target): string {
   const asset = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(dist, name)).toString();
   const nonce = randomBytes(16).toString('base64');
   // Inline style attributes position rows in the graph. Inline scripts stay blocked.

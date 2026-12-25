@@ -18,6 +18,7 @@ function fakeEditor(folders: string[]) {
     openSetup: vi.fn(async () => undefined),
     openFile: vi.fn(async () => undefined),
     openLines: vi.fn(async () => undefined),
+    openBlame: vi.fn(async () => undefined),
     openFolder: vi.fn(async () => undefined),
     pickRepository: vi.fn(async (repositories) => repositories.at(-1)),
     initRepository: vi.fn(async () => undefined),
@@ -130,6 +131,26 @@ describe('answering a view', () => {
     expect(editor.withProgress).toHaveBeenCalledWith('Fetching…', expect.any(Function));
   });
 
+  it('shows progress for a deleted tag only when the remote takes part', async () => {
+    const { local } = await TestRepo.withRemote();
+    const { controller, ask, editor } = start([local.root]);
+    await local.git('tag', 'one');
+    await local.git('tag', 'two');
+    await local.git('push', '--quiet', 'origin', 'one');
+    await controller.discover();
+    for (const operation of [
+      { type: 'deleteTag', tag: 'two' },
+      { type: 'deleteTag', tag: 'one', onRemote: true },
+    ]) {
+      const planned = await ask('plan', { operation });
+      const result = (planned.ok && planned.result) as PlanResult;
+      const done = await ask('execute', { operation, fingerprint: result.ok ? result.plan.fingerprint : '' });
+      expect(done).toMatchObject({ result: { status: 'done' } });
+    }
+    expect(editor.withProgress.mock.calls.map(([title]) => title)).toEqual(['Deleting the tag…']);
+    expect(await local.git('ls-remote', '--tags', 'origin')).toBe('');
+  });
+
   it('serves history, commits and editor actions', async () => {
     const test = await TestRepo.create();
     const { controller, ask, editor, lastState } = start([test.root]);
@@ -191,6 +212,24 @@ describe('answering a view', () => {
     expect(lastState()).toMatchObject({ repo: { root: second.repo.root } });
     expect(shown().at(-1)).toEqual({ file: 'dir/a.txt' });
     await expect(controller.showFileHistory(join(test.root, '..', 'other.txt'))).rejects.toThrow('isn’t part');
+  });
+
+  it('shows who changed a file in the repository it belongs to', async () => {
+    const [first, second] = [await TestRepo.create(), await TestRepo.create()];
+    const { controller, ask, editor, lastState } = start([first.root, second.root]);
+    await controller.discover();
+    await controller.showBlame(join(second.root, 'README.md'));
+    expect(lastState()).toMatchObject({ repo: { root: second.repo.root } });
+    expect(editor.openBlame).toHaveBeenCalledWith({ root: second.repo.root, path: 'README.md' });
+    await expect(controller.showBlame(join(first.root, '..', 'other.txt'))).rejects.toThrow('isn’t part');
+    expect(editor.openBlame).toHaveBeenCalledTimes(1);
+
+    const commit = await second.git('rev-parse', 'HEAD');
+    expect(await ask('getBlame', { path: 'README.md', commit: null })).toMatchObject({
+      result: { status: 'lines', blocks: [{ commit, first: 1 }] },
+    });
+    const lines = { path: 'README.md', commit, from: 1, to: 1 };
+    expect(await ask('getLineHistory', { lines })).toMatchObject({ result: { commits: [{ oid: commit }], hasMore: false } });
   });
 
   it('serves searches, lines and folders', async () => {

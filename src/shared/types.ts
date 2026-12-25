@@ -249,15 +249,80 @@ export interface Signing {
   ssh: boolean;
 }
 
+/** Who new commits are from. */
+export interface Identity {
+  name: string | null;
+  email: string | null;
+  /** This project has its own, instead of the one for every project. */
+  own: boolean;
+}
+
+/** A server or folder that this repository exchanges commits with. */
+export interface Remote {
+  name: string;
+  /** Without the password, if someone put one in it. */
+  url: string;
+  hasPassword: boolean;
+  /** Where pushes go, when that’s somewhere else. */
+  pushUrl: string | null;
+}
+
+export type PreferenceName = 'rememberConflicts' | 'showOriginal' | 'pruneBranches' | 'pushTags' | 'longPaths';
+
+export interface Preference {
+  name: PreferenceName;
+  enabled: boolean;
+}
+
+export interface DiskSpace {
+  /** Bytes the history takes. */
+  history: number;
+  /** Files and whole folders that Git ignores. Folders end with a slash. */
+  ignored: string[];
+}
+
 /** One part of the setup. A problem with one tool shouldn’t hide the others. */
 export type Section<T> = { ok: true; value: T } | { ok: false; problem: string };
 
 export interface ProjectSetup {
+  identity: Section<Identity>;
+  remotes: Section<Remote[]>;
   submodules: Section<Submodule[]>;
   folders: Section<ShownFolders>;
   largeFiles: Section<LargeFiles>;
   hooks: Section<Hooks>;
   signing: Section<Signing>;
+  preferences: Section<Preference[]>;
+  space: Section<DiskSpace>;
+}
+
+/** Lines next to each other that came with the same commit. */
+export interface BlameBlock {
+  /** Null for lines that aren’t committed yet. */
+  commit: string | null;
+  /** The number of the first line, counting from 1. */
+  first: number;
+  lines: string[];
+  /** Where these lines were in the file as that commit left it. */
+  original: { path: string; first: number };
+  /** The version of the file before that commit, or null when the commit created it. */
+  previous: FileVersion | null;
+}
+
+export interface FileVersion {
+  path: string;
+  commit: string;
+}
+
+/** Who changed each line of a file last. */
+export type Blame =
+  | { status: 'lines'; blocks: BlameBlock[]; commits: Record<string, Omit<CommitSummary, 'parents'>> }
+  | { status: 'unsupported'; reason: string };
+
+/** Some lines of a file, as they are in a commit. */
+export interface LineRange extends FileVersion {
+  from: number;
+  to: number;
 }
 
 export type SearchKind = 'message' | 'text' | 'file';
@@ -319,8 +384,17 @@ export interface RebaseItem {
 
 export type BisectAnswer = 'good' | 'bad' | 'skip';
 
-export type MergeStrategy = 'auto' | 'no-ff' | 'ff-only' | 'squash';
+/** `rebase` puts your own commits on top instead of merging. */
+export type MergeStrategy = 'auto' | 'no-ff' | 'ff-only' | 'squash' | 'rebase';
 export type PullStrategy = 'merge' | 'rebase' | 'ff-only';
+
+/**
+ * What happens to changes when a branch moves to another commit.
+ * staged, unstaged: files stay as they are, and the difference shows up as changes.
+ * uncommitted:      files change too, but keep edits that aren’t committed.
+ * nothing:          files end up exactly as in the commit.
+ */
+export type KeepChanges = 'staged' | 'unstaged' | 'uncommitted' | 'nothing';
 
 export type OperationRequest =
   | { type: 'stage'; paths: string[] }
@@ -336,6 +410,7 @@ export type OperationRequest =
   | { type: 'renameBranch'; from: string; to: string }
   | { type: 'deleteBranch'; branch: string; force: boolean }
   | { type: 'merge'; source: string; strategy: MergeStrategy }
+  | { type: 'moveBranch'; commit: string; keep: KeepChanges }
   | { type: 'revert'; commit: string }
   | { type: 'cherryPick'; commit: string }
   /** Rewrites every commit after `base`, or the whole branch when it’s null. Oldest first. */
@@ -371,6 +446,21 @@ export type OperationRequest =
   | { type: 'toggleHook'; name: string; enabled: boolean }
   | { type: 'startSigning'; format: KeyFormat; key: string; everywhere: boolean }
   | { type: 'stopSigning' }
+  /** Without a message, the tag is only a name. */
+  | { type: 'createTag'; name: string; commit: string; message: string }
+  /** `onRemote` is only there when the repository has a remote. */
+  | { type: 'deleteTag'; tag: string; onRemote?: boolean }
+  | { type: 'pushTag'; tag: string }
+  | { type: 'addRemote'; name: string; url: string }
+  /** Changes the name, the address or both. */
+  | { type: 'editRemote'; remote: string; name: string; url: string }
+  | { type: 'removeRemote'; remote: string }
+  /** Named with its remote, such as origin/topic. */
+  | { type: 'deleteRemoteBranch'; branch: string }
+  | { type: 'setIdentity'; name: string; email: string; everywhere: boolean }
+  | { type: 'setPreference'; name: PreferenceName; enabled: boolean }
+  | { type: 'optimize' }
+  | { type: 'deleteIgnored'; paths: string[] }
   | { type: 'resolve'; paths: string[]; side: 'ours' | 'theirs' }
   /** Brings back files as they were before a recorded action. */
   | { type: 'restoreFiles'; entry: string; paths: string[] }

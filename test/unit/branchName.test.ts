@@ -55,3 +55,18 @@ describe('branchNameConflict', () => {
     expect(branchNameConflict(name, ['main', 'release/1.0'])).toContain(reason);
   });
 });
+
+describe('names of other things', () => {
+  it('speak about what they name', () => {
+    expect(branchNameProblem('', 'tag')).toBe('Enter a tag name.');
+    expect(branchNameProblem('a..b', 'tag')).toBe('Tag names can’t contain two dots in a row.');
+    expect(branchNameProblem('.a', 'tag')).toBe('No part of a tag name can start with a dot.');
+    expect(branchNameConflict('v1', ['V1'], 'tag')).toContain('upper and lower case');
+    expect(branchNameConflict('v1/a', ['v1'], 'tag')).toContain('existing tag “v1”');
+  });
+
+  it('allow slashes in tags, but not in remotes', () => {
+    expect(branchNameProblem('release/1.0', 'tag')).toBeNull();
+    expect(branchNameProblem('team/origin', 'remote')).toBe('Remote names can’t contain a slash.');
+  });
+});

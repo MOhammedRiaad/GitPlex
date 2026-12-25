@@ -113,6 +113,11 @@
         "category": "Git UI"
       },
       {
+        "command": "gitUi.blame",
+        "title": "Show Who Changed Each Line",
+        "category": "Git UI"
+      },
+      {
         "command": "gitUi.openSetup",
         "title": "Open Project Setup",
         "category": "Git UI",
@@ -173,6 +178,18 @@
           "command": "gitUi.fileHistory",
           "when": "resourceScheme == file && !explorerResourceIsRoot",
           "group": "4_timeline@9"
+        },
+        {
+          "command": "gitUi.blame",
+          "when": "resourceScheme == file && !explorerResourceIsFolder",
+          "group": "4_timeline@10"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "gitUi.blame",
+          "when": "resourceScheme == file",
+          "group": "4_timeline@10"
         }
       ]
     },

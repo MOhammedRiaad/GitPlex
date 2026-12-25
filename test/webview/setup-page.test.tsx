@@ -10,6 +10,10 @@ const ssh: SigningKey = { format: 'ssh', key: '/home/ada/.ssh/id.pub', label: 'i
 const gpg: SigningKey = { format: 'openpgp', key: 'A'.repeat(40), label: 'Ada <ada@example.com>' };
 
 const empty: ProjectSetup = {
+  identity: ok({ name: 'Ada', email: 'ada@example.com', own: false }),
+  remotes: ok([]),
+  preferences: ok([]),
+  space: ok({ history: 2_500_000, ignored: [] }),
   submodules: ok([]),
   folders: ok({ active: false, ownPatterns: false, chosen: [], available: [] }),
   largeFiles: ok({ version: '3.8.1', patterns: [], files: 0, placeholders: 0, uploads: 'missing' }),
@@ -17,6 +21,16 @@ const empty: ProjectSetup = {
   signing: ok({ enabled: false, key: null, keys: [], ssh: true }),
 };
 const full: ProjectSetup = {
+  identity: ok({ name: null, email: null, own: false }),
+  remotes: ok([
+    { name: 'origin', url: 'https://ada:•••@example.com/a.git', hasPassword: true, pushUrl: 'https://example.com/push.git' },
+    { name: 'upstream', url: 'https://example.com/b.git', hasPassword: false, pushUrl: null },
+  ]),
+  preferences: ok([
+    { name: 'rememberConflicts', enabled: true },
+    { name: 'pruneBranches', enabled: false },
+  ]),
+  space: ok({ history: 2_500_000, ignored: ['.env', 'build/', 'node_modules/'] }),
   submodules: ok([
     { path: 'libs/a', url: 'https://example.com/a.git', status: 'missing', branch: null, changes: 0 },
     { path: 'libs/b', url: 'https://example.com/b.git', status: 'different', branch: 'main', changes: 2 },
@@ -249,7 +263,7 @@ describe('signing', () => {
   it('starts with a chosen key', async () => {
     const { host, user } = await open();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Key' }), gpg.key);
-    await user.click(screen.getByRole('checkbox', { name: 'In all my projects' }));
+    await user.click(part('Signed commits').getByRole('checkbox', { name: 'In all my projects' }));
     await user.click(screen.getByRole('button', { name: 'Sign my commits' }));
     expect(host.executed()).toEqual([{ type: 'startSigning', format: 'openpgp', key: gpg.key, everywhere: true }]);
   });
