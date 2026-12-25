@@ -8,7 +8,7 @@ import { Icon, IconButton } from './Icon';
 
 const FILTER_FROM = 8;
 
-export function Branches({ repo }: { repo: RepoState }) {
+export function Branches({ repo, expert }: { repo: RepoState; expert: boolean }) {
   const { start, busy } = useOperations();
   const [filter, setFilter] = useState('');
   const matches = (ref: Ref) => ref.name.toLowerCase().includes(filter.trim().toLowerCase());
@@ -20,11 +20,24 @@ export function Branches({ repo }: { repo: RepoState }) {
   const localNames = new Set(all.filter((ref) => ref.kind === 'local').map((ref) => ref.name));
   // Remote branches you already work on are listed under your own.
   const remote = all.filter((ref) => ref.kind === 'remote' && matches(ref) && !localNames.has(withoutRemote(repo, ref)));
+  const upstreams = all.filter((ref) => ref.kind === 'remote');
 
   return (
     <section aria-label="Branches">
       <div className="title-row">
         <h2>Branches</h2>
+        {localNames.size > 1 && (
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            title="Delete branches that you don’t need anymore"
+            onClick={() => void start({ type: 'deleteBranches', branches: [] })}
+          >
+            <Icon name="code:clear-all" />
+            Clean up
+          </button>
+        )}
         <button
           type="button"
           className="link"
@@ -52,6 +65,8 @@ export function Branches({ repo }: { repo: RepoState }) {
             current={isCurrent(ref)}
             head={currentVersion(repo.head)}
             elsewhere={repo.worktrees.find((tree) => tree.branch === ref.name && !tree.current) ?? null}
+            upstreams={expert ? upstreams.map((other) => other.name) : []}
+            sameName={upstreams.find((other) => withoutRemote(repo, other) === ref.name)?.name ?? null}
           />
         ))}
       </ul>
@@ -116,16 +131,23 @@ function LocalBranch({
   current,
   head,
   elsewhere,
+  upstreams,
+  sameName,
 }: {
   branch: Ref;
   current: boolean;
   head: string | null;
   /** Another folder that has this branch open. */
   elsewhere: Worktree | null;
+  /** Remote branches to link it to. */
+  upstreams: readonly string[];
+  /** The remote branch with the same name, which is most often the right one. */
+  sameName: string | null;
 }) {
   const client = useClient();
   const { start, busy, report } = useOperations();
-  const { name, ahead = 0, behind = 0 } = branch;
+  const { name, ahead = 0, behind = 0, upstream, upstreamGone } = branch;
+  const linked = upstream && !upstreamGone ? upstream : null;
   const details = [elsewhere && `open in ${elsewhere.name}`, ahead > 0 && `${ahead} to push`, behind > 0 && `${behind} to pull`].filter(Boolean).join(', ');
   return (
     <li className="row" aria-current={current ? 'true' : undefined}>
@@ -145,6 +167,14 @@ function LocalBranch({
         {details && <span className="row-detail">{details}</span>}
       </button>
       <span className="row-actions">
+        {!current && !elsewhere && linked && behind > 0 && ahead === 0 && (
+          <IconButton
+            icon="pull"
+            label={`Update ${name} without switching to it`}
+            disabled={busy}
+            onClick={() => void start({ type: 'updateBranch', branch: name })}
+          />
+        )}
         {!current && <CompareButton branch={branch} head={head} />}
         {!current && (
           <IconButton
@@ -160,6 +190,14 @@ function LocalBranch({
             label={`Open ${name} in its own folder`}
             disabled={busy}
             onClick={() => void start({ type: 'addWorktree', branch: name, create: false, folder: '' })}
+          />
+        )}
+        {upstreams.length > 0 && (
+          <IconButton
+            icon="code:link"
+            label={`Choose the remote branch for ${name}`}
+            disabled={busy}
+            onClick={() => void start({ type: 'setUpstream', branch: name, upstream: linked ?? sameName }, { upstreams })}
           />
         )}
         <IconButton

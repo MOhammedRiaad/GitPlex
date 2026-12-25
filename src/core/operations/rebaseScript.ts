@@ -65,6 +65,6 @@ export function scriptEnvironment(repo: Repository): Record<string, string> {
   };
 }
 
-function shellQuote(text: string): string {
+export function shellQuote(text: string): string {
   return `'${text.replaceAll("'", "'\\''")}'`;
 }

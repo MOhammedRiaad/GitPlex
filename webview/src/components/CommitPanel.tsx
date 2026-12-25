@@ -158,6 +158,19 @@ export function CommitPanel({
                   Split this commit
                 </button>
               )}
+              {(editable || isHead) && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void start({ type: 'changeAuthor', commit: oid, name: '', email: '', newer: false }, { commits: editable ?? [commit] })
+                  }
+                >
+                  <Icon name="code:account" />
+                  Change the author
+                </button>
+              )}
               {commit.inHead && repo.head.branch && commit.parents.length > 0 && (
                 <button
                   type="button"

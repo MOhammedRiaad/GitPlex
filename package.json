@@ -124,6 +124,11 @@
         "category": "Git UI"
       },
       {
+        "command": "gitUi.cleanUpBranches",
+        "title": "Clean Up Finished Branches",
+        "category": "Git UI"
+      },
+      {
         "command": "gitUi.ignore",
         "title": "Ignore or Stop Tracking",
         "category": "Git UI"

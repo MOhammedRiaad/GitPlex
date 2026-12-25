@@ -21,6 +21,10 @@ First version.
 - Keep ignored files that another branch would replace
 - Ignore files, for everyone or only on your computer, and stop tracking ones that were committed by mistake
 - Move commits from the wrong branch to a new one
+- Copy several commits from another branch at once
+- Change the author of a commit, or of all newer ones from the same person too
+- Delete branches that are merged or gone from the remote, all at once
+- Update a branch from its remote without switching to it, and choose which remote branch it belongs to
 - Save commits or staged changes as a patch, and apply patches from others
 - Recover earlier versions of files, and commits that no branch holds anymore
 - Stage, unstage or discard single lines

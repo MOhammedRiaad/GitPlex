@@ -238,6 +238,27 @@ export interface OlderCommits {
   oldestLocal: string | null;
 }
 
+/** A branch that probably isn’t needed anymore. */
+export interface FinishedBranch {
+  name: string;
+  /**
+   * `merged`: the main branch has all its commits. `same`: it’s at the same commit as the main branch, so
+   * it may just be new. `gone`: the remote deleted it, but it has commits that the main branch doesn’t.
+   */
+  reason: 'merged' | 'same' | 'gone';
+  /** When its latest commit was made, in Unix seconds. */
+  date: number;
+  subject: string;
+}
+
+export interface FinishedBranches {
+  /** The branch that finished work goes to, or null when that isn’t clear. */
+  main: string | null;
+  branches: FinishedBranch[];
+  /** How many other branches still have commits of their own. */
+  others: number;
+}
+
 /** What a patch is made from. `after` is the commit before the first one. Without it, only `last`. */
 export type PatchSource = { staged: true } | { last: string; after: string | null };
 
@@ -474,10 +495,19 @@ export type OperationRequest =
   | { type: 'checkoutCommit'; commit: string }
   | { type: 'renameBranch'; from: string; to: string }
   | { type: 'deleteBranch'; branch: string; force: boolean }
+  | { type: 'deleteBranches'; branches: string[] }
+  /** Gets new commits for a branch that isn’t checked out. */
+  | { type: 'updateBranch'; branch: string }
+  /** `upstream` is a remote branch such as origin/topic, or null for none. */
+  | { type: 'setUpstream'; branch: string; upstream: string | null }
   | { type: 'merge'; source: string; strategy: MergeStrategy }
   | { type: 'moveBranch'; commit: string; keep: KeepChanges }
   | { type: 'revert'; commit: string }
   | { type: 'cherryPick'; commit: string }
+  /** In any order. The oldest one gets copied first. */
+  | { type: 'copyCommits'; commits: string[] }
+  /** With `newer`, also changes the newer commits from the same person. */
+  | { type: 'changeAuthor'; commit: string; name: string; email: string; newer: boolean }
   /** Rewrites every commit after `base`, or the whole branch when it’s null. Oldest first. */
   | { type: 'rebase'; base: string | null; items: RebaseItem[] }
   /** Puts `paths` into a commit of their own, before the rest. Of the files in `lines`, only those lines. */

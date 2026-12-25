@@ -87,6 +87,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     ),
     command('addToCommit', () => startInSidebar({ type: 'addToCommit', commit: '' })),
     command('moveCommits', () => startInSidebar({ type: 'moveCommits', commit: '', name: '' })),
+    command('cleanUpBranches', () => startInSidebar({ type: 'deleteBranches', branches: [] })),
     command('ignore', (uri?: vscode.Uri) =>
       withFile(uri, async (path) => {
         const { type } = await vscode.workspace.fs.stat(vscode.Uri.file(path));

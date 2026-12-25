@@ -33,7 +33,7 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
       <Conflicts repo={repo} beginner={beginner} />
       <Changes repo={repo} beginner={beginner} />
       <Stashes repo={repo} beginner={beginner} />
-      <Branches repo={repo} />
+      <Branches repo={repo} expert={!beginner} />
       <Tags repo={repo} />
       <Worktrees repo={repo} beginner={beginner} />
       <Recover repo={repo} />

@@ -1179,6 +1179,29 @@ summary {
   min-height: 24px;
 }
 
+/* What helps to decide goes on its own line when there’s no room next to the name. */
+.choice-list .checkbox {
+  align-items: flex-start;
+  padding-block: 3px;
+}
+
+.choice-list .checkbox input {
+  flex: none;
+  margin-top: 2px;
+}
+
+.choice-text {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.choice-text > * {
+  min-width: 0;
+}
+
 .split-lines {
   max-height: 260px;
   overflow-y: auto;

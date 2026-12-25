@@ -9,6 +9,10 @@ import { useClient } from './host';
 export interface FormLists {
   commits?: readonly CommitSummary[];
   files?: readonly FileChange[];
+  /** How many older commits aren’t in the list. */
+  more?: number;
+  /** Names of remote branches. */
+  upstreams?: readonly string[];
 }
 
 interface Operations {
@@ -30,6 +34,10 @@ export function useOperations(): Operations {
 const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
   'createBranch',
   'renameBranch',
+  'deleteBranches',
+  'setUpstream',
+  'copyCommits',
+  'changeAuthor',
   'merge',
   'pull',
   'stash',

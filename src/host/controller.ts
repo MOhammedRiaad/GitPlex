@@ -1,10 +1,12 @@
 import { isAbsolute, join, relative } from 'node:path';
 import { GitError } from '../core/git/errors';
+import { readFinishedBranches } from '../core/git/finishedBranches';
 import { hookFile } from '../core/git/hooks';
 import { Repository } from '../core/git/repository';
 import type { GitRunner } from '../core/git/runner';
 import { readComparison } from '../core/git/compare';
 import { readOlderCommits } from '../core/git/olderCommits';
+import { identityFrom, readSettings } from '../core/git/settings';
 import { readSubmodules } from '../core/git/submodules';
 import { listWorktrees } from '../core/git/worktrees';
 import { OperationService, type PreviewSetting } from '../core/operations/service';
@@ -65,6 +67,7 @@ const SLOW_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   fetch: 'Fetching…',
   pull: 'Pulling…',
   push: 'Pushing…',
+  updateBranch: 'Updating the branch…',
   updateSubmodules: 'Downloading repositories…',
   addSubmodule: 'Downloading the repository…',
   downloadLargeFiles: 'Downloading large files…',
@@ -370,6 +373,8 @@ export class Controller {
       getConflict: ({ path }) => session().service.conflict(path),
       getComparison: (versions) => readComparison(session().repository, versions),
       getOlderCommits: () => readOlderCommits(session().repository),
+      getFinishedBranches: () => readFinishedBranches(session().repository),
+      getIdentity: async () => identityFrom(await readSettings(session().repository)),
       getBlame: ({ path, commit }) => session().service.blame(path, commit),
       getLineHistory: ({ lines }) => session().service.lineHistory(lines, MAX_FOUND),
       getSetup: () => session().service.setup(),

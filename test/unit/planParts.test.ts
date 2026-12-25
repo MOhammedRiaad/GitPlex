@@ -199,12 +199,12 @@ describe('paths', () => {
     expect(fitsOneCommand(['a'.repeat(19_000), 'b'.repeat(1_000)])).toBe(false);
   });
 
-  it('clash when one side has a file where the other has a folder', () => {
+  it('clash when one side has a file where the other has a folder', async () => {
     expect(replacement(['a/b/c'], ['a/b'])).toEqual(['a/b', 'a/b/c']);
     expect(replacement(['a'], ['x', 'a/b'])).toEqual(['a', 'a/b']);
     expect(replacement(['a/b'], ['a/c', 'ab', 'a/b.txt'])).toBeNull();
     const path = fc.array(fc.constantFrom('a', 'b', 'c'), { minLength: 1, maxLength: 3 }).map((parts) => parts.join('/'));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(path), fc.array(path), (left, right) => {
         const clashes = left.some((a) => right.some((b) => a.startsWith(`${b}/`) || b.startsWith(`${a}/`)));
         expect(replacement(left, right) !== null).toBe(clashes);

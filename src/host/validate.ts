@@ -70,6 +70,9 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('checkoutCommit'), commit: oid }),
   z.strictObject({ type: z.literal('renameBranch'), from: revision, to: text }),
   z.strictObject({ type: z.literal('deleteBranch'), branch: revision, force: z.boolean() }),
+  z.strictObject({ type: z.literal('deleteBranches'), branches: z.array(revision).max(500) }),
+  z.strictObject({ type: z.literal('updateBranch'), branch: revision }),
+  z.strictObject({ type: z.literal('setUpstream'), branch: revision, upstream: revision.nullable() }),
   z.strictObject({
     type: z.literal('merge'),
     source: revision,
@@ -82,6 +85,8 @@ export const operationSchema = z.discriminatedUnion('type', [
   }),
   z.strictObject({ type: z.literal('revert'), commit: oid }),
   z.strictObject({ type: z.literal('cherryPick'), commit: oid }),
+  z.strictObject({ type: z.literal('copyCommits'), commits: z.array(oid).max(200) }),
+  z.strictObject({ type: z.literal('changeAuthor'), commit: oid, name: text, email: text, newer: z.boolean() }),
   z.strictObject({
     type: z.literal('rebase'),
     base: oid.nullable(),
@@ -193,6 +198,8 @@ const messageSchema = z.discriminatedUnion('method', [
   request('getConflict', z.strictObject({ path })),
   request('getComparison', z.strictObject({ left: revision, right: revision, whole: z.boolean() })),
   request('getOlderCommits', empty),
+  request('getFinishedBranches', empty),
+  request('getIdentity', empty),
   request('getBlame', z.strictObject({ path, commit: oid.nullable() })),
   request('getLineHistory', z.strictObject({ lines: lineRange })),
   request('getSetup', empty),

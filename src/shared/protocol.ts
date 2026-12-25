@@ -5,6 +5,8 @@ import type {
   ConflictFile,
   FileChange,
   FileDiff,
+  FinishedBranches,
+  Identity,
   LineRange,
   LineSide,
   LogPage,
@@ -73,6 +75,9 @@ export interface Methods {
   /** Without `whole`, only what the right side changed since they went separate ways. */
   getComparison: [{ left: string; right: string; whole: boolean }, Comparison];
   getOlderCommits: [Record<string, never>, OlderCommits];
+  getFinishedBranches: [Record<string, never>, FinishedBranches];
+  /** The name and address that new commits get. */
+  getIdentity: [Record<string, never>, Identity];
   /** Without a commit, the file as it is on disk. */
   getBlame: [{ path: string; commit: string | null }, Blame];
   getLineHistory: [{ lines: LineRange }, LogPage];

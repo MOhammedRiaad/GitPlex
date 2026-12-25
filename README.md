@@ -19,6 +19,10 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones. Split a commit that has too much in it, by file or by line, or copy one from another branch.
 - **Fix an older commit.** Forgot something? Stage it and add it to the commit it belongs to. Git UI suggests the one that touched the same lines.
 - **Leave files out.** Tell Git to ignore a file, a kind of file or a folder. If a file with a password was committed by mistake, stop tracking it without deleting it from your computer.
+- **Copy work between branches.** Compare two branches, then choose which commits to copy to yours. They become one action to undo, even if you had to settle conflicts on the way.
+- **Clean up branches.** Git UI lists the ones that are merged, or that were deleted on the remote, and says which still have commits that exist nowhere else. Delete them all at once.
+- **Keep other branches up to date.** Get the newest commits for a branch without switching to it. In expert mode, you can also choose which remote branch it belongs to.
+- **Wrong name or email on your commits?** Change the author of one commit, or of all your newer ones too.
 - **Committed on the wrong branch?** Move your latest commits to a new branch in one step. Your files stay as they are.
 - **Send work without a server.** Save commits or staged changes as a patch file, and apply one that you got. Commits keep their messages and authors.
 - **Move your work onto another branch.** Put your commits on top of a branch (rebase), or move a branch to an earlier commit and choose what happens to the changes (reset).

@@ -336,6 +336,9 @@ export class OperationService {
       if (operation.script) await discardScript(this.repo);
     }
 
+    if (failure !== null && ['copyCommits', 'continue', 'skip'].includes(request.type)) {
+      failure = await this.carryOnCopying(request, failure, signal);
+    }
     if (failure !== null && before) {
       await this.cleanUp(request, operation, before).catch(() => undefined);
     }
@@ -346,7 +349,7 @@ export class OperationService {
       try {
         const after = await this.capture({ before, stays: operation.staysOnDisk ?? [], skip });
         undoable = await this.record(request, operation.label, before, after);
-        unchanged = failure === null && request.type === 'applyPatch' && sameMoment(before, after);
+        unchanged = failure === null && ['applyPatch', 'copyCommits'].includes(request.type) && sameMoment(before, after);
       } catch {
         // The action already ran, so don’t report it as failed. But say that undo doesn’t cover it.
         message += ' Git UI couldn’t save a restore point for it, so you can’t undo this.';
@@ -367,7 +370,30 @@ export class OperationService {
       };
     }
     return (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeEmptyHalf(request, failure) ??
-      describeAdding(request, failure) ?? describePatch(request, failure) ?? describeFailure(failure);
+      describeAdding(request, failure) ?? describePatch(request, failure) ??
+      describeUpdating(request, failure) ?? describeFailure(failure);
+  }
+
+  /**
+   * Git before 2.45 stops a series of copies at a commit that changes nothing here, so skip those. When a
+   * commit can’t even start, for example because of a new file in the way, a new series goes back to the
+   * beginning. Returns what’s left to report.
+   */
+  private async carryOnCopying(request: OperationRequest, error: unknown, signal?: AbortSignal): Promise<unknown> {
+    let failure = error;
+    while (failure instanceof GitError && failure.kind !== 'cancelled') {
+      const [{ conflicted, staged }, inProgress] = await Promise.all([this.repo.status(), this.repo.inProgress()]);
+      if (inProgress !== 'cherry-pick' || conflicted.length + staged.length > 0) return failure;
+      if ((await this.repo.resolve('CHERRY_PICK_HEAD')) === null) {
+        if (request.type === 'copyCommits') await this.repo.run(['cherry-pick', '--abort']);
+        return failure;
+      }
+      failure = await this.repo.run(['cherry-pick', '--skip'], { signal }).then(
+        () => null,
+        (next: unknown) => next,
+      );
+    }
+    return failure;
   }
 
   /** Takes back what the first steps of a failed action did, where they’d leave the user in a strange place. */
@@ -596,6 +622,12 @@ function describePatch(request: OperationRequest, error: unknown): OperationResu
   return request.as === 'commits'
     ? failed('The patch doesn’t fit your files, so nothing changed.', 'Try it as changes instead. Then you can settle the places that don’t fit.', error.stderr)
     : failed('The patch doesn’t fit your files, so nothing changed.', 'It may be for another version of the project. Try it on the branch it was made for.', error.stderr);
+}
+
+/** Git only says that the push or fetch isn’t a fast-forward, and what to do then depends on the branch. */
+function describeUpdating(request: OperationRequest, error: unknown): OperationResult | null {
+  if (request.type !== 'updateBranch' || !(error instanceof GitError) || error.kind !== 'non-fast-forward') return null;
+  return failed(`“${request.branch}” has commits that the remote doesn’t, so it can’t just move forward.`, 'Switch to it, then pull to combine them.', error.stderr);
 }
 
 function describeFailure(error: unknown): OperationResult {

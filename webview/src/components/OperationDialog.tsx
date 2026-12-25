@@ -4,6 +4,7 @@ import { patchLines, timeAgo } from '../lib/format';
 import { ignoreChoices } from '../../../src/shared/ignoreChoices';
 import { useClient } from '../lib/host';
 import type { FormLists } from '../lib/operations';
+import { AuthorForm, CleanUpForm, CopyForm } from './BranchForms';
 import { CommitChoice } from './CommitChoice';
 import { FileChoice, withFile } from './FileChoice';
 import { Icon, type IconName } from './Icon';
@@ -34,6 +35,10 @@ type Planning =
 const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   createBranch: 'Create a branch',
   renameBranch: 'Rename a branch',
+  deleteBranches: 'Clean up branches',
+  setUpstream: 'Link to a remote branch',
+  copyCommits: 'Copy commits',
+  changeAuthor: 'Change the author',
   merge: 'Merge a branch',
   pull: 'Pull',
   stash: 'Stash your changes',
@@ -77,10 +82,15 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   checkoutCommit: 'code:location',
   renameBranch: 'code:edit',
   deleteBranch: 'code:trash',
+  deleteBranches: 'code:clear-all',
+  updateBranch: 'pull',
+  setUpstream: 'code:link',
   merge: 'merge',
   moveBranch: 'move-branch',
   revert: 'revert',
   cherryPick: 'copy-commit',
+  copyCommits: 'copy-commit',
+  changeAuthor: 'code:account',
   rebase: 'edit-commits',
   stash: 'stash',
   applyStash: 'stash',
@@ -257,8 +267,10 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
   );
 }
 
-/** Whether the next step is obviously to tick a file. */
+/** Whether the next step is obviously to tick something. */
 function needsChoice(operation: OperationRequest): boolean {
+  if (operation.type === 'deleteBranches') return operation.branches.length === 0;
+  if (operation.type === 'copyCommits') return operation.commits.length === 0;
   return (operation.type === 'stash' || operation.type === 'splitCommit') && operation.paths?.length === 0;
 }
 
@@ -273,6 +285,8 @@ function startsEmpty(operation: OperationRequest): boolean {
     case 'addHook':
     case 'createTag':
     case 'editRemote':
+    case 'setUpstream':
+    case 'changeAuthor':
       return true;
     case 'addRemote':
       return operation.url === '';
@@ -394,7 +408,7 @@ const KEEP: readonly (readonly [KeepChanges, string])[] = [
 function renderFields(
   operation: OperationRequest,
   expert: boolean,
-  { files = [] }: FormLists,
+  { files = [], commits = [], more = 0, upstreams = [] }: FormLists,
   change: (operation: OperationRequest, silent?: boolean) => void,
 ): ReactNode {
   switch (operation.type) {
@@ -420,6 +434,28 @@ function renderFields(
           label={`New name for ${operation.from}`}
           value={operation.to}
           onChange={(to) => change({ ...operation, to })}
+        />
+      );
+    case 'deleteBranches':
+      return <CleanUpForm operation={operation} onChange={change} />;
+    case 'setUpstream':
+      return (
+        <Choice
+          label={`Remote branch for ${operation.branch}`}
+          value={operation.upstream ?? ''}
+          onChange={(upstream) => change({ ...operation, upstream: upstream || null })}
+          options={[['', 'None'], ...upstreams.map((name) => [name, name] as const)]}
+        />
+      );
+    case 'copyCommits':
+      return <CopyForm operation={operation} commits={commits} more={more} onChange={change} />;
+    case 'changeAuthor':
+      return (
+        <AuthorForm
+          operation={operation}
+          commits={commits}
+          onChange={change}
+          field={(label, value, onChange) => <TextField key={label} label={label} value={value} onChange={onChange} />}
         />
       );
     case 'bisectStart':

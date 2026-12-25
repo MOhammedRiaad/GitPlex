@@ -67,6 +67,12 @@ async function arrivingPaths(repo: Repository, head: string, request: OperationR
       const range = target.parents[0] ? [target.parents[0], target.oid] : ['--root', '--no-commit-id', target.oid];
       return names((await repo.read(['diff-tree', '-r', '-z', '--name-only', '--no-renames', ...range])).stdout);
     }
+    case 'copyCommits': {
+      if (request.commits.length === 0 || !context.copying) return [];
+      const stdin = context.copying.found.map(({ oid }) => `${oid}\n`).join('');
+      const args = ['diff-tree', '--stdin', '-r', '-z', '--root', '--no-commit-id', '--name-only', '--no-renames'];
+      return [...new Set(names((await repo.read(args, { stdin })).stdout))];
+    }
     case 'applyPatch':
       // For changes that don’t become commits, Git refuses by itself.
       return request.as === 'commits' ? (context.patch?.paths ?? []) : [];
@@ -90,6 +96,8 @@ async function passedPaths(repo: Repository, head: string, request: OperationReq
   switch (request.type) {
     case 'rebase':
       return range.length > 0 ? changedSince(...from(request.base ?? undefined)) : [];
+    case 'changeAuthor':
+      return target?.inHead && target.oid !== head ? changedSince(...from(target.parents[0])) : [];
     case 'splitCommit':
       return target?.inHead ? changedSince(...from(target.parents[0])) : [];
     case 'addToCommit': {

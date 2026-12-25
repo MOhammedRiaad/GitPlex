@@ -2,6 +2,7 @@ import type { OperationRequest, PreferenceName } from '../../shared/types';
 import { versionAtLeast } from '../git/parsers';
 import { PREFERENCES } from '../git/settings';
 import type { PlanContext } from './context';
+import { identityProblem } from './planAuthor';
 import { accept, countFiles, type Planned, refuse, step, UNDO_NOT_NEEDED, withPaths } from './planning';
 
 /** Who you are, how Git behaves, and cleaning up. */
@@ -16,9 +17,8 @@ export function planSetIdentity(request: Request<'setIdentity'>, { state, identi
   const { everywhere } = request;
   if (!name) return refuse('Enter your name.');
   if (!email) return refuse('Enter your email address.');
-  // Git uses these to write down where the name ends, and drops them from it.
-  if (/^-|[<>\n\r]/.test(name)) return refuse('Names can’t start with a dash, or contain < or >.');
-  if (/^-/.test(email) || !/^[^\s<>@]+@[^\s<>@]+$/.test(email)) return refuse('That doesn’t look like an email address.');
+  const problem = identityProblem(name, email);
+  if (problem) return refuse(problem);
   const overrides = everywhere ? ['user.name', 'user.email'].filter((setting) => ownSettings.has(setting)) : [];
   const isSame = identity?.name === name && identity.email === email;
   if (isSame && overrides.length === 0 && everywhere !== identity.own) return refuse('That’s what Git uses already.');

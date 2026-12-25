@@ -278,7 +278,16 @@ const tests = {
     assert.equal(git('log', '-1', '--format=%s'), 'Ignore a file');
     assert.equal(readFileSync(join(root, 'secret.txt'), 'utf8'), 'mine\n');
     git('reset', '--quiet', '--keep', start);
-    git('branch', '-D', 'moved');
+    await performWith(ask, { type: 'copyCommits', commits: [commit] });
+    const copied = git('rev-parse', 'HEAD');
+    await performWith(ask, { type: 'changeAuthor', commit: copied, name: 'Somebody Else', email: 'else@example.com', newer: false });
+    assert.equal(git('log', '-1', '--format=%s: %an'), 'Ignore a file: Somebody Else');
+    git('reset', '--quiet', '--keep', start);
+    const { main, others } = await ask('getFinishedBranches', {});
+    assert.equal(main, 'main');
+    assert.ok(others > 0);
+    await performWith(ask, { type: 'deleteBranches', branches: ['moved'] });
+    assert.equal(git('branch', '--list', 'moved'), '');
     rmSync(join(root, 'secret.txt'));
     git('stash', 'pop', '--quiet');
   },

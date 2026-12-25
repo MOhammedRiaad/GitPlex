@@ -14,6 +14,9 @@ import { planStartSigning, planStopSigning } from './planSigning';
 import { planAddSubmodule, planRemoveSubmodule, planUpdateSubmodules } from './planSubmodules';
 import { mindFilesInTheWay } from './filesInTheWay';
 import { planAddToCommit } from './planAddToCommit';
+import { planChangeAuthor } from './planAuthor';
+import { planDeleteBranches, planSetUpstream, planUpdateBranch } from './planBranches';
+import { planCopyCommits } from './planCopyCommits';
 import { planIgnore } from './planIgnore';
 import { planMoveCommits } from './planMoveCommits';
 import { planApplyPatch } from './planPatch';
@@ -94,6 +97,12 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planRename(request.from, request.to, context);
     case 'deleteBranch':
       return planDelete(request.branch, context);
+    case 'deleteBranches':
+      return planDeleteBranches(request, context);
+    case 'updateBranch':
+      return planUpdateBranch(request, context);
+    case 'setUpstream':
+      return planSetUpstream(request, context);
     case 'merge':
       return planMerge(request, context);
     case 'moveBranch':
@@ -102,6 +111,10 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planRevert(request.commit, context);
     case 'cherryPick':
       return planCherryPick(request.commit, context);
+    case 'copyCommits':
+      return planCopyCommits(request, context);
+    case 'changeAuthor':
+      return planChangeAuthor(request, context);
     case 'rebase':
       return planRebase(request, context);
     case 'splitCommit':
@@ -209,6 +222,7 @@ export const SETTINGS_ONLY = [
   'editRemote',
   'removeRemote',
   'deleteRemoteBranch',
+  'setUpstream',
   'setIdentity',
   'setPreference',
 ] as const satisfies readonly OperationRequest['type'][];

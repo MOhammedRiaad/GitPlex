@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { configureGlobal } from 'fast-check';
 
 // Keep the developer's own Git settings, hooks, keys and signing out of the tests.
 const folder = mkdtempSync(join(tmpdir(), 'git-ui-config-'));
@@ -24,3 +25,7 @@ process.env['GIT_CONFIG_NOSYSTEM'] = '1';
 process.env['HOME'] = folder;
 process.env['USERPROFILE'] = folder;
 process.env['GNUPGHOME'] = join(folder, 'gnupg');
+
+// Looking for a smaller example takes minutes with real repositories, and then the test only times out
+// and never says what failed.
+configureGlobal({ endOnFailure: true });

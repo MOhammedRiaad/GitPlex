@@ -26,12 +26,12 @@ async function apply(test: TestRepo, { file, change, text }: Edit) {
  * Undo after one of `requests` puts everything back exactly, from any starting point. Each kind of
  * action has its own test file, because files run side by side and every case starts many processes.
  */
-export function undoesExactly(...requests: OperationRequest[]) {
+export function undoesExactly(...requests: (OperationRequest | ((test: TestRepo) => Promise<OperationRequest>))[]) {
   const numRuns = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 5);
   // A case takes up to 10 seconds on a slow computer. This is only here to notice one that hangs.
   it('puts everything back exactly', { timeout: numRuns * 40_000 }, async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(edit, { maxLength: 6 }), fc.constantFrom(...requests), async (edits, request) => {
+      fc.asyncProperty(fc.array(edit, { maxLength: 6 }), fc.constantFrom(...requests), async (edits, choice) => {
         const test = await TestRepo.create();
         await test.commitFile('dir/deep.txt', 'deep\n');
         await test.git('switch', '--quiet', '-c', 'side');
@@ -40,6 +40,7 @@ export function undoesExactly(...requests: OperationRequest[]) {
         for (const item of edits) await apply(test, item);
 
         const before = await test.fingerprint();
+        const request = typeof choice === 'function' ? await choice(test) : choice;
         const planned = await test.plan(request);
         fc.pre(planned.ok);
         await test.perform(request);

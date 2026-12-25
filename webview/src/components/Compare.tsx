@@ -83,10 +83,11 @@ function Differences({ repo, left, right }: { repo: RepoState; left: string; rig
   const branch = repo.refs.find((ref) => ref.fullName === right && ref.kind !== 'tag');
   const canMerge = branch !== undefined && left === currentVersion(repo.head) && repo.head.branch !== null && onlyRight.total > 0;
   const canSavePatch = related && onlyRight.total > 0;
+  const canCopy = left === currentVersion(repo.head) && onlyRight.items.some(({ parents }) => parents.length < 2);
   return (
     <div className="compare-body">
       <p>{describe(names, onlyRight.total, onlyLeft.total, related)}</p>
-      {(canMerge || canSavePatch) && (
+      {(canMerge || canCopy || canSavePatch) && (
         <div className="button-row">
           {canMerge && (
             <button
@@ -97,6 +98,22 @@ function Differences({ repo, left, right }: { repo: RepoState; left: string; rig
             >
               <Icon name="merge" />
               Merge {names.right} into {names.left}
+            </button>
+          )}
+          {canCopy && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() =>
+                void start(
+                  { type: 'copyCommits', commits: [] },
+                  { commits: onlyRight.items, more: onlyRight.total - onlyRight.items.length },
+                )
+              }
+            >
+              <Icon name="copy-commit" />
+              Copy commits to {names.left}
             </button>
           )}
           {canSavePatch && (

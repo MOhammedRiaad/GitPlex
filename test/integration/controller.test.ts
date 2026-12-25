@@ -346,6 +346,8 @@ describe('answering a view', () => {
     await controller.showCompare();
     expect(editor.openCompare).toHaveBeenLastCalledWith({ root, left: versions.left, right: versions.left });
     expect(await ask('getOlderCommits')).toMatchObject({ result: { commits: { length: 3 }, suggested: null } });
+    expect(await ask('getFinishedBranches')).toMatchObject({ result: { main: 'main', branches: [], others: 1 } });
+    expect(await ask('getIdentity')).toMatchObject({ result: { name: 'Test User', email: 'test@example.com' } });
 
     await test.perform({ type: 'merge', source: 'other', strategy: 'auto' });
     expect(await ask('getConflict', { path: 'shared.txt' })).toMatchObject({

@@ -167,7 +167,10 @@ export class Repository {
     if (await has('MERGE_HEAD')) return 'merge';
     if (await has('CHERRY_PICK_HEAD')) return 'cherry-pick';
     if (await has('REVERT_HEAD')) return 'revert';
-    return null;
+    // Between two commits of a series, only the list of what’s left says so.
+    const todo = await readFile(join(this.gitDir, 'sequencer/todo'), 'utf8').catch(() => '');
+    if (/^(pick|p) /.test(todo)) return 'cherry-pick';
+    return todo.startsWith('revert ') ? 'revert' : null;
   }
 
   /** Whether commits from a patch are being added. That isn’t something this extension leaves halfway. */
@@ -268,11 +271,11 @@ export class Repository {
   }
 
   /** Commits selected by `revisions`, newest first, with the total even when the list is cut. */
-  async commits(revisions: readonly string[], limit = 20): Promise<{ items: CommitSummary[]; total: number }> {
-    const log = await this.read(['log', '-z', `--format=${LOG_FORMAT}`, `--max-count=${limit + 1}`, ...revisions, '--']);
+  async commits(revisions: readonly string[], limit = 20, stdin?: string): Promise<{ items: CommitSummary[]; total: number }> {
+    const log = await this.read(['log', '-z', `--format=${LOG_FORMAT}`, `--max-count=${limit + 1}`, ...revisions, '--'], { stdin });
     const items = parseLog(log.stdout);
     if (items.length <= limit) return { items, total: items.length };
-    const count = await this.read(['rev-list', '--count', ...revisions, '--']);
+    const count = await this.read(['rev-list', '--count', ...revisions, '--'], { stdin });
     return { items: items.slice(0, limit), total: Number(count.stdout) };
   }
 

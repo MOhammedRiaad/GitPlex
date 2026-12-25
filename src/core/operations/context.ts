@@ -46,6 +46,8 @@ export interface PlanContext {
   unrecoverable: string[];
   /** What happens when a copied commit or a stash is applied, or null when unknown. */
   pick: { conflicts: string[]; changesNothing: boolean } | null;
+  /** The commits to copy, oldest first, and those of them that HEAD already has. */
+  copying: { found: CommitSummary[]; present: ReadonlySet<string> } | null;
   stashFiles: string[];
   /** Commits a rebase would rewrite, oldest first. */
   range: CommitSummary[];
@@ -108,6 +110,7 @@ export function emptyContext(state: RepoState): PlanContext {
     orphans: NO_COMMITS,
     unrecoverable: [],
     pick: null,
+    copying: null,
     stashFiles: [],
     range: [],
     split: null,
@@ -204,6 +207,16 @@ export async function buildContext(
       if (ref) context.orphans = await repo.commits(orphanQuery([ref], state.head.oid));
       break;
     }
+    case 'deleteBranches': {
+      const chosen = new Set(request.branches);
+      const refs = state.refs.filter((ref) => ref.kind === 'local' && chosen.has(ref.name));
+      if (refs.length === 0) break;
+      const kept = state.refs.filter((ref) => ref.kind === 'local' && !chosen.has(ref.name));
+      // Names of many branches don’t fit in a command on Windows, so they go through standard input.
+      const stdin = [...refs.map((ref) => ref.oid), ...kept.map((ref) => `^${ref.oid}`), ''].join('\n');
+      context.orphans = await repo.commits(['--stdin', '--not', '--tags', '--remotes', ...(head ? [head] : [])], 20, stdin);
+      break;
+    }
     case 'deleteTag': {
       const ref = findRef(state, 'tag', request.tag);
       if (ref) context.orphans = await repo.commits(orphanQuery([ref], state.head.oid));
@@ -255,6 +268,9 @@ export async function buildContext(
         context.pick = summary.parents[0] ? await repo.predictPick(head, summary.oid, summary.parents[0]) : null;
       }
       break;
+    case 'copyCommits':
+      if (head && request.commits.length > 0) context.copying = await commitsToCopy(repo, head, request.commits);
+      break;
     case 'applyStash':
     case 'dropStash': {
       const { stash } = request;
@@ -290,6 +306,7 @@ export async function buildContext(
       context.rewritesPublished = details.published;
       break;
     }
+    case 'changeAuthor':
     case 'addToCommit': {
       if (!head || !summary || !context.target!.inHead) break;
       const [newer, published] = await Promise.all([
@@ -375,6 +392,20 @@ async function existingFolder(repo: Repository, path: string): Promise<FolderFac
   return { ...facts, changes: [...new Set(changes)], ignored, inProgress };
 }
 
+async function commitsToCopy(repo: Repository, head: string, commits: readonly string[]): Promise<PlanContext['copying']> {
+  const [{ items }, missing] = await Promise.all([
+    repo.commits(['--ignore-missing', '--no-walk=unsorted', ...commits], commits.length),
+    // Dates can be wrong, so go by which commit builds on which.
+    repo.read(['rev-list', '--topo-order', '--reverse', '--ignore-missing', ...commits, `^${head}`]),
+  ]);
+  const order = new Map(missing.stdout.split('\n').map((oid, index) => [oid, index]));
+  const position = ({ oid }: CommitSummary) => order.get(oid) ?? -1;
+  return {
+    found: items.sort((a, b) => position(a) - position(b)),
+    present: new Set(commits.filter((oid) => !order.has(oid))),
+  };
+}
+
 /** What a commit has under these names, and which of those files are different now. */
 async function readVersion(repo: Repository, commit: string, paths: string[]): Promise<VersionFacts> {
   const env = { GIT_LITERAL_PATHSPECS: '1' };
@@ -421,6 +452,7 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
     case 'splitCommit':
     case 'createTag':
     case 'takeVersion':
+    case 'changeAuthor':
       return request.commit;
     case 'addToCommit':
     case 'moveCommits':
