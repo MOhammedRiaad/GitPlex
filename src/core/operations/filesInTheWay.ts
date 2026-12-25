@@ -74,6 +74,15 @@ async function arrivingPaths(repo: Repository, head: string, request: OperationR
       const args = ['diff-tree', '--stdin', '-r', '-z', '--root', '--no-commit-id', '--name-only', '--no-renames'];
       return [...new Set(names((await repo.read(args, { stdin })).stdout))];
     }
+    case 'revertCommits': {
+      const [plain, merges] = [false, true].map((merge) => context.reverting.filter(({ parents }) => parents.length > 1 === merge));
+      const args = ['diff-tree', '--stdin', '-r', '-z', '--root', '--no-commit-id', '--name-only', '--no-renames'];
+      const changed = plain!.length > 0 ? names((await repo.read(args, { stdin: plain!.map(({ oid }) => `${oid}\n`).join('') })).stdout) : [];
+      const merged = await mapLimit(merges!, 4, async ({ oid, parents }) =>
+        names((await repo.read(['diff-tree', '-r', '-z', '--name-only', '--no-renames', parents[0]!, oid])).stdout),
+      );
+      return [...new Set([...changed, ...merged.flat()])];
+    }
     case 'applyPatch':
       // For changes that don’t become commits, Git refuses by itself.
       return request.as === 'commits' ? (context.patch?.paths ?? []) : [];

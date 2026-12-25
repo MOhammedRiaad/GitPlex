@@ -37,6 +37,8 @@ const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
   'deleteBranches',
   'setUpstream',
   'copyCommits',
+  'revertCommits',
+  'removeFromHistory',
   'combineCommits',
   'goBack',
   'changeAuthor',

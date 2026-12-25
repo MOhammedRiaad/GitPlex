@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GitRunner } from '../../src/core/git/runner';
@@ -24,6 +24,8 @@ function fakeEditor(folders: string[]) {
     openCompare: vi.fn(async () => undefined),
     openFolder: vi.fn(async () => undefined),
     saveFile: vi.fn(async () => undefined),
+    pickArchive: vi.fn(async (): Promise<string | undefined> => undefined),
+    showSaved: vi.fn(),
     pickPatch: vi.fn(async (): Promise<string | undefined> => undefined),
     pickRepository: vi.fn(async (repositories) => repositories.at(-1)),
     initRepository: vi.fn(async () => undefined),
@@ -393,6 +395,37 @@ describe('answering a view', () => {
     await writeFile(file, 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-hello\n+bye\n');
     await controller.startPatch(file);
     expect(opened()).toEqual({ type: 'applyPatch', file, as: 'changes' });
+  });
+
+  it('saves a version as a zip file, and plans to remove a file from the history', async () => {
+    const test = await TestRepo.create();
+    const { controller, ask, editor, messages } = start([test.root]);
+    await controller.discover();
+    await ask('getState');
+    const commit = await test.git('rev-parse', 'HEAD');
+    await test.commitFile('a.txt', 'a\n');
+    // Closing the dialog is fine.
+    expect(await ask('saveArchive', { commit })).toMatchObject({ ok: true });
+    expect(editor.showSaved).not.toHaveBeenCalled();
+    const target = join(await temporaryFolder(), 'x.zip');
+    editor.pickArchive.mockResolvedValue(target);
+    await ask('saveArchive', { commit });
+    expect(editor.pickArchive).toHaveBeenLastCalledWith(`project-${commit.slice(0, 7)}.zip`, test.repo.root);
+    expect(editor.showSaved).toHaveBeenCalledExactlyOnceWith(target);
+    expect((await readFile(target)).subarray(0, 2).toString()).toBe('PK');
+    await controller.saveArchive();
+    expect(editor.showSaved).toHaveBeenCalledTimes(2);
+    editor.withProgress.mockImplementationOnce((_title, task) => task(AbortSignal.abort()));
+    expect(await ask('saveArchive', { commit })).toMatchObject({ ok: true });
+    expect(await ask('saveArchive', { commit: '1'.repeat(40) })).toMatchObject({ ok: false });
+    expect(editor.showSaved).toHaveBeenCalledTimes(2);
+
+    expect(await ask('getPeople')).toMatchObject({ ok: true, result: [] });
+    await controller.startRemoving(join(test.root, 'config', 'a.env'));
+    expect(messages.flatMap((message) => (message.kind === 'openOperation' ? [message.operation] : [])).at(-1)).toEqual({ type: 'removeFromHistory', path: 'config/a.env', ignore: true });
+    const empty = start([(await TestRepo.create({ commit: false })).root]);
+    await empty.controller.discover();
+    await expect(empty.controller.saveArchive()).rejects.toThrow('nothing to save yet');
   });
 
   it('compares with what’s on the remote, without a branch, and not before the first commit', async () => {

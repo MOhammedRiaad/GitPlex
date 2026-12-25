@@ -144,6 +144,16 @@
         "category": "Git UI"
       },
       {
+        "command": "gitUi.removeFromHistory",
+        "title": "Remove a File from the History",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.saveArchive",
+        "title": "Save the Project as a Zip File",
+        "category": "Git UI"
+      },
+      {
         "command": "gitUi.fileHistory",
         "title": "Show File History",
         "category": "Git UI"
@@ -244,6 +254,11 @@
           "command": "gitUi.ignore",
           "when": "resourceScheme == file && !explorerResourceIsRoot",
           "group": "7_modification@9"
+        },
+        {
+          "command": "gitUi.removeFromHistory",
+          "when": "resourceScheme == file && !explorerResourceIsRoot",
+          "group": "7_modification@10"
         },
         {
           "command": "gitUi.applyPatch",

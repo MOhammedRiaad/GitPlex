@@ -1,10 +1,10 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import type { KeepChanges, OperationPlan, OperationRequest } from '../../../src/shared/types';
+import type { KeepChanges, MergeStrategy, OperationPlan, OperationRequest } from '../../../src/shared/types';
 import { patchLines, timeAgo } from '../lib/format';
 import { ignoreChoices } from '../../../src/shared/ignoreChoices';
 import { useClient } from '../lib/host';
 import type { FormLists } from '../lib/operations';
-import { AuthorForm, CleanUpForm, CopyForm } from './BranchForms';
+import { AuthorForm, CleanUpForm, CopyForm, RevertForm } from './BranchForms';
 import { CommitChoice } from './CommitChoice';
 import { FileChoice, withFile } from './FileChoice';
 import { Icon, type IconName } from './Icon';
@@ -38,6 +38,8 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   deleteBranches: 'Clean up branches',
   setUpstream: 'Link to a remote branch',
   copyCommits: 'Copy commits',
+  revertCommits: 'Revert commits',
+  removeFromHistory: 'Remove a file from the history',
   combineCommits: 'Combine commits',
   goBack: 'Go back to an earlier version',
   changeAuthor: 'Change the author',
@@ -92,6 +94,8 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   merge: 'merge',
   moveBranch: 'move-branch',
   revert: 'revert',
+  revertCommits: 'revert',
+  removeFromHistory: 'code:eraser',
   cherryPick: 'copy-commit',
   copyCommits: 'copy-commit',
   combineCommits: 'combine-commits',
@@ -187,7 +191,8 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
           (error: Error) => current && setPlanning({ status: 'refused', problem: error.message }),
         );
       },
-      operation === initial ? 0 : 150,
+      // Looking through the whole history takes longer, so don’t do it for every letter.
+      operation === initial ? 0 : operation.type === 'removeFromHistory' ? 600 : 150,
     );
     return () => {
       current = false;
@@ -206,13 +211,24 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
   const shown = planning.status === 'planned' ? planning.plan : null;
   const danger = shown?.risk === 'danger';
   const fields =
-    operation.type === 'rebase' ? (
+    initial.type === 'removeFromHistory' && operation.type === 'removeFromHistory' ? (
+      <>
+        {initial.path === '' && (
+          <>
+            <TextField label="File or folder" value={operation.path} onChange={(path) => change({ ...operation, path })} />
+            <p className="hint">From the top of the project, such as config/secret.env. It doesn’t have to be there anymore.</p>
+          </>
+        )}
+        <Checkbox label="Ignore it from now on" checked={operation.ignore} onChange={(ignore) => change({ ...operation, ignore })} />
+      </>
+    ) : operation.type === 'rebase' ? (
       <RebaseEditor operation={operation} commits={lists.commits ?? []} onChange={change} />
     ) : form ? (
       renderFields(operation, expert, lists, change)
     ) : null;
   // A form with only a checkbox has nothing to type, so Enter can confirm it.
-  const takesFocus = fields !== null && operation.type !== 'applyStash' && operation.type !== 'getFullHistory';
+  const onlyCheckbox = ['applyStash', 'getFullHistory'].includes(operation.type) || (initial.type === 'removeFromHistory' && initial.path !== '');
+  const takesFocus = fields !== null && !onlyCheckbox;
   // Don't complain about an empty name before anything was typed.
   const showProblem = planning.status === 'refused' && !needsChoice(operation) && (edited || !startsEmpty(initial));
 
@@ -231,6 +247,10 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
         onSubmit={(event) => {
           event.preventDefault();
           if (shown && !busy) onConfirm(operation, shown);
+        }}
+        onKeyDown={(event) => {
+          // Enter in a text field sends the form, and that’s too easy for something risky.
+          if (danger && event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault();
         }}
       >
         <h1 id={titleId}>
@@ -282,6 +302,7 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
 function needsChoice(operation: OperationRequest): boolean {
   if (operation.type === 'deleteBranches') return operation.branches.length === 0;
   if (operation.type === 'copyCommits') return operation.commits.length === 0;
+  if (operation.type === 'revertCommits') return operation.commits.length === 0;
   return (operation.type === 'stash' || operation.type === 'splitCommit') && operation.paths?.length === 0;
 }
 
@@ -300,6 +321,8 @@ function startsEmpty(operation: OperationRequest): boolean {
     case 'setUpstream':
     case 'changeAuthor':
       return true;
+    case 'removeFromHistory':
+      return operation.path === '';
     case 'addRemote':
       return operation.url === '';
     case 'addWorktree':
@@ -417,6 +440,9 @@ const KEEP: readonly (readonly [KeepChanges, string])[] = [
   ['staged', 'All my files as they are, staged (soft)'],
 ];
 
+/** The others don’t bring both sides together. */
+const canPrefer = (strategy: MergeStrategy) => strategy !== 'rebase' && strategy !== 'ff-only';
+
 function renderFields(
   operation: OperationRequest,
   expert: boolean,
@@ -461,6 +487,8 @@ function renderFields(
       );
     case 'copyCommits':
       return <CopyForm operation={operation} commits={commits} more={more} onChange={change} />;
+    case 'revertCommits':
+      return <RevertForm operation={operation} commits={commits} onChange={change} />;
     case 'changeAuthor':
       return (
         <AuthorForm
@@ -694,18 +722,38 @@ function renderFields(
       );
     case 'merge':
       return (
-        <Choice
-          label="How to combine"
-          value={operation.strategy}
-          onChange={(strategy) => change({ ...operation, strategy })}
-          options={[
-            ['auto', 'Let Git decide'],
-            ['no-ff', 'Always create a merge commit'],
-            ['squash', 'Combine everything into one change (squash)'],
-            ['rebase', 'Put my commits on top instead (rebase)'],
-            ...(expert ? ([['ff-only', 'Fast-forward only']] as const) : []),
-          ]}
-        />
+        <>
+          <Choice
+            label="How to combine"
+            value={operation.strategy}
+            onChange={(strategy) => {
+              const { prefer, ...rest } = operation;
+              change({ ...rest, strategy, ...(prefer && canPrefer(strategy) ? { prefer } : {}) });
+            }}
+            options={[
+              ['auto', 'Let Git decide'],
+              ['no-ff', 'Always create a merge commit'],
+              ['squash', 'Combine everything into one change (squash)'],
+              ['rebase', 'Put my commits on top instead (rebase)'],
+              ...(expert ? ([['ff-only', 'Fast-forward only']] as const) : []),
+            ]}
+          />
+          {expert && canPrefer(operation.strategy) && (
+            <Choice
+              label="If both changed the same lines"
+              value={operation.prefer ?? 'ask'}
+              onChange={(choice) => {
+                const { type, source, strategy } = operation;
+                change({ type, source, strategy, ...(choice === 'ask' ? {} : { prefer: choice }) });
+              }}
+              options={[
+                ['ask', 'Ask me about each place'],
+                ['ours', 'Always keep my version (ours)'],
+                ['theirs', `Always take the version from ${operation.source} (theirs)`],
+              ]}
+            />
+          )}
+        </>
       );
     case 'pull':
       return (

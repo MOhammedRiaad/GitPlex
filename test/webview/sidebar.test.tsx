@@ -53,6 +53,15 @@ describe('syncing', () => {
     expect(host.sent('plan')[0]!.operation).toEqual({ type: 'push', force: true });
   });
 
+  it('leads everyone to a force push after they changed the history, and not to a pull', async () => {
+    const { host, user } = await open(ready({ head: { ...repoState().head, ahead: 1, behind: 2, replaced: 2 } }));
+    expect(button('Force push')).toHaveClass('waiting');
+    expect(button('Pull 2')).not.toHaveClass('waiting');
+    expect(button('Push 1')).not.toHaveClass('waiting');
+    await user.click(button('Force push'));
+    expect(host.sent('plan')[0]!.operation).toEqual({ type: 'push', force: true });
+  });
+
   it('publishes a branch that isn’t on the remote', async () => {
     await open(ready({ head: { ...repoState().head, upstream: null } }));
     expect(button('Publish branch')).toBeEnabled();

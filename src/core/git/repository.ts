@@ -4,6 +4,7 @@ import type {
   CommitDetails,
   CommitSummary,
   FileChange,
+  HeadState,
   InProgressKind,
   LogPage,
   Ref,
@@ -327,6 +328,29 @@ export class Repository {
     const { stdout } = await this.read(['rev-list', '--left-right', '--count', `${ours}...${theirs}`, '--']);
     const [ahead, behind] = stdout.trim().split('\t');
     return { ahead: Number(ahead), behind: Number(behind) };
+  }
+
+  /**
+   * Of the commits that only the remote has, how many this branch had before its history changed. Pulling would
+   * bring those back. Versions that were taken back, such as a pull that was undone, don’t count, because their
+   * commits can be somebody else’s.
+   */
+  async replaced({ branch, upstream, upstreamGone, behind, oid }: HeadState, refs: readonly Ref[]): Promise<number> {
+    const remote = refs.find((ref) => ref.kind !== 'tag' && ref.name === upstream);
+    if (!branch || !oid || upstreamGone || behind === 0 || !remote) return 0;
+    const log = await this.read(['log', '--walk-reflogs', '--max-count=200', '--format=%H%x00%gs', `refs/heads/${branch}`, '--'], { okCodes: [0, 128] });
+    const versions: string[] = [];
+    let left = '';
+    // Newest first. Each entry says how the branch got there, so it’s also how it left the next one.
+    for (const [index, line] of log.stdout.split('\n').filter(Boolean).entries()) {
+      const [version = '', how = ''] = line.split('\0');
+      if (index > 0 && !/^(?:git-ui: undo |reset: |branch: Reset )/.test(left)) versions.push(version);
+      left = how;
+    }
+    if (log.code !== 0 || versions.length === 0) return 0;
+    const stdin = [remote.oid, ...new Set([oid, ...versions])].map((item, index) => `${index === 0 ? '' : '^'}${item}\n`).join('');
+    const { stdout } = await this.read(['rev-list', '--count', '--ignore-missing', '--stdin'], { stdin });
+    return Math.max(0, behind - Number(stdout));
   }
 
   async commit(oid: string): Promise<CommitDetails> {

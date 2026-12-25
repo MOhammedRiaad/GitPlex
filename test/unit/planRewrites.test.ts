@@ -89,6 +89,8 @@ describe('the oldest commit of a copy without the others', () => {
     expect(problem({ type: 'revert', commit: OID('c') }, {}, { target: first, cutOff })).toContain(said);
     expect(problem({ type: 'revert', commit: OID('c') }, {}, { target: first })).toBeNull();
     expect(problem({ type: 'uncommit' }, {}, { headCommit: { ...first, published: true }, cutOff })).toContain(said);
+    expect(problem({ type: 'revertCommits', commits: [OID('b'), OID('c')] }, {}, { reverting: [commit({ oid: OID('b') }), first], cutOff })).toContain(said);
+    expect(problem({ type: 'revertCommits', commits: [OID('b')] }, {}, { reverting: [commit({ oid: OID('b') })], cutOff })).toBeNull();
     expect(problem({ type: 'createTag', name: 'v1', commit: OID('c'), message: '' }, {}, { target: first, cutOff })).toBeNull();
     expect(problem({ type: 'commit', message: 'x', amend: false, all: false }, { staged: [file('a')] }, { headCommit: { ...first, published: true }, cutOff })).toBeNull();
     expect(problem({ type: 'copyCommits', commits: [OID('c')] }, {}, { copying: null, cutOff })).not.toContain(said);

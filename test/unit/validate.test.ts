@@ -75,6 +75,11 @@ describe('operation messages', () => {
     { type: 'copyCommits', commits: [OID('a'), OID('b')] },
     { type: 'changeAuthor', commit: OID('a'), name: '', email: '', newer: true },
     { type: 'merge', source: 'a', strategy: 'squash' },
+    { type: 'merge', source: 'a', strategy: 'auto', prefer: 'ours' },
+    { type: 'revertCommits', commits: [] },
+    { type: 'revertCommits', commits: [OID('a'), OID('b')] },
+    { type: 'removeFromHistory', path: '../typed by hand', ignore: true },
+    { type: 'commit', message: 'x', amend: false, all: false, coAuthors: [{ name: 'A', email: 'a@b' }] },
     { type: 'revert', commit: 'a'.repeat(64) },
     { type: 'cherryPick', commit: OID('a') },
     { type: 'combineCommits', commit: OID('a'), message: 'One\n\nMore' },
@@ -103,6 +108,10 @@ describe('operation messages', () => {
   });
 
   it.each([
+    ['another way to win a merge', { type: 'merge', source: 'a', strategy: 'auto', prefer: 'renormalize' }],
+    ['reverting a name', { type: 'revertCommits', commits: ['HEAD'] }],
+    ['a null byte in the history', { type: 'removeFromHistory', path: 'a\0', ignore: false }],
+    ['a co-author with more to say', { type: 'commit', message: 'x', amend: false, all: false, coAuthors: [{ name: 'A', email: 'a@b', role: 'x' }] }],
     ['combining from a name', { type: 'combineCommits', commit: 'HEAD~3', message: 'x' }],
     ['going back to a name', { type: 'goBack', commit: '--hard', message: 'x' }],
     ['a stashed file outside', { type: 'takeStashed', stash: OID('a'), paths: ['../a'] }],

@@ -95,6 +95,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
         await controller.startIgnoring(path, type === vscode.FileType.Directory);
       }),
     ),
+    command('removeFromHistory', async (uri?: vscode.Uri) => {
+      if (!uri) return startInSidebar({ type: 'removeFromHistory', path: '', ignore: true });
+      await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
+      await withFile(uri, (path) => controller.startRemoving(path));
+    }),
+    command('saveArchive', () => controller.saveArchive().catch((error: Error) => vscode.window.showInformationMessage(error.message))),
     command('applyPatch', async (uri?: vscode.Uri) => {
       if (uri && uri.scheme !== 'file') {
         await vscode.window.showInformationMessage('Choose a patch file on disk.');

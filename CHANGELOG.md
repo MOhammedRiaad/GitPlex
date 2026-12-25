@@ -10,6 +10,7 @@ First version.
 - Fetch, pull, push, publish and safe force push
 - Preview with the exact Git command before an action runs
 - Undo and redo for actions on your computer
+- Notice when you changed commits that are already pushed, and lead to a force push instead of a pull that brings them back
 - Help with conflicts in merges, rebases, cherry-picks and reverts
 - Stash all changes or only some files, bring them back and delete them, with undo for each
 - See what's in a stash, get single files out of it, or bring it back on a new branch
@@ -25,6 +26,11 @@ First version.
 - Ignore files, for everyone or only on your computer, and stop tracking ones that were committed by mistake
 - Move commits from the wrong branch to a new one
 - Copy several commits from another branch at once
+- Revert several commits at once, or everything since a commit
+- Remove a file or folder from the whole history, such as a password or a huge file, with undo
+- Choose whose lines win when a merge has conflicts
+- Name the people who worked on a commit with you (co-authors)
+- Save any version of the project as a zip file
 - Change the author of a commit, or of all newer ones from the same person too
 - Delete branches that are merged or gone from the remote, all at once
 - Update a branch from its remote without switching to it, and choose which remote branch it belongs to

@@ -81,6 +81,22 @@ export function CopyForm({ operation, onChange, commits, more }: Form<'copyCommi
   );
 }
 
+/** A commit and everything after it, to leave out what should stay. */
+export function RevertForm({ operation, onChange, commits }: Form<'revertCommits'> & { commits: readonly CommitSummary[] }) {
+  return (
+    <ChoiceList
+      label="Commits to revert"
+      items={commits.map(({ oid, subject, author, date, parents }) => ({
+        id: oid,
+        name: subject || '(no message)',
+        detail: `${parents.length > 1 ? 'merge, ' : ''}${author}, ${timeAgo(date)}`,
+      }))}
+      chosen={operation.commits}
+      onChange={(chosen) => onChange({ ...operation, commits: chosen })}
+    />
+  );
+}
+
 /** Starts with your own name and address, because they’re usually what’s missing in the commit. */
 export function AuthorForm({
   operation,

@@ -115,6 +115,22 @@ export class VsCodeEditor implements Editor {
     void vscode.window.showInformationMessage(`Saved ${basename(target.fsPath)}. Anyone with the project can apply it.`);
   }
 
+  async pickArchive(name: string, root: string): Promise<string | undefined> {
+    const target = await vscode.window.showSaveDialog({
+      title: 'Save as a zip file',
+      defaultUri: vscode.Uri.joinPath(vscode.Uri.file(root), '..', name),
+      filters: { 'Zip files': ['zip'] },
+    });
+    return target?.fsPath;
+  }
+
+  showSaved(path: string): void {
+    const show = 'Show in Folder';
+    void vscode.window.showInformationMessage(`Saved ${basename(path)}.`, show).then((choice) => {
+      if (choice === show) void vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(path));
+    });
+  }
+
   async pickPatch(): Promise<string | undefined> {
     const files = await vscode.window.showOpenDialog({
       title: 'Choose a patch',

@@ -7,6 +7,8 @@ export interface FileAction {
   icon: IconName;
   /** Completed with the file name, as in “Stage” to “Stage app.ts”. */
   verb: string;
+  /** Goes after the file name. */
+  ending?: string;
   run(file: FileChange): void;
   /** Leaves the action out for files it can’t work on. */
   applies?(file: FileChange): boolean;
@@ -48,7 +50,7 @@ export function FileList({
                   <IconButton
                     key={action.verb}
                     icon={action.icon}
-                    label={`${action.verb} ${name}`}
+                    label={`${action.verb} ${name}${action.ending ? ` ${action.ending}` : ''}`}
                     onClick={() => action.run(file)}
                     disabled={disabled}
                   />

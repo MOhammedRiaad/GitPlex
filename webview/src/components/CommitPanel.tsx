@@ -16,6 +16,7 @@ export function CommitPanel({
   expert,
   lane,
   editable,
+  sinceThen,
   onClose,
   onFileHistory,
 }: {
@@ -27,6 +28,8 @@ export function CommitPanel({
   lane: number;
   /** This commit and the newer ones, newest first, when they can be edited. */
   editable: CommitSummary[] | null;
+  /** The same with merges, and without what came in through them. */
+  sinceThen: CommitSummary[] | null;
   onClose: () => void;
   onFileHistory: (path: string) => void;
 }) {
@@ -170,6 +173,18 @@ export function CommitPanel({
                   Combine from here to now
                 </button>
               )}
+              {sinceThen && sinceThen.length > 1 && (
+                <button
+                  type="button"
+                  className="secondary"
+                  title="Takes back this commit and newer ones, with new commits that do the opposite"
+                  disabled={busy}
+                  onClick={() => void start({ type: 'revertCommits', commits: sinceThen.map((item) => item.oid) }, { commits: sinceThen })}
+                >
+                  <Icon name="revert" />
+                  Revert from here to now
+                </button>
+              )}
               {commit.inHead && !isHead && (
                 <button
                   type="button"
@@ -219,6 +234,16 @@ export function CommitPanel({
                   Save as a patch
                 </button>
               )}
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                title="All files as they were at this commit, without the history"
+                onClick={() => void client.request('saveArchive', { commit: oid }).catch(report)}
+              >
+                <Icon name="code:file-zip" />
+                Save as a zip file
+              </button>
               {commit.inHead && !isHead && repo.staged.length > 0 && (
                 <button
                   type="button"
@@ -325,6 +350,12 @@ export function CommitPanel({
                 verb: 'Get this version of',
                 run: (file) => void start({ type: 'takeVersion', commit: oid, paths: [file.path] }),
                 applies: (file) => file.kind !== 'deleted',
+              },
+              {
+                icon: 'code:eraser',
+                verb: 'Remove',
+                ending: 'from the history',
+                run: (file) => void start({ type: 'removeFromHistory', path: file.path, ignore: true }),
               },
             ]}
             onOpen={(file) =>

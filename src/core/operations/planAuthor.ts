@@ -1,22 +1,9 @@
+import { identityProblem } from '../../shared/people';
 import type { CommitSummary, OperationRequest } from '../../shared/types';
 import { versionAtLeast } from '../git/parsers';
 import { MAX_REBASE, type PlanContext } from './context';
 import { shellQuote } from './rebaseScript';
 import { accept, countCommits, hasTrackedChanges, leftBehind, type Planned, PUBLISHED_WARNING, refuse, shorten, step, UNDO_YES } from './planning';
-
-/** Why Git wouldn’t take this name or address, or null. */
-export function identityProblem(name: string, email: string): string | null {
-  if (!name) return 'Enter a name.';
-  if (!email) return 'Enter an email address.';
-  // Git uses these to write down where the name ends, and drops them from it.
-  // eslint-disable-next-line no-control-regex
-  if (/^-|[<>\u0000-\u001f]/.test(name)) return 'Names can’t start with a dash, or contain < or >.';
-  // Git removes these from the ends of a name, so nothing would be left.
-  if (/^[\s.,:;"\\']+$/.test(name)) return 'A name needs at least one letter.';
-  // eslint-disable-next-line no-control-regex
-  if (/^-|[\u0000-\u001f]/.test(email) || !/^[^\s<>@]+@[^\s<>@]+$/.test(email)) return 'That doesn’t look like an email address.';
-  return null;
-}
 
 /** Corrects who a commit is from, for when Git had the wrong name or address. */
 export function planChangeAuthor(request: Extract<OperationRequest, { type: 'changeAuthor' }>, context: PlanContext): Planned {

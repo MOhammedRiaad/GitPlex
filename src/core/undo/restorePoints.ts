@@ -275,15 +275,10 @@ export class RestorePointStore {
         ...stashes.map((stash) => stash.oid),
       ].filter((oid): oid is string => oid !== null),
     );
-    const { stdout } = await runInternal(this.repo, ['commit-tree', tree, ...[...parents].flatMap((oid) => ['-p', oid])], {
-      stdin: JSON.stringify(metadata),
-      env: {
-        GIT_AUTHOR_NAME: 'Git UI',
-        GIT_AUTHOR_EMAIL: 'git-ui@localhost',
-        GIT_COMMITTER_NAME: 'Git UI',
-        GIT_COMMITTER_EMAIL: 'git-ui@localhost',
-      },
-    });
+    const by = `Git UI <git-ui@localhost> ${Math.floor(Date.now() / 1000)} +0000`;
+    const content = [`tree ${tree}`, ...[...parents].map((oid) => `parent ${oid}`), `author ${by}`, `committer ${by}`, '', JSON.stringify(metadata)].join('\n');
+    // Not commit-tree, which takes parents only as arguments. Windows can’t start a program with thousands of them.
+    const { stdout } = await runInternal(this.repo, ['hash-object', '-t', 'commit', '-w', '--stdin'], { stdin: content });
     const commit = stdout.trim();
     await runInternal(this.repo, ['update-ref', `${RESTORE_REF_PREFIX}${id}`, commit]);
     return commit;

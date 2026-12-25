@@ -35,6 +35,7 @@ import { missingSubmodules } from '../git/submodules';
 import { ABSENT, diffTrees, SUBMODULE } from '../git/trees';
 import { readWorktrees } from '../git/worktrees';
 import { hasPatchCommits, type PatchFile, readPatchFile, writePatch } from '../git/patchFiles';
+import { removeFromHistory } from '../git/pastFile';
 import { resolveContained } from '../git/safePath';
 import { captureMoment, type Moment } from '../undo/moment';
 import {
@@ -124,10 +125,13 @@ export class OperationService {
       missingSubmodules(this.repo).catch(() => []),
       this.points.list(),
     ]);
+    // Only a hint, so never fail because of it.
+    const replaced = await this.repo.replaced(status.head, refs).catch(() => 0);
     return {
       root: this.repo.root,
       name: this.repo.name,
       ...status,
+      ...(replaced > 0 ? { head: { ...status.head, replaced } } : {}),
       refs,
       remotes,
       inProgress,
@@ -306,21 +310,17 @@ export class OperationService {
     const before = operation.restorePoint ? await this.capture({ also: operation.alsoCapture ?? [], skip }) : null;
     let failure: unknown = null;
     try {
-      const { writes } = operation;
-      if (writes) {
-        const base = isAbsolute(writes.path) ? this.repo.commonDir : this.repo.root;
-        const check = await resolveContained(base, writes.path, { noFollowLeaf: true });
-        if (!check.inside) throw new Error('Refusing to write through a link outside the repository.');
-        await mkdir(dirname(check.path), { recursive: true });
-        await writeFile(check.path, writes.content);
-      }
+      const { rebuild } = operation;
+      // Building the history can fail or be cancelled, and then this shouldn’t have changed either.
+      if (rebuild) await removeFromHistory(this.repo, rebuild, signal);
+      if (operation.writes) await this.write(operation.writes);
       const env = await this.environment(request, operation);
       const { okCodes } = operation;
       // This command takes files for edited that were only saved again, or that a merge has just written.
       if (operation.plan.steps.some(({ args }) => args[0] === 'reset' && args.includes('--keep'))) {
         await this.repo.run(['update-index', '-q', '--refresh'], { okCodes: [0, 1] });
       }
-      for (const { args } of operation.plan.steps) {
+      for (const { args } of rebuild ? [] : operation.plan.steps) {
         if (operation.script && args[0] === 'rebase' && args.includes('--interactive')) await prepareScript(this.repo, operation.script);
         const literal = PARTLY_FILE_ACTIONS.has(request.type) && args.includes('--') ? LITERAL_PATHS : {};
         const stdin = args.at(-1) === '-' ? operation.input : undefined;
@@ -343,8 +343,8 @@ export class OperationService {
       if (operation.script) await discardScript(this.repo);
     }
 
-    if (failure !== null && ['copyCommits', 'continue', 'skip'].includes(request.type)) {
-      failure = await this.carryOnCopying(request, failure, signal);
+    if (failure !== null && ['copyCommits', 'revert', 'revertCommits', 'continue', 'skip'].includes(request.type)) {
+      failure = await this.carryOn(request, failure, signal);
     }
     if (failure !== null && before) {
       await this.cleanUp(request, operation, before).catch(() => undefined);
@@ -356,14 +356,15 @@ export class OperationService {
       try {
         const after = await this.capture({ before, stays: operation.staysOnDisk ?? [], skip });
         undoable = await this.record(request, operation.label, before, after);
-        unchanged = failure === null && ['applyPatch', 'copyCommits'].includes(request.type) && sameMoment(before, after);
+        unchanged = failure === null && ['applyPatch', 'copyCommits', 'revert', 'revertCommits'].includes(request.type) && sameMoment(before, after);
       } catch {
         // The action already ran, so don’t report it as failed. But say that undo doesn’t cover it.
         message += ' Git UI couldn’t save a restore point for it, so you can’t undo this.';
       }
     }
     if (unchanged) {
-      return { status: 'done', message: 'You already have these changes, so nothing is different.', undoable };
+      const reason = request.type.startsWith('revert') ? 'These changes are already gone' : 'You already have these changes';
+      return { status: 'done', message: `${reason}, so nothing is different.`, undoable };
     }
     if (failure === null) return { status: 'done', message, undoable };
 
@@ -382,20 +383,26 @@ export class OperationService {
   }
 
   /**
-   * Git before 2.45 stops a series of copies at a commit that changes nothing here, so skip those. When a
+   * Git before 2.45 stops a series of copies at a commit that changes nothing here, and every version does
+   * for reverts, so skip those. When a
    * commit can’t even start, for example because of a new file in the way, a new series goes back to the
    * beginning. Returns what’s left to report.
    */
-  private async carryOnCopying(request: OperationRequest, error: unknown, signal?: AbortSignal): Promise<unknown> {
+  private async carryOn(request: OperationRequest, error: unknown, signal?: AbortSignal): Promise<unknown> {
     let failure = error;
     while (failure instanceof GitError && failure.kind !== 'cancelled') {
       const [{ conflicted, staged }, inProgress] = await Promise.all([this.repo.status(), this.repo.inProgress()]);
-      if (inProgress !== 'cherry-pick' || conflicted.length + staged.length > 0) return failure;
-      if ((await this.repo.resolve('CHERRY_PICK_HEAD')) === null) {
-        if (request.type === 'copyCommits') await this.repo.run(['cherry-pick', '--abort']);
+      // On its own, a revert with nothing to do just ends.
+      const reverts = request.type === 'revert' || request.type === 'revertCommits';
+      if (reverts && inProgress === null && failure.kind === 'nothing-to-commit') return null;
+      if ((inProgress !== 'cherry-pick' && inProgress !== 'revert') || conflicted.length + staged.length > 0) return failure;
+      // A revert that has nothing to do looks the same as one that can’t start, except for what Git says.
+      const isEmpty = inProgress === 'revert' ? failure.kind === 'nothing-to-commit' : (await this.repo.resolve('CHERRY_PICK_HEAD')) !== null;
+      if (!isEmpty) {
+        if (request.type === 'copyCommits' || request.type === 'revertCommits') await this.repo.run([inProgress, '--abort']);
         return failure;
       }
-      failure = await this.repo.run(['cherry-pick', '--skip'], { signal }).then(
+      failure = await this.repo.run([inProgress, '--skip'], { signal }).then(
         () => null,
         (next: unknown) => next,
       );
@@ -422,7 +429,7 @@ export class OperationService {
     const stagedAll = request.type === 'commit' && request.all;
     // Stashing some files unstages the others for a moment.
     const unstaged = request.type === 'stash' && (await this.repo.stashes())[0]?.oid === before.stashes[0]?.oid;
-    if (stagedAll || unstaged) await resetIndex(this.repo, before.indexTree);
+    if (stagedAll || unstaged || request.type === 'removeFromHistory') await resetIndex(this.repo, before.indexTree);
   }
 
   /** What a check said when it stopped an action. Git only passes on its output, without a reason. */
@@ -450,6 +457,14 @@ export class OperationService {
     const continues = request.type === 'continue' || request.type === 'skip';
     if (operation.script || (continues && (await hasActiveScript(this.repo)))) return scriptEnvironment(this.repo);
     return {};
+  }
+
+  private async write({ path, content }: NonNullable<PlannedOperation['writes']>): Promise<void> {
+    const base = isAbsolute(path) ? this.repo.commonDir : this.repo.root;
+    const check = await resolveContained(base, path, { noFollowLeaf: true });
+    if (!check.inside) throw new Error('Refusing to write through a link outside the repository.');
+    await mkdir(dirname(check.path), { recursive: true });
+    await writeFile(check.path, content);
   }
 
   private capture(options: Parameters<typeof captureMoment>[2] = {}): Promise<Moment> {

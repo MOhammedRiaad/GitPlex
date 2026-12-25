@@ -195,7 +195,12 @@ export function Space({ space: { history, ignored } }: { space: DiskSpace }) {
           <Icon name="code:archive" />
           Tidy up the history
         </button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'removeFromHistory', path: '', ignore: true })}>
+          <Icon name="code:eraser" />
+          Remove a file from it
+        </button>
       </div>
+      <p className="hint">Every copy of the project has all files that were ever committed. Remove one that’s too large, or that has a password in it.</p>
       {ignored.length === 0 ? (
         <p className="hint">There are no ignored files.</p>
       ) : (

@@ -42,6 +42,8 @@ export interface HeadState {
   upstream: string | null;
   ahead: number;
   behind: number;
+  /** Of the commits on the remote, how many this branch had before its history changed. Left out when there are none. */
+  replaced?: number;
   /** The upstream is configured but no longer exists. */
   upstreamGone: boolean;
 }
@@ -357,6 +359,12 @@ export interface Signing {
 }
 
 /** Who new commits are from. */
+/** Someone who works on the project. */
+export interface Person {
+  name: string;
+  email: string;
+}
+
 export interface Identity {
   name: string | null;
   email: string | null;
@@ -510,7 +518,7 @@ export type OperationRequest =
   | { type: 'unstage'; paths: string[] }
   | { type: 'discard'; paths: string[] }
   /** `skipHooks` leaves out the checks that would run before it. */
-  | { type: 'commit'; message: string; amend: boolean; all: boolean; skipHooks?: boolean }
+  | { type: 'commit'; message: string; amend: boolean; all: boolean; skipHooks?: boolean; coAuthors?: Person[] }
   | { type: 'uncommit' }
   | { type: 'createBranch'; name: string; startPoint?: string; checkout: boolean }
   | { type: 'switchBranch'; branch: string }
@@ -523,9 +531,14 @@ export type OperationRequest =
   | { type: 'updateBranch'; branch: string }
   /** `upstream` is a remote branch such as origin/topic, or null for none. */
   | { type: 'setUpstream'; branch: string; upstream: string | null }
-  | { type: 'merge'; source: string; strategy: MergeStrategy }
+  /** `prefer` settles conflicts by itself, always with the same side. */
+  | { type: 'merge'; source: string; strategy: MergeStrategy; prefer?: 'ours' | 'theirs' }
   | { type: 'moveBranch'; commit: string; keep: KeepChanges }
   | { type: 'revert'; commit: string }
+  /** Reverts several commits, the newest first. */
+  | { type: 'revertCommits'; commits: string[] }
+  /** Takes a file or folder out of every commit. `ignore` adds a rule so that it doesn’t come back. */
+  | { type: 'removeFromHistory'; path: string; ignore: boolean }
   /** Makes the files the same as in `commit`, with a new commit. */
   | { type: 'goBack'; commit: string; message: string }
   | { type: 'cherryPick'; commit: string }

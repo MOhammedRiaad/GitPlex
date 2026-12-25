@@ -56,7 +56,7 @@ export const operationSchema = z.discriminatedUnion('type', [
   lines.extend({ type: z.literal('stageLines') }),
   lines.extend({ type: z.literal('unstageLines') }),
   lines.extend({ type: z.literal('discardLines') }),
-  z.strictObject({ type: z.literal('commit'), message: text, amend: z.boolean(), all: z.boolean(), skipHooks: z.boolean().optional() }),
+  z.strictObject({ type: z.literal('commit'), message: text, amend: z.boolean(), all: z.boolean(), skipHooks: z.boolean().optional(), coAuthors: z.array(z.strictObject({ name: text, email: text })).max(50).optional() }),
   z.strictObject({ type: z.literal('uncommit') }),
   // Names are checked by the planner, which explains what's wrong with them.
   z.strictObject({
@@ -77,6 +77,7 @@ export const operationSchema = z.discriminatedUnion('type', [
     type: z.literal('merge'),
     source: revision,
     strategy: z.enum(['auto', 'no-ff', 'ff-only', 'squash', 'rebase']),
+    prefer: z.enum(['ours', 'theirs']).optional(),
   }),
   z.strictObject({
     type: z.literal('moveBranch'),
@@ -84,6 +85,9 @@ export const operationSchema = z.discriminatedUnion('type', [
     keep: z.enum(['staged', 'unstaged', 'uncommitted', 'nothing']),
   }),
   z.strictObject({ type: z.literal('revert'), commit: oid }),
+  z.strictObject({ type: z.literal('revertCommits'), commits: z.array(oid).max(200) }),
+  // Typed by hand, so the planner says what’s wrong with it.
+  z.strictObject({ type: z.literal('removeFromHistory'), path: text, ignore: z.boolean() }),
   z.strictObject({ type: z.literal('goBack'), commit: oid, message: text }),
   z.strictObject({ type: z.literal('combineCommits'), commit: oid, message: text }),
   z.strictObject({ type: z.literal('cherryPick'), commit: oid }),
@@ -205,6 +209,7 @@ const messageSchema = z.discriminatedUnion('method', [
   request('getOlderCommits', empty),
   request('getFinishedBranches', empty),
   request('getIdentity', empty),
+  request('getPeople', empty),
   request('getBlame', z.strictObject({ path, commit: oid.nullable() })),
   request('getLineHistory', z.strictObject({ lines: lineRange })),
   request('getStashedFiles', z.strictObject({ stash: oid })),
@@ -242,6 +247,7 @@ const messageSchema = z.discriminatedUnion('method', [
     }),
   ),
   request('choosePatch', empty),
+  request('saveArchive', z.strictObject({ commit: oid })),
   request('openWorktree', z.strictObject({ path: folderPath })),
   request('openSetup', empty),
   request('openSubmodule', z.strictObject({ path })),

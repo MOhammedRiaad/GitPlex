@@ -19,6 +19,10 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones. Split a commit that has too much in it, by file or by line, or copy one from another branch.
 - **Combine commits.** Turn a commit and everything after it into one, even across merges. Your files don't change, so nothing can conflict.
 - **Go back to an earlier version.** Make your files the same as in any older commit, with a new commit. The history stays, so it's safe on shared branches.
+- **Take back several commits.** Revert everything since a commit, or only the ones you choose. One undo covers them all.
+- **Committed a password or a huge file?** Remove it from every commit, branch and tag, as if it had never been there. Your copy stays on your computer. The preview says what to do if others already have it.
+- **Worked on it together?** Name the others when you commit. GitHub then shows them as co-authors.
+- **Share a version as a zip file.** Save the files of any commit, without the history.
 - **Fix an older commit.** Forgot something? Stage it and add it to the commit it belongs to. Git UI suggests the one that touched the same lines.
 - **Leave files out.** Tell Git to ignore a file, a kind of file or a folder. If a file with a password was committed by mistake, stop tracking it without deleting it from your computer.
 - **Copy work between branches.** Compare two branches, then choose which commits to copy to yours. They become one action to undo, even if you had to settle conflicts on the way.
@@ -57,6 +61,7 @@ You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for mer
 
 - **Pushes.** Other people may already have the commits. Revert them instead.
 - **Branches and tags deleted on a remote.** The preview warns you if a branch has commits that are nowhere else.
+- **A password that others have seen.** You can remove it from your history, but not from theirs. Change it first. So that you can undo the removal, Git UI also keeps the old commits on your computer, until 50 newer actions have replaced that restore point and Git has tidied up.
 - **Ignored files.** Restore points leave out files that `.gitignore` excludes. If you delete them to free up space, they're gone. When another branch or commit would replace one, such as a file with your own settings, Git UI warns you and keeps your copy in the restore point. It can't know that for commits that only arrive during a pull, so fetch first if you have such files.
 - **Large new files.** Untracked files over 10 MB are left out. Git UI warns you before discarding one, and you can change the limit.
 - **Removing a folder.** Its branch stays, but its undo history and any ignored files in it are gone. The preview lists those files first, and Git UI never removes a folder with changes you haven't committed.

@@ -1,7 +1,9 @@
 import { isAbsolute, join, relative } from 'node:path';
 import { GitError } from '../core/git/errors';
 import { readFinishedBranches } from '../core/git/finishedBranches';
+import { archiveName, saveArchive } from '../core/git/archive';
 import { readDeletedFiles } from '../core/git/deletedFiles';
+import { readPeople } from '../core/git/people';
 import { hookFile } from '../core/git/hooks';
 import { Repository } from '../core/git/repository';
 import type { GitRunner } from '../core/git/runner';
@@ -42,6 +44,10 @@ export interface Editor {
   openCompare(target: CompareTarget): Promise<void>;
   /** Asks where to save a file, and saves it there. */
   saveFile(name: string, content: Buffer, root?: string): Promise<void>;
+  /** Asks where to save a zip file. */
+  pickArchive(name: string, root: string): Promise<string | undefined>;
+  /** Says that something is done, with a way to see the file. */
+  showSaved(path: string): void;
   /** Lets the user pick a patch on this computer. */
   pickPatch(): Promise<string | undefined>;
   /** Opens a file to edit. */
@@ -77,6 +83,7 @@ const SLOW_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   pushAllTags: 'Pushing your tags…',
   deleteRemoteBranch: 'Deleting the branch on the remote…',
   optimize: 'Tidying up the history…',
+  removeFromHistory: 'Building the history again…',
 };
 
 function progressTitle(operation: OperationRequest): string | undefined {
@@ -284,6 +291,27 @@ export class Controller {
     await this.editor.saveFile(name, content, session.repository.root);
   }
 
+  /** Saves the files of a commit, or of the current one, without the history. */
+  async saveArchive(commit?: string, { repository } = this.session()): Promise<void> {
+    const oid = commit ?? (await repository.resolve('HEAD'));
+    if (!oid) throw new Error('There’s nothing to save yet. Make your first commit.');
+    const name = await archiveName(repository, oid);
+    const target = await this.editor.pickArchive(`${name}.zip`, repository.root);
+    if (!target) return;
+    try {
+      await this.editor.withProgress('Saving the files…', (signal) => saveArchive(repository, oid, name, target, signal));
+    } catch (error) {
+      if (error instanceof GitError && error.kind === 'cancelled') return;
+      throw error;
+    }
+    this.editor.showSaved(target);
+  }
+
+  /** Plans to take a file or folder on disk out of the history of its repository. */
+  async startRemoving(path: string): Promise<void> {
+    this.requestOperation({ type: 'removeFromHistory', path: await this.fileInRepository(path), ignore: true });
+  }
+
   /** Switches to the repository that a file belongs to. Returns the path Git uses for the file. */
   private async fileInRepository(path: string): Promise<string> {
     const owners = this.sessions.flatMap((session) => {
@@ -377,6 +405,7 @@ export class Controller {
       getOlderCommits: () => readOlderCommits(session().repository),
       getFinishedBranches: () => readFinishedBranches(session().repository),
       getIdentity: async () => identityFrom(await readSettings(session().repository)),
+      getPeople: () => readPeople(session().repository),
       getBlame: ({ path, commit }) => session().service.blame(path, commit),
       getLineHistory: ({ lines }) => session().service.lineHistory(lines, MAX_FOUND),
       getStashedFiles: ({ stash }) => session().repository.stashContents(stash),
@@ -392,6 +421,7 @@ export class Controller {
       openConflict: ({ path }) => done(this.editor.openConflict({ root: session().repository.root, path })),
       openCompare: (versions) => done(this.editor.openCompare({ root: session().repository.root, ...versions })),
       savePatch: ({ source }) => done(this.savePatch(source, session())),
+      saveArchive: ({ commit }) => done(this.saveArchive(commit, session())),
       choosePatch: () => done(this.startPatch()),
       openWorktree: ({ path }) => done(this.openWorktree(path)),
       openSetup: () => done(this.editor.openSetup()),

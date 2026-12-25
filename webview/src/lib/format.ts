@@ -91,6 +91,9 @@ export function describeSync(head: HeadState, hasRemote: boolean): string {
   if (head.upstream === null) return 'This branch is only on your computer.';
   if (head.upstreamGone) return `“${head.upstream}” was deleted from the remote.`;
   const { ahead, behind } = head;
+  if (behind > 0 && head.replaced === behind) {
+    return `You changed the history of this branch. The remote still has the old version, with ${plural(behind, 'commit')} that yours doesn’t have. Force push to replace it.`;
+  }
   if (ahead > 0 && behind > 0) {
     return `You have ${plural(ahead, 'commit')} to push, and the remote has ${plural(behind, 'new commit')}.`;
   }

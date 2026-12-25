@@ -8,6 +8,7 @@ import type {
   FileDiff,
   FinishedBranches,
   Identity,
+  Person,
   LineRange,
   LineSide,
   LogPage,
@@ -80,6 +81,8 @@ export interface Methods {
   getFinishedBranches: [Record<string, never>, FinishedBranches];
   /** The name and address that new commits get. */
   getIdentity: [Record<string, never>, Identity];
+  /** Others who made commits lately, the most active first. */
+  getPeople: [Record<string, never>, Person[]];
   /** Without a commit, the file as it is on disk. */
   getBlame: [{ path: string; commit: string | null }, Blame];
   getLineHistory: [{ lines: LineRange }, LogPage];
@@ -101,6 +104,8 @@ export interface Methods {
   openCompare: [{ left: string; right: string }, null];
   /** Saves a patch where the user wants it. */
   savePatch: [{ source: PatchSource }, null];
+  /** Saves the files of a commit as a zip file, where the user wants it. */
+  saveArchive: [{ commit: string }, null];
   /** Lets the user pick a patch, and then plans to apply it. */
   choosePatch: [Record<string, never>, null];
   openWorktree: [{ path: string }, null];

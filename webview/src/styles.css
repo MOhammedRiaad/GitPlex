@@ -287,6 +287,29 @@ textarea {
   gap: 6px;
 }
 
+.co-authors li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.co-authors .row-name {
+  flex: 1;
+}
+
+.co-author-form {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+}
+
+.co-author-form [role='status']:empty {
+  display: none;
+}
+
 .checkbox input {
   margin: 0;
 }

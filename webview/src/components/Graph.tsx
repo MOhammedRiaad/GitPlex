@@ -140,6 +140,10 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
     () => (commits && selectedCommit ? lineBetween(commits, repo.head.oid, selectedCommit, MAX_EDITABLE + 1) : null),
     [commits, repo.head.oid, selectedCommit],
   );
+  const sinceThen = useMemo(
+    () => (commits && selectedCommit ? lineBetween(commits, repo.head.oid, selectedCommit, MAX_EDITABLE + 1, true) : null),
+    [commits, repo.head.oid, selectedCommit],
+  );
 
   const submit = (backwards: boolean) => {
     if (kind !== 'message') {
@@ -251,6 +255,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             expert={mode === 'expert'}
             lane={layout.rows[indexByOid.get(selectedCommit) ?? -1]?.color ?? 0}
             editable={editable && editable.length <= MAX_EDITABLE ? editable : null}
+            sinceThen={sinceThen && sinceThen.length <= MAX_EDITABLE ? sinceThen : null}
             onClose={() => setSelected(null)}
             onFileHistory={showFile}
           />

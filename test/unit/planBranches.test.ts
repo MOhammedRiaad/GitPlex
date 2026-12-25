@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { PlanContext } from '../../src/core/operations/context';
-import { identityProblem } from '../../src/core/operations/planAuthor';
+import { identityProblem } from '../../src/shared/people';
 import { type PlannableRequest, planOperation } from '../../src/core/operations/planner';
 import type { CommitSummary, InProgressKind, Ref, RepoState } from '../../src/shared/types';
 import { commit, context, local, OID, remote, repoState, tag } from '../helpers/state';

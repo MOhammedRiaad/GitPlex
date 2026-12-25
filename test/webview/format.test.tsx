@@ -24,6 +24,8 @@ describe('describeSync', () => {
     [{ ahead: 1 }, true, 'You have 1 commit to push.'],
     [{ behind: 2 }, true, 'The remote has 2 new commits.'],
     [{ ahead: 2, behind: 1 }, true, 'You have 2 commits to push, and the remote has 1 new commit.'],
+    [{ ahead: 2, behind: 1, replaced: 1 }, true, 'You changed the history of this branch. The remote still has the old version, with 1 commit that yours doesn’t have. Force push to replace it.'],
+    [{ ahead: 2, behind: 2, replaced: 1 }, true, 'You have 2 commits to push, and the remote has 2 new commits.'],
     [{ upstream: null }, true, 'This branch is only on your computer.'],
     [{ upstreamGone: true }, true, '“origin/main” was deleted from the remote.'],
     [{ branch: null }, true, 'You’re looking at a commit, not working on a branch.'],

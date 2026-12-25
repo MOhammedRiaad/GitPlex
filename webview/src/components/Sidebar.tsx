@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { formatCommand } from '../../../src/shared/quote';
 import type { DiffSide } from '../../../src/shared/protocol';
-import type { FileChange, LineSide, Mode, RepoState } from '../../../src/shared/types';
+import type { FileChange, LineSide, Mode, Person, RepoState } from '../../../src/shared/types';
 import { ignoreChoices } from '../../../src/shared/ignoreChoices';
 import { describeSync, plural } from '../lib/format';
 import { useClient } from '../lib/host';
@@ -10,6 +10,7 @@ import { Bisect } from './Bisect';
 import { Branches } from './Branches';
 import { type FileAction, FileList } from './FileList';
 import { Conflicts } from './Conflicts';
+import { CoAuthors } from './CoAuthors';
 import { Count } from './Count';
 import { Icon, IconButton } from './Icon';
 import { Recover } from './Recover';
@@ -54,6 +55,8 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
   const { head, remotes, undo, redo } = repo;
   const hasRemote = remotes.length > 0;
   const published = head.upstream !== null && !head.upstreamGone;
+  // Pulling would bring back what the user changed, and a normal push doesn’t work.
+  const rewritten = published && head.behind > 0 && head.replaced === head.behind;
   return (
     <header>
       <div className="title-row">
@@ -98,7 +101,7 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
           </button>
           <button
             type="button"
-            className={head.behind > 0 && published ? 'secondary waiting' : 'secondary'}
+            className={head.behind > 0 && published && !rewritten ? 'secondary waiting' : 'secondary'}
             disabled={busy || !published}
             title="Get new commits from the remote"
             onClick={() => void start({ type: 'pull', strategy: 'merge' })}
@@ -108,7 +111,7 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
           </button>
           <button
             type="button"
-            className={head.ahead > 0 || !published ? 'secondary waiting' : 'secondary'}
+            className={(head.ahead > 0 && !rewritten) || !published ? 'secondary waiting' : 'secondary'}
             disabled={busy || !head.branch || !head.oid}
             title="Upload your commits to the remote"
             onClick={() => void start({ type: 'push', force: false })}
@@ -117,10 +120,10 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
             {published ? 'Push' : 'Publish branch'}
             {published && head.ahead > 0 && <Count value={head.ahead} />}
           </button>
-          {!beginner && head.ahead > 0 && head.behind > 0 && (
+          {(rewritten || (!beginner && head.ahead > 0 && head.behind > 0)) && (
             <button
               type="button"
-              className="secondary"
+              className={rewritten ? 'secondary waiting' : 'secondary'}
               disabled={busy}
               onClick={() => void start({ type: 'push', force: true })}
             >
@@ -255,6 +258,7 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
   const [message, setMessage] = useState(() => client.loadDraft(repo.root));
   const [amend, setAmend] = useState(false);
   const [skipHooks, setSkipHooks] = useState(false);
+  const [coAuthors, setCoAuthors] = useState<Person[]>([]);
   const skipping = skipHooks && !beginner;
 
   const canAmend = !beginner && repo.head.oid !== null && repo.inProgress === null;
@@ -269,11 +273,12 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
   };
   const commit = async () => {
     if (!ready || busy) return;
-    const result = await start({ type: 'commit', message, amend: amending, all, ...(skipping ? { skipHooks: true } : {}) });
+    const result = await start({ type: 'commit', message, amend: amending, all, ...(skipping ? { skipHooks: true } : {}), ...(coAuthors.length > 0 ? { coAuthors } : {}) });
     if (result?.status !== 'done') return;
     update('');
     setAmend(false);
     setSkipHooks(false);
+    setCoAuthors([]);
   };
 
   const subject = message.trim().split('\n')[0]!;
@@ -299,6 +304,7 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void commit();
         }}
       />
+      <CoAuthors chosen={coAuthors} disabled={busy} onChange={setCoAuthors} />
       {canAmend && (
         <label className="checkbox">
           <input type="checkbox" checked={amend} onChange={(event) => setAmend(event.target.checked)} />

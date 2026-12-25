@@ -1,5 +1,6 @@
 import { branchNameConflict, branchNameProblem } from '../../shared/branchName';
-import type { InProgressKind, MergeStrategy, OperationRequest, Ref, RepoState } from '../../shared/types';
+import { identityProblem, withCoAuthors } from '../../shared/people';
+import type { InProgressKind, MergeStrategy, OperationPlan, OperationRequest, Person, Ref, RepoState } from '../../shared/types';
 import { isObjectId } from '../git/repository';
 import { findMergeable, findRef, type PlanContext } from './context';
 import { blockedByBisect, planBisectMark, planBisectReset, planBisectStart } from './planBisect';
@@ -19,6 +20,8 @@ import { planChangeAuthor } from './planAuthor';
 import { planDeleteBranches, planSetUpstream, planUpdateBranch } from './planBranches';
 import { planCombine } from './planCombine';
 import { planCopyCommits } from './planCopyCommits';
+import { planRemoveFromHistory } from './planPastFile';
+import { planRevertCommits } from './planRevertCommits';
 import { planFullHistory } from './planFullHistory';
 import { planGoBack } from './planGoBack';
 import { planIgnore } from './planIgnore';
@@ -113,6 +116,10 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planMoveBranch(request, context);
     case 'revert':
       return planRevert(request.commit, context);
+    case 'revertCommits':
+      return planRevertCommits(request, context);
+    case 'removeFromHistory':
+      return planRemoveFromHistory(request, context);
     case 'goBack':
       return planGoBack(request, context);
     case 'combineCommits':
@@ -383,7 +390,7 @@ function planDiscard(paths: string[], { state, unrecoverable }: PlanContext): Pl
 // Commits
 
 function planCommit(
-  request: { message: string; amend: boolean; all: boolean; skipHooks?: boolean },
+  request: { message: string; amend: boolean; all: boolean; skipHooks?: boolean; coAuthors?: Person[] },
   context: PlanContext,
 ): Planned {
   const { state, headCommit, huge } = context;
@@ -399,6 +406,14 @@ function planCommit(
       ? refuse('Nothing is staged.', 'Stage the changes you want in this commit.')
       : refuse('There’s nothing to commit.');
   }
+  const { coAuthors = [] } = request;
+  for (const { name, email } of coAuthors) {
+    const problem = identityProblem(name.trim(), email.trim());
+    if (problem) return refuse(problem);
+  }
+  // Without a new message, they go at the end of the one that’s there.
+  const old = headCommit ? [headCommit.subject, headCommit.body].filter(Boolean).join('\n\n') : '';
+  const full = coAuthors.length > 0 ? withCoAuthors(message || old, coAuthors) : message;
   const published = request.amend && headCommit!.published;
   const subject = message.split('\n')[0]! || headCommit?.subject || '';
   return accept({
@@ -409,7 +424,7 @@ function planCommit(
     steps: [
       ...(stagesEverything ? [step(['add', '--all', ...outsideFlag(context)], 'Stages every change.')] : []),
       step(
-        ['commit', ...(request.amend ? ['--amend'] : []), ...(request.skipHooks ? ['--no-verify'] : []), ...(message ? ['--message', message] : ['--no-edit'])],
+        ['commit', ...(request.amend ? ['--amend'] : []), ...(request.skipHooks ? ['--no-verify'] : []), ...(full ? ['--message', full] : ['--no-edit'])],
         request.amend ? 'Rewrites the last commit.' : 'Creates the commit.',
       ),
     ],
@@ -630,7 +645,7 @@ function planDelete(branch: string, { state, orphans }: PlanContext): Planned {
 }
 
 function planMerge(
-  request: { source: string; strategy: MergeStrategy },
+  request: { source: string; strategy: MergeStrategy; prefer?: 'ours' | 'theirs' },
   context: PlanContext,
 ): Planned {
   const { state, target, incoming, predictedConflicts } = context;
@@ -649,6 +664,9 @@ function planMerge(
   const flags = { auto: [], 'no-ff': ['--no-ff'], 'ff-only': ['--ff-only'], squash: ['--squash'] }[request.strategy];
   const fastForward = target.containsHead && (request.strategy === 'auto' || request.strategy === 'ff-only');
   const squash = request.strategy === 'squash';
+  // Moving forward, there’s nothing to choose between.
+  const prefer = target.containsHead ? undefined : request.prefer;
+  const winner = prefer === 'ours' ? into : `“${source.name}”`;
   const summary = squash
     ? `Stages everything from “${source.name}” as one change. You write the commit yourself afterwards.`
     : fastForward
@@ -656,14 +674,14 @@ function planMerge(
       : `Combines ${countCommits(incoming.total)} from “${source.name}” into ${into} with a merge commit.`;
   return accept({
     title: 'Merge a branch',
-    summary,
+    summary: prefer ? `${summary} Where both changed the same lines, the version from ${winner} wins without asking you.` : summary,
     steps: [
       step(
-        ['merge', ...flags, ...(squash || fastForward ? [] : ['--no-edit']), refArgument(state, source)],
+        ['merge', ...flags, ...(prefer ? ['-X', prefer] : []), ...(squash || fastForward ? [] : ['--no-edit']), refArgument(state, source)],
         squash ? 'Stages the combined changes without committing.' : 'Brings the changes into your branch.',
       ),
     ],
-    ...conflictNotice(predictedConflicts),
+    ...(prefer ? preferNotice(predictedConflicts, winner) : conflictNotice(predictedConflicts)),
     commits: { heading: 'Commits you’ll get', ...incoming },
     undo: UNDO_YES,
     confirmLabel: 'Merge',
@@ -671,6 +689,18 @@ function planMerge(
     doneMessage: squash ? `Staged the changes from ${source.name}. Commit them when ready.` : `Merged ${source.name}.`,
     state,
   });
+}
+
+/** What to look at afterwards when one side wins every conflict. */
+function preferNotice(predicted: string[] | null, winner: string): Pick<OperationPlan, 'risk' | 'warnings'> & Partial<Pick<OperationPlan, 'files'>> {
+  if (predicted?.length === 0) return { risk: 'safe', warnings: [] };
+  return {
+    risk: 'caution',
+    warnings: [
+      `The other side’s changes to those lines are left out, so check the result. Git still asks when one side deleted a file that the other changed.`,
+    ],
+    ...(predicted ? { files: { heading: `Files where ${winner} wins`, paths: predicted } } : {}),
+  };
 }
 
 /** Like pulling with a rebase, but from any branch. */
@@ -750,12 +780,18 @@ function planPull(strategy: 'merge' | 'rebase' | 'ff-only', context: PlanContext
   }[strategy];
   const rewrites = strategy === 'rebase' && outgoing.total > 0;
   const notice = conflictNotice(predictedConflicts);
+  const { replaced = 0, behind } = state.head;
   return accept({
     title: 'Pull',
     summary: `Gets new commits from “${state.head.upstream}” and combines them with yours.`,
     steps: [step(['pull', flag, ...(strategy === 'merge' ? ['--no-edit'] : [])], explanation)],
-    risk: notice.risk,
+    risk: replaced > 0 ? 'caution' : notice.risk,
     warnings: [
+      ...(replaced === 0
+        ? []
+        : replaced < behind
+          ? [`This branch had ${replaced} of the ${behind} new commits before you changed its history. Pulling brings them back.`]
+          : [`This branch had ${behind === 1 ? 'this commit' : 'these commits'} before you changed its history. Pulling brings ${behind === 1 ? 'it' : 'them'} back. To replace ${behind === 1 ? 'it' : 'them'} on the remote, force push instead.`]),
       ...notice.warnings,
       ...(rewrites ? [`Your ${countCommits(outgoing.total)} not yet pushed will get new IDs.`] : []),
     ],
@@ -807,6 +843,12 @@ function planPush(request: { force: boolean; remote?: string }, context: PlanCon
   if (destination.remote.startsWith('-')) return refuse(`The remote name “${destination.remote}” starts with a dash, so Git UI won’t push to it.`);
   if (outgoing.total === 0 && incoming.total === 0) return refuse('Everything is already pushed.');
   if (incoming.total > 0 && !request.force) {
+    if (state.head.replaced === state.head.behind && state.head.behind > 0) {
+      return refuse(
+        `The remote still has ${countCommits(state.head.behind)} that this branch had before you changed its history.`,
+        'Force push to replace what’s there. Pulling would bring the old version back.',
+      );
+    }
     return outgoing.total === 0
       ? refuse('You have nothing to push, and the remote has new commits.', 'Pull to get them.')
       : refuse(`The remote has ${countCommits(incoming.total)} you don’t have.`, 'Pull first, then push again.');

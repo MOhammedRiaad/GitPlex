@@ -4,6 +4,7 @@ import type { FileChange, OperationPlan, PlanStep, Ref, RepoState, Risk } from '
 import type { HookChange } from '../git/hooks';
 import { type CommitList, findMergeable, type PlanContext } from './context';
 import type { RebaseScript } from './rebaseScript';
+import type { Rebuild } from '../git/pastFile';
 
 /** Building blocks for plans. */
 
@@ -18,6 +19,8 @@ export interface PlannedOperation {
   restorePoint: boolean;
   /** Instructions for an interactive rebase. */
   script?: RebaseScript;
+  /** Commits to build again without a file. The steps show the commands for it, and don’t run by themselves. */
+  rebuild?: Rebuild;
   /** What a step that ends with “-” reads from standard input. */
   input?: Buffer;
   /** Exit codes that count as success. Defaults to only 0. */
@@ -57,6 +60,7 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
   doneMessage: string;
   restorePoint?: boolean;
   script?: RebaseScript;
+  rebuild?: Rebuild;
   input?: Buffer;
   okCodes?: readonly number[];
   hook?: HookChange;
@@ -72,7 +76,7 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
 }
 
 export function accept(draft: Draft): Planned {
-  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, deletes, rollback, returnTo, writes, staysOnDisk, skipCapture, seal, state, warnings = [], ...rest } = draft;
+  const { label, doneMessage, restorePoint = true, script, rebuild, input, okCodes, hook, deletes, rollback, returnTo, writes, staysOnDisk, skipCapture, seal, state, warnings = [], ...rest } = draft;
   const plan = { ...rest, warnings };
   return {
     ok: true,
@@ -82,6 +86,7 @@ export function accept(draft: Draft): Planned {
       doneMessage,
       restorePoint,
       ...(script ? { script } : {}),
+      ...(rebuild ? { rebuild } : {}),
       ...(input ? { input } : {}),
       ...(okCodes ? { okCodes } : {}),
       ...(hook ? { hook } : {}),

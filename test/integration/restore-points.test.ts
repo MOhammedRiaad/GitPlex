@@ -112,6 +112,24 @@ describe('restore points', () => {
     expect(points.at(-1)?.label).toBe('newest');
   });
 
+  // Windows can’t start a program with this many commit IDs as arguments.
+  it('cover actions that change hundreds of branches', { timeout: 120_000 }, async () => {
+    const test = await TestRepo.create();
+    const by = 'committer T <t@example.com> 1700000000 +0000\n';
+    const file = (name: string, text: string) => `M 100644 inline ${name}\ndata ${text.length}\n${text}\n`;
+    const first = `commit refs/heads/b0\nmark :1\n${by}data 5\nFirst\n${file('secret', 'x')}${file('app', 'x')}`;
+    const others = Array.from({ length: 400 }, (_, index) => `commit refs/heads/b${index}\n${by}data 4\nNext\nfrom :1\n${file('app', String(index))}`);
+    await test.runner.run(test.root, ['fast-import', '--quiet'], { stdin: [first, ...others].join('\n') });
+    const start = await test.fingerprint();
+    const result = await test.performOk({ type: 'removeFromHistory', path: 'secret', ignore: false });
+    expect(result).toMatchObject({ undoable: true, message: 'Removed secret from 401 commits.' });
+    await test.git('fsck', '--strict');
+    await test.performOk({ type: 'undo' });
+    expect(await test.fingerprint()).toBe(start);
+    await test.performOk({ type: 'redo' });
+    expect(await test.git('log', '--branches', '--format=%h', '--', 'secret')).toBe('');
+  });
+
   it('aren’t created when nothing changed', async () => {
     const { local } = await TestRepo.withRemote();
     const result = await local.performOk({ type: 'pull', strategy: 'merge' });

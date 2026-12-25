@@ -329,6 +329,54 @@ const tests = {
     if (dirty) git('stash', 'pop', '--quiet');
   },
 
+  async 'takes a file out of the history, reverts commits, names co-authors and saves a zip file'({ controller, ask }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    const dirty = git('status', '--porcelain') !== '';
+    if (dirty) git('stash', 'push', '--quiet', '--include-untracked');
+    writeFileSync(join(root, 'token.env'), 'TOKEN=1\n');
+    writeFileSync(join(root, 'work.txt'), 'one\n');
+    const together = [{ name: 'Bo', email: 'bo@example.com' }];
+    await performWith(ask, { type: 'commit', message: 'Work', amend: false, all: true, coAuthors: together });
+    assert.equal(git('log', '-1', '--format=%(trailers:key=Co-authored-by,valueonly)'), 'Bo <bo@example.com>');
+    writeFileSync(join(root, 'work.txt'), 'two\n');
+    await performWith(ask, { type: 'commit', message: 'More work', amend: false, all: true });
+
+    // An earlier test left its dialog open in the sidebar, which another one never replaces. So look at what gets there.
+    const handed = [];
+    controller.requestOperation = (operation) => handed.push(operation);
+    try {
+      await vscode.commands.executeCommand('gitUi.removeFromHistory', vscode.Uri.file(join(root, 'token.env')));
+      await vscode.commands.executeCommand('gitUi.removeFromHistory');
+    } finally {
+      delete controller.requestOperation;
+    }
+    assert.deepEqual(handed.map(({ path }) => path), ['token.env', '']);
+    await performWith(ask, { type: 'removeFromHistory', path: 'token.env', ignore: true });
+    assert.equal(git('log', '--branches', '--format=%h', '--', 'token.env'), '');
+    assert.equal(readFileSync(join(root, 'token.env'), 'utf8'), 'TOKEN=1\n');
+    assert.equal(git('check-ignore', 'token.env'), 'token.env');
+    await performWith(ask, { type: 'undo' });
+    assert.equal(git('ls-files', 'token.env'), 'token.env');
+
+    const zip = join(root, '..', 'version.zip');
+    const pick = controller.editor.pickArchive;
+    controller.editor.pickArchive = async () => zip;
+    try {
+      await vscode.commands.executeCommand('gitUi.saveArchive');
+    } finally {
+      controller.editor.pickArchive = pick;
+    }
+    assert.equal(readFileSync(zip).toString('latin1', 0, 2), 'PK');
+    rmSync(zip);
+
+    await performWith(ask, { type: 'revertCommits', commits: git('rev-list', `${start}..HEAD`).split('\n') });
+    assert.equal(git('rev-list', '--count', `${start}..HEAD`), '4');
+    assert.equal(git('diff', '--stat', start, 'HEAD'), '');
+    git('reset', '--quiet', '--hard', start);
+    if (dirty) git('stash', 'pop', '--quiet');
+  },
+
   async 'opens the getting started guide'({ extension }) {
     assert.equal(extension.packageJSON.contributes.walkthroughs[0].id, 'start');
     await vscode.commands.executeCommand('gitUi.openGuide');

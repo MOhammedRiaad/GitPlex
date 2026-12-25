@@ -365,6 +365,19 @@ describe('push', () => {
     expect(refused(push, context({}, { ...linked, incoming: list('Theirs') })).problem).toContain('nothing to push');
   });
 
+  it('doesn’t send anyone to a pull that brings back what they changed', () => {
+    const facts = { ...linked, incoming: list('Old'), outgoing: list('New') };
+    expect(refused(push, context(head({ ahead: 1, behind: 1, replaced: 1 }), facts))).toEqual(
+      expect.objectContaining({ problem: expect.stringContaining('1 commit that this branch had before'), suggestion: expect.stringContaining('Force push') }),
+    );
+    expect(refused(push, context(head({ ahead: 1, behind: 2, replaced: 1 }), facts)).suggestion).toContain('Pull first');
+    const pull = (behind: number, replaced: number) => accepted({ type: 'pull', strategy: 'merge' }, context(head({ ahead: 1, behind, replaced }), facts)).plan;
+    expect(pull(1, 1)).toMatchObject({ risk: 'caution', warnings: [expect.stringContaining('Pulling brings it back. To replace it on the remote, force push')] });
+    expect(pull(2, 2).warnings[0]).toContain('Pulling brings them back. To replace them');
+    expect(pull(3, 2).warnings).toEqual(['This branch had 2 of the 3 new commits before you changed its history. Pulling brings them back.']);
+    expect(pull(3, 0)).toMatchObject({ risk: 'safe', warnings: [] });
+  });
+
   it('force pushes only over the exact commit that was shown', () => {
     const { plan } = accepted(force, context({}, { ...linked, incoming: list('Theirs'), outgoing: list('Mine') }));
     expect(plan.steps[0]!.command).toBe(`git push --force-with-lease=main:${OID('a')} origin main`);

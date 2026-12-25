@@ -2,7 +2,7 @@ import type { OperationRequest, PreferenceName } from '../../shared/types';
 import { versionAtLeast } from '../git/parsers';
 import { PREFERENCES } from '../git/settings';
 import type { PlanContext } from './context';
-import { identityProblem } from './planAuthor';
+import { identityProblem } from '../../shared/people';
 import { accept, countFiles, type Planned, refuse, step, UNDO_NOT_NEEDED, withPaths } from './planning';
 
 /** Who you are, how Git behaves, and cleaning up. */

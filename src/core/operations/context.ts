@@ -12,10 +12,13 @@ import type { SubmoduleFacts } from '../git/submodules';
 import { changedFile, isLinesRequest, linesSide } from './planLines';
 import { type CombineFacts, readCombining } from './planCombine';
 import { type CloneFacts, readClone } from './planFullHistory';
+import { commitsToRevert } from './planRevertCommits';
+import { cleanPath, pathProblem } from './planPastFile';
 import type { StashFacts } from './planStash';
 import type { VersionFacts } from './planVersion';
 import { type IgnoreFacts, readIgnoring } from '../git/ignoring';
 import type { PatchFacts } from '../git/patchFiles';
+import { type PastFacts, readPast } from '../git/pastFile';
 import { type FilesInTheWay, findFilesInTheWay, NOTHING_IN_THE_WAY } from './filesInTheWay';
 import { defaultFolder, type FolderFacts, folderNameProblem } from './planWorktrees';
 import { splitRemoteBranch } from './planning';
@@ -38,7 +41,7 @@ export interface PlanContext {
   state: RepoState;
   gitVersion: readonly [number, number, number];
   /** The commit at HEAD, with whether a remote branch contains it. */
-  headCommit: (CommitSummary & { published: boolean }) | null;
+  headCommit: (CommitSummary & { published: boolean; body?: string }) | null;
   /** The commit named by the request, such as a start point, a branch to merge or a commit to revert. */
   target: (CommitSummary & { inHead: boolean; containsHead: boolean }) | null;
   /** Commits the target has that HEAD doesn’t. */
@@ -55,6 +58,10 @@ export interface PlanContext {
   pick: { conflicts: string[]; changesNothing: boolean } | null;
   /** The commits to copy, oldest first, and those of them that HEAD already has. */
   copying: { found: CommitSummary[]; present: ReadonlySet<string> } | null;
+  /** The commits to revert, newest first, without those that HEAD doesn’t have. */
+  reverting: CommitSummary[];
+  /** Where a file is in the history. */
+  past: PastFacts | null;
   stashFiles: string[];
   stashed: StashFacts | null;
   combining: CombineFacts | null;
@@ -126,6 +133,8 @@ export function emptyContext(state: RepoState): PlanContext {
     unrecoverable: [],
     pick: null,
     copying: null,
+    reverting: [],
+    past: null,
     stashFiles: [],
     stashed: null,
     combining: null,
@@ -289,6 +298,22 @@ export async function buildContext(
     case 'copyCommits':
       if (head && request.commits.length > 0) context.copying = await commitsToCopy(repo, head, request.commits);
       break;
+    case 'revertCommits':
+      if (head && request.commits.length > 0) context.reverting = await commitsToRevert(repo, head, request.commits);
+      break;
+    case 'removeFromHistory': {
+      const path = cleanPath(request.path);
+      if (!head || pathProblem(path)) break;
+      const past = await readPast(repo, head, path);
+      context.past = past;
+      const [items, ignoring] = await Promise.all([
+        past.changes.length > 0 ? repo.commits(['--no-walk=unsorted', ...past.changes.slice(0, 20)]) : NO_COMMITS,
+        request.ignore ? readIgnoring(repo, past.folder ? `${path}/` : path, true) : null,
+      ]);
+      context.outgoing = { items: items.items, total: past.changes.length };
+      context.ignoring = ignoring;
+      break;
+    }
     case 'applyStash':
     case 'dropStash': {
       const { stash } = request;
