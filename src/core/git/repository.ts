@@ -1,5 +1,5 @@
-import { access, readFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { access, lstat, readFile } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 import type {
   CommitDetails,
   CommitSummary,
@@ -25,6 +25,7 @@ import {
   versionAtLeast,
 } from './parsers';
 import type { GitRunner, RunOptions, RunResult } from './runner';
+import { assertSafeRef, mapLimit, resolveContained } from './safePath';
 import { readSignature } from './signing';
 
 export const MINIMUM_GIT_VERSION = [2, 25] as const;
@@ -66,7 +67,7 @@ export class Repository {
     const flags = ['--show-toplevel', '--absolute-git-dir', '--git-common-dir'];
     const { stdout } = await runner.read(path, ['rev-parse', ...flags]);
     const [root, gitDir, commonDir] = stdout.split(/\r?\n/) as [string, string, string];
-    const absoluteCommon = /^([a-zA-Z]:)?[\\/]/.test(commonDir) ? commonDir : join(path, commonDir);
+    const absoluteCommon = /^([a-zA-Z]:)?[\\/]/.test(commonDir) ? commonDir : resolve(path, commonDir);
     return new Repository(runner, root, gitDir, absoluteCommon, version);
   }
 
@@ -91,7 +92,8 @@ export class Repository {
 
   /** The value of a setting, or null. */
   async setting(name: string, ...options: string[]): Promise<string | null> {
-    const { stdout, code } = await this.read(['config', ...options, '--get', name], { okCodes: [0, 1] });
+    assertSafeRef(name, 'setting');
+    const { stdout, code } = await this.read(['config', ...options, '--get', '--', name], { okCodes: [0, 1] });
     return code === 0 ? stdout.replace(/\r?\n$/, '') : null;
   }
 
@@ -105,7 +107,7 @@ export class Repository {
 
   /** Files and whole folders that Git ignores. */
   async ignored(): Promise<string[]> {
-    const { stdout } = await this.read(['status', '--porcelain', '-z', '--ignored', '--untracked-files=normal']);
+    const { stdout } = await this.read(['status', '--porcelain', '-z', '--ignored', '--untracked-files=normal', '--no-renames']);
     return stdout.split('\0').flatMap((entry) => (entry.startsWith('!! ') ? [entry.slice(3)] : []));
   }
 
@@ -115,11 +117,14 @@ export class Repository {
     const stdin = paths.map((path) => `${path}\0`).join('');
     const { stdout, code } = await this.read(['check-ignore', '-z', '--stdin'], { stdin, okCodes: [0, 1, 128] });
     if (code !== 128) return stdout.split('\0').filter(Boolean);
-    // Git gives up on all of them when one is inside a submodule, which has rules of its own.
+    // Git gives up on all of them when one is inside a submodule, which has rules of its own, or behind
+    // a link. Never give up on the others, because this decides which files are safe to replace.
     if (paths.length === 1) return [];
     const middle = Math.ceil(paths.length / 2);
-    const halves = await Promise.all([this.ignoredAmong(paths.slice(0, middle)), this.ignoredAmong(paths.slice(middle))]);
-    return halves.flat();
+    // One after the other, so that many of them don’t start hundreds of processes at once.
+    const left = await this.ignoredAmong(paths.slice(0, middle));
+    const right = await this.ignoredAmong(paths.slice(middle));
+    return [...left, ...right];
   }
 
   /** Tracked files that aren’t on disk, because a sparse checkout leaves them out. */
@@ -183,10 +188,11 @@ export class Repository {
 
   /** Paths in a stash, including files Git wasn’t tracking yet. */
   async stashFiles(oid: string): Promise<string[]> {
+    assertSafeRef(oid, 'stash');
     const parents = (await this.find(oid))?.parents ?? [];
     const [changed, untracked] = await Promise.all([
-      this.read(['diff-tree', '-r', '-z', '--name-only', '--no-renames', `${oid}^1`, oid]),
-      parents[2] ? this.read(['ls-tree', '-r', '-z', '--name-only', parents[2]]) : null,
+      this.read(['diff-tree', '-r', '-z', '--name-only', '--no-renames', `${oid}^1`, oid, '--']),
+      parents[2] ? this.read(['ls-tree', '-r', '-z', '--name-only', parents[2], '--']) : null,
     ]);
     return [...changed.stdout.split('\0'), ...(untracked?.stdout.split('\0') ?? [])].filter(Boolean);
   }
@@ -200,7 +206,8 @@ export class Repository {
 
   /** Commits that only Git’s log of past positions still knows, newest first. */
   async lostCommits(stashes: readonly string[], limit = 200): Promise<CommitSummary[]> {
-    const reachable = ['--branches', '--tags', '--remotes', 'HEAD', ...stashes];
+    const hasHead = (await this.resolve('HEAD')) !== null;
+    const reachable = ['--branches', '--tags', '--remotes', ...(hasHead ? ['HEAD'] : []), ...stashes.map((s) => assertSafeRef(s, 'stash'))];
     const { stdout, code } = await this.read(
       ['log', '-z', `--format=${LOG_FORMAT}`, `--max-count=${limit}`, '--reflog', '--not', ...reachable, '--'],
       { okCodes: [0, 128] },
@@ -247,9 +254,11 @@ export class Repository {
         return toPage([...all.values()].sort((a, b) => b.date - a.date), limit);
       }
       case 'text':
+        if (query === '') return toPage([], limit);
         return toPage(await log([`-S${query}`]), limit);
       case 'file': {
         const path = query.replaceAll('\\', '/').replace(/^\.?\/|\/$/g, '');
+        if (path === '') return toPage([], limit);
         // An exact name also finds the time before a file was renamed.
         const exact = await log(['--follow'], [path], { GIT_LITERAL_PATHSPECS: '1' });
         if (exact.length > 0) return toPage(exact, limit);
@@ -279,12 +288,15 @@ export class Repository {
 
   /** How many commits each side has that the other doesn’t. */
   async distance(ours: string, theirs: string): Promise<{ ahead: number; behind: number }> {
+    assertSafeRef(ours);
+    assertSafeRef(theirs);
     const { stdout } = await this.read(['rev-list', '--left-right', '--count', `${ours}...${theirs}`, '--']);
     const [ahead, behind] = stdout.trim().split('\t');
     return { ahead: Number(ahead), behind: Number(behind) };
   }
 
   async commit(oid: string): Promise<CommitDetails> {
+    assertSafeRef(oid, 'commit');
     const { stdout } = await this.read(['log', '-1', '-z', `--format=${LOG_FORMAT}%x00%b`, oid, '--']);
     const fields = stdout.split('\0');
     const [summary] = parseLog(fields.slice(0, 6).join('\0'));
@@ -309,25 +321,30 @@ export class Repository {
       '--name-status',
       '--find-renames',
       ...range,
+      '--',
     ]);
     return parseNameStatus(stdout);
   }
 
   /** Files that differ between two commits. */
   async changedBetween(from: string, to: string): Promise<FileChange[]> {
-    const { stdout } = await this.read(['diff-tree', '-r', '-z', '--name-status', '--find-renames', from, to]);
+    assertSafeRef(from);
+    assertSafeRef(to);
+    const { stdout } = await this.read(['diff-tree', '-r', '-z', '--name-status', '--find-renames', from, to, '--']);
     return parseNameStatus(stdout);
   }
 
   /** The newest commit both have, or null when they share no history. */
   async mergeBase(ours: string, theirs: string): Promise<string | null> {
-    const { stdout, code } = await this.read(['merge-base', ours, theirs], { okCodes: [0, 1] });
+    assertSafeRef(ours);
+    assertSafeRef(theirs);
+    const { stdout, code } = await this.read(['merge-base', '--', ours, theirs], { okCodes: [0, 1] });
     return code === 0 ? stdout.trim() : null;
   }
 
   /** The commit that `revision` names, or null. */
   async resolve(revision: string): Promise<string | null> {
-    if (revision.startsWith('-')) return null;
+    if (revision.startsWith('-') || /[\0\r\n]/.test(revision)) return null;
     const { stdout, code } = await this.read(['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], {
       okCodes: [0, 1, 128],
     });
@@ -335,18 +352,22 @@ export class Repository {
   }
 
   async isAncestor(ancestor: string, descendant: string): Promise<boolean> {
-    const { code } = await this.read(['merge-base', '--is-ancestor', ancestor, descendant], { okCodes: [0, 1] });
+    assertSafeRef(ancestor);
+    assertSafeRef(descendant);
+    const { code } = await this.read(['merge-base', '--is-ancestor', '--', ancestor, descendant], { okCodes: [0, 1] });
     return code === 0;
   }
 
   private async isInHead(oid: string): Promise<boolean> {
+    assertSafeRef(oid, 'commit');
     // Fails before the first commit of a new branch without history.
-    const { code } = await this.read(['merge-base', '--is-ancestor', oid, 'HEAD'], { okCodes: [0, 1, 128] });
+    const { code } = await this.read(['merge-base', '--is-ancestor', '--', oid, 'HEAD'], { okCodes: [0, 1, 128] });
     return code === 0;
   }
 
   /** Whether any remote branch we know of contains the commit. */
   async isPublished(oid: string): Promise<boolean> {
+    assertSafeRef(oid, 'commit');
     const { stdout } = await this.read(['for-each-ref', '--count=1', '--format=x', `--contains=${oid}`, 'refs/remotes']);
     return stdout.trim() !== '';
   }
@@ -354,6 +375,8 @@ export class Repository {
   /** Files that would conflict in a merge, or null when this Git version can’t tell. */
   async predictConflicts(ours: string, theirs: string): Promise<string[] | null> {
     if (!this.supports(2, 38)) return null;
+    assertSafeRef(ours);
+    assertSafeRef(theirs);
     const { stdout, code } = await this.read(
       ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', ours, theirs],
       { okCodes: [0, 1, 128] },
@@ -372,6 +395,9 @@ export class Repository {
     base: string,
   ): Promise<{ conflicts: string[]; changesNothing: boolean } | null> {
     if (!this.supports(2, 40)) return null;
+    assertSafeRef(ours);
+    assertSafeRef(theirs);
+    assertSafeRef(base);
     const args = ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', `--merge-base=${base}`, ours, theirs];
     const [merged, tree] = await Promise.all([
       this.read(args, { okCodes: [0, 1, 128] }),
@@ -387,23 +413,45 @@ export class Repository {
 
   /** Of these files, the ones that still contain conflict markers. */
   async withConflictMarkers(paths: readonly string[]): Promise<string[]> {
-    const checks = await Promise.all(
-      paths.map(async (path) => {
-        const text = await readFile(join(this.root, path), 'utf8').catch(() => '');
-        return /^<{7} /m.test(text) && /^>{7} /m.test(text);
-      }),
-    );
+    const MAX_MARKER_FILE_BYTES = 50 * 1024 * 1024;
+    const checks = await mapLimit(paths, 16, async (path) => {
+      const check = await resolveContained(this.root, path, { noFollowLeaf: true });
+      if (!check.inside) return false;
+      const info = await lstat(check.path).catch(() => null);
+      if (!info?.isFile() || info.size > MAX_MARKER_FILE_BYTES) return false;
+      const text = await readFile(check.path, 'utf8').catch(() => '');
+      return /^<{7} /m.test(text) && /^>{7} /m.test(text);
+    });
     return paths.filter((_, index) => checks[index]);
   }
 
   /** File contents at a revision. An empty revision means the index. */
-  blob(revision: string, path: string): Promise<Buffer> {
-    return this.readBuffer(['cat-file', '--filters', `${revision}:${path}`]);
+  blob(revision: string, path: string, options: { filters?: boolean; maxBuffer?: number } = {}): Promise<Buffer> {
+    if (revision !== '') assertSafeRef(revision);
+    if (path.includes('\0')) throw new Error('Invalid blob path.');
+    // With the colon in front, a file name can’t be taken for an option.
+    const spec = `${revision}:${path}`;
+    const args = options.filters === false ? ['cat-file', 'blob', spec] : ['cat-file', '--filters', spec];
+    return this.readBuffer(args, options.maxBuffer ? { maxBuffer: options.maxBuffer } : undefined);
+  }
+
+  /** Whether a blob exists at a revision without reading or filtering its contents. */
+  async blobExists(revision: string, path: string): Promise<boolean> {
+    if (revision !== '') assertSafeRef(revision);
+    if (path.includes('\0')) return false;
+    const spec = `${revision}:${path}`;
+    const { code } = await this.read(['cat-file', '-e', spec], { okCodes: [0, 1, 128] });
+    return code === 0;
   }
 
   /** Output that isn’t necessarily text. */
-  async readBuffer(args: readonly string[]): Promise<Buffer> {
-    return (await this.runner.runBuffer(this.root, args, { env: { GIT_OPTIONAL_LOCKS: '0' } })).stdout;
+  async readBuffer(args: readonly string[], options: RunOptions = {}): Promise<Buffer> {
+    return (
+      await this.runner.runBuffer(this.root, args, {
+        ...options,
+        env: { GIT_OPTIONAL_LOCKS: '0', ...options.env },
+      })
+    ).stdout;
   }
 }
 

@@ -10,9 +10,10 @@ export interface IgnoreChoice {
  * Empty for names that a .gitignore file can’t hold.
  */
 export function ignoreChoices(path: string): IgnoreChoice[] {
-  if (/[\r\n]/.test(path) || path === '' || path === '/') return [];
+  if (/[\r\n\0]/.test(path) || path === '' || path === '/') return [];
   const isFolder = path.endsWith('/');
   const parts = (isFolder ? path.slice(0, -1) : path).split('/');
+  if (parts.some((part) => part === '')) return [];
   const name = parts.at(-1)!;
   const inside = (folder: string) => (file: string) => file.startsWith(`${folder}/`);
   const choices: IgnoreChoice[] = [

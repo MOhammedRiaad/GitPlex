@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { RepoState } from '../../../src/shared/types';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
@@ -8,18 +8,23 @@ import { Icon, IconButton } from './Icon';
 const FILTER_FROM = 8;
 /** Some projects have thousands. The filter finds the others. */
 const MAX_SHOWN = 50;
+const TAG_COLLATOR = new Intl.Collator('en', { numeric: true });
 
 /** Tags, with the highest version first. New ones start from a commit in the graph. */
 export function Tags({ repo }: { repo: RepoState }) {
   const client = useClient();
   const { start, busy } = useOperations();
   const [filter, setFilter] = useState('');
-  const all = repo.refs.filter((ref) => ref.kind === 'tag');
-  if (all.length === 0) return null;
-  const text = filter.trim().toLowerCase();
-  const found = all
-    .filter((ref) => ref.name.toLowerCase().includes(text))
-    .sort((a, b) => b.name.localeCompare(a.name, 'en', { numeric: true }));
+  const sorted = useMemo(
+    () => repo.refs.filter((ref) => ref.kind === 'tag').sort((a, b) => TAG_COLLATOR.compare(b.name, a.name)),
+    [repo.refs],
+  );
+  const found = useMemo(() => {
+    const text = filter.trim().toLowerCase();
+    return text ? sorted.filter((ref) => ref.name.toLowerCase().includes(text)) : sorted;
+  }, [sorted, filter]);
+  if (sorted.length === 0) return null;
+  const all = sorted;
   const hasRemote = repo.remotes.length > 0;
   return (
     <section aria-label="Tags">

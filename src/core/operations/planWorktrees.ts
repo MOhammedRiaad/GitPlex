@@ -49,6 +49,7 @@ export function planAddWorktree(
     const problem = branchNameProblem(branch) ?? branchNameConflict(branch, localNames(state));
     if (problem) return refuse(problem);
   } else {
+    if (branch.startsWith('-')) return refuse(`The branch name “${branch}” starts with a dash, so Git UI won’t open it in a folder.`);
     if (!findRef(state, 'local', branch)) return refuse(`There’s no branch named “${branch}”.`);
     const other = openElsewhere(state, branch);
     if (other) return refuse(`“${branch}” is already open in the folder “${other.name}”.`);
@@ -57,6 +58,7 @@ export function planAddWorktree(
   const problem = folderNameProblem(request.folder.trim());
   if (problem) return refuse(problem);
   if (!folder) return refuse('The place for the new folder wasn’t found.');
+  if (folder.path.startsWith('-')) return refuse('Folder names can’t start with a dash.');
   if (folder.exists) return refuse(`There’s already something at “${folder.path}”.`, 'Choose another folder name.');
   return accept({
     title: create ? 'Create a branch in its own folder' : 'Open a branch in its own folder',

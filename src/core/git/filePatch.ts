@@ -1,9 +1,10 @@
 import { lstat } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { FileChange, FileDiff, LineSide } from '../../shared/types';
 import { outsideToo, runInternal, withTemporaryIndex } from '../undo/moment';
+import { GitError } from './errors';
 import { changedLines, type FilePatch, parsePatch, patchArgs, toHunks } from './patch';
 import type { Repository } from './repository';
+import { assertSafeRef, resolveContained } from './safePath';
 
 /** More would be slow to show, and nobody chooses lines from that by hand. */
 const MAX_BYTES = 1024 * 1024;
@@ -25,19 +26,37 @@ export async function readPatch(repo: Repository, file: FileChange | undefined, 
   }
   const instead = 'You can still stage the whole file.';
   if (file.kind === 'untracked') {
-    const info = await lstat(join(repo.root, file.path)).catch(() => null);
+    const check = await resolveContained(repo.root, file.path, { noFollowLeaf: true });
+    if (!check.inside) return { ok: false, reason: 'This is a link, or a link or folder replaced it, so it has no lines to choose.' };
+    const info = await lstat(check.path).catch(() => null);
+    if (info && !info.isFile()) return { ok: false, reason: 'This is a link, or a link or folder replaced it, so it has no lines to choose.' };
     if (info && info.size > MAX_BYTES) return tooLarge(instead);
   }
 
-  return toResult(await readDiff(repo, file, side), instead);
+  try {
+    return toResult(await readDiff(repo, file, side), instead);
+  } catch (error) {
+    if (error instanceof GitError && error.kind === 'too-large') return tooLarge(instead);
+    throw error;
+  }
 }
 
 /** Reads what a commit changed in one file. Not for merges, which have more than one answer. */
 export async function readCommitPatch(repo: Repository, commit: string, file: FileChange | undefined): Promise<PatchResult> {
   if (!file) return { ok: false, reason: null };
+  assertSafeRef(commit, 'commit');
   const args = [...patchArgs('diff-tree', '--root', '--patch', '--no-commit-id'), ...pathArgs(file, [commit])];
-  const { stdout } = await repo.runner.runBuffer(repo.root, args, { env: { GIT_LITERAL_PATHSPECS: '1' } });
-  return toResult(stdout.toString('latin1'), 'You can still choose the whole file.');
+  const instead = 'You can still choose the whole file.';
+  try {
+    const stdout = await repo.readBuffer(args, {
+      env: { GIT_LITERAL_PATHSPECS: '1' },
+      maxBuffer: MAX_BYTES + 8192,
+    });
+    return toResult(stdout.toString('latin1'), instead);
+  } catch (error) {
+    if (error instanceof GitError && error.kind === 'too-large') return tooLarge(instead);
+    throw error;
+  }
 }
 
 function toResult(output: string, instead: string): PatchResult {
@@ -72,8 +91,9 @@ function pathArgs(file: FileChange, commits: string[] = []): string[] {
 async function readDiff(repo: Repository, file: FileChange, side: LineSide): Promise<string> {
   const run = async (env: Record<string, string> = {}) => {
     const args = [...patchArgs('diff'), ...(side === 'staged' ? ['--cached'] : []), ...pathArgs(file)];
-    const { stdout } = await repo.runner.runBuffer(repo.root, args, {
-      env: { GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1', ...env },
+    const stdout = await repo.readBuffer(args, {
+      env: { GIT_LITERAL_PATHSPECS: '1', ...env },
+      maxBuffer: MAX_BYTES + 8192,
     });
     return stdout.toString('latin1');
   };

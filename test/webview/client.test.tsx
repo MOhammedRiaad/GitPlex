@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { HostClient } from '../../webview/src/lib/client';
 import { FakeHost, ready } from './fakeHost';
 
 describe('HostClient', () => {
@@ -56,12 +57,32 @@ describe('HostClient', () => {
     host.send({ kind: 'response', id: 99, ok: true, result: null });
   });
 
-  it('keeps a draft, and survives odd saved data', () => {
+  it('keeps a draft, isolates drafts per repository, and survives odd saved data', () => {
     const host = new FakeHost();
     expect(host.client.loadDraft()).toBe('');
     host.client.saveDraft('half a message');
     expect(host.client.loadDraft()).toBe('half a message');
+    host.client.saveDraft('repo A secret', '/repo/a');
+    expect(host.client.loadDraft('/repo/a')).toBe('repo A secret');
+    expect(host.client.loadDraft('/repo/b')).toBe('');
     host.saved = 'nonsense';
     expect(host.client.loadDraft()).toBe('');
+    expect(host.client.loadDraft('/repo/a')).toBe('');
+  });
+
+  it('gives up on answers once it’s closed, or when a message can’t be sent', async () => {
+    const host = new FakeHost({ getLog: () => new Promise(() => undefined) });
+    const waiting = host.client.request('getLog', { limit: 1 });
+    host.client.dispose();
+    await expect(waiting).rejects.toThrow('closed');
+    const broken = new HostClient({ postMessage: () => { throw new Error('Too large.'); }, getState: () => null, setState: () => undefined }, window);
+    await expect(broken.request('getLog', { limit: 1 })).rejects.toThrow('Too large.');
+    broken.dispose();
+  });
+
+  it('ignores malformed response/state payloads without crashing', () => {
+    const host = new FakeHost();
+    host.send({ kind: 'state', state: null as never });
+    host.send({ kind: 'response', id: 99, ok: false, error: null as never });
   });
 });

@@ -5,6 +5,7 @@ import type { FileChange, InProgressKind } from '../../shared/types';
 import { type BisectSnapshot, readBisectSnapshot } from '../git/bisect';
 import type { Repository } from '../git/repository';
 import type { RunOptions } from '../git/runner';
+import { mapLimit } from '../git/safePath';
 
 /** One `branch.<name>.<key>` setting. */
 export type BranchSetting = [branch: string, key: string, value: string];
@@ -69,7 +70,12 @@ export function runInternal(repo: Repository, args: readonly string[], options?:
 export async function captureMoment(
   repo: Repository,
   maxFileSize: number,
-  { also = [], stays = [], before }: { also?: readonly string[]; stays?: readonly string[]; before?: Moment | undefined } = {},
+  {
+    also = [],
+    stays = [],
+    skip = [],
+    before,
+  }: { also?: readonly string[]; stays?: readonly string[]; skip?: readonly string[]; before?: Moment | undefined } = {},
 ): Promise<Moment> {
   const [status, refs, settings, inProgress, stashes, bisect, hidden, ignored, ignoredSince] = await Promise.all([
     repo.status(),
@@ -83,20 +89,27 @@ export async function captureMoment(
     before ? repo.ignoredAmong(before.untracked) : [],
   ]);
   const { head, unstaged, conflicted } = status;
+  const skippedPaths = new Set(skip);
   const wasIgnored = isInside(before?.ignored ?? []);
-  const untracked = untrackedPaths(unstaged).filter((path) => !wasIgnored(path));
+  const untracked = untrackedPaths(unstaged).filter((path) => !wasIgnored(path) && !skippedPaths.has(path));
   const [{ include: limited, skipped }, kept] = await Promise.all([
-    splitBySize(repo, [...untracked, ...ignoredSince, ...also].filter((path) => !stays.includes(path)), maxFileSize),
+    splitBySize(
+      repo,
+      [...untracked, ...ignoredSince, ...also].filter((path) => !stays.includes(path) && !skippedPaths.has(path)),
+      maxFileSize,
+    ),
     // These were in restore points before, whatever their size is.
     splitBySize(repo, stays, Infinity),
   ]);
   const include = [...limited, ...kept.include];
   const hasEdits = conflicted.length > 0 || unstaged.some((file) => file.kind !== 'untracked');
 
-  const [indexTree, editedTree] = await Promise.all([
-    conflicted.length > 0 ? null : writeTree(repo),
-    hasEdits || include.length > 0 ? writeTree(repo, { hasEdits, untracked: include }) : null,
-  ]);
+  // Capture indexTree and editedTree using a single temporary index copy instead of two.
+  const { indexTree, editedTree } = await writeTrees(repo, {
+    captureIndex: conflicted.length === 0,
+    hasEdits,
+    untracked: include,
+  });
   return {
     headRef: head.branch === null ? null : `refs/heads/${head.branch}`,
     headOid: head.oid,
@@ -164,18 +177,21 @@ export function outsideToo(repo: Repository): string[] {
   return repo.supports(2, 34) ? ['--sparse'] : [];
 }
 
-/** Writes the index as a tree, optionally with the edits and new files on disk added to it. */
-async function writeTree(
+/** Writes the index tree and (when needed) the worktree tree using a single temporary index copy. */
+async function writeTrees(
   repo: Repository,
-  worktree?: { hasEdits: boolean; untracked: readonly string[] },
-): Promise<string> {
+  { captureIndex, hasEdits, untracked }: { captureIndex: boolean; hasEdits: boolean; untracked: readonly string[] },
+): Promise<{ indexTree: string | null; editedTree: string | null }> {
   return withTemporaryIndex(repo, async (env) => {
-    if (worktree?.hasEdits) await runInternal(repo, ['add', '--update', ...outsideToo(repo)], { env });
-    if (worktree && worktree.untracked.length > 0) {
-      const stdin = worktree.untracked.join('\0') + '\0';
+    const indexTree = captureIndex ? (await runInternal(repo, ['write-tree'], { env })).stdout.trim() : null;
+    if (!hasEdits && untracked.length === 0) return { indexTree, editedTree: null };
+    if (hasEdits) await runInternal(repo, ['add', '--update', ...outsideToo(repo)], { env });
+    if (untracked.length > 0) {
+      const stdin = untracked.join('\0') + '\0';
       await runInternal(repo, ['update-index', '--add', '-z', '--stdin'], { env, stdin });
     }
-    return (await runInternal(repo, ['write-tree'], { env })).stdout.trim();
+    const editedTree = (await runInternal(repo, ['write-tree'], { env })).stdout.trim();
+    return { indexTree, editedTree };
   });
 }
 
@@ -191,14 +207,13 @@ export async function splitBySize(
 ): Promise<{ include: string[]; skipped: string[] }> {
   const include: string[] = [];
   const skipped: string[] = [];
-  await Promise.all(
-    paths.map(async (path) => {
-      // A trailing slash marks a nested repository, which can’t be stored as files.
-      if (path.endsWith('/')) return void skipped.push(path);
-      const info = await lstat(join(repo.root, path)).catch(() => null);
-      if (info) (info.size > maxFileSize ? skipped : include).push(path);
-    }),
-  );
+  await mapLimit(paths, 32, async (path) => {
+    // A trailing slash marks a nested repository, which can’t be stored as files.
+    if (path.endsWith('/')) return void skipped.push(path);
+    const info = await lstat(join(repo.root, path)).catch(() => null);
+    // A folder can have taken the place of a file.
+    if (info && !info.isDirectory()) (info.size > maxFileSize ? skipped : include).push(path);
+  });
   return { include: include.sort(), skipped: skipped.sort() };
 }
 

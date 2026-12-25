@@ -1,3 +1,5 @@
+import { hidePassword } from '../../shared/quote';
+
 export type GitErrorKind =
   | 'auth'
   | 'network'
@@ -20,6 +22,7 @@ export type GitErrorKind =
   | 'remote-missing'
   | 'tag-exists'
   | 'git-missing'
+  | 'too-large'
   | 'timeout'
   | 'cancelled'
   | 'unknown';
@@ -267,7 +270,7 @@ export function describeGitFailure(output: string): FriendlyError {
     .find((l) => /^(fatal|error):/i.test(l));
   return {
     kind: 'unknown',
-    message: line ? `Git reported: ${line.replace(/^(fatal|error):\s*/i, '')}` : 'Git couldn’t finish this action.',
+    message: line ? `Git reported: ${hidePassword(line.replace(/^(fatal|error):\s*/i, ''))}` : 'Git couldn’t finish this action.',
     suggestion: 'The log has the full output.',
   };
 }

@@ -94,6 +94,72 @@ describe('finding repositories', () => {
   });
 });
 
+describe('keeping views up to date', () => {
+  it('reads nothing while no view is open, and catches up when one opens', async () => {
+    const test = await TestRepo.create();
+    const { controller, messages, disconnect } = start([test.root]);
+    disconnect();
+    await controller.discover();
+    expect(controller.hasViews).toBe(false);
+    expect(messages).toEqual([]);
+    const later: HostMessage[] = [];
+    controller.connect((message) => void later.push(message), { primary: true });
+    await expect.poll(() => later.at(-1), { timeout: 10_000 }).toMatchObject({ kind: 'state', state: { status: 'ready' } });
+  });
+
+  it('shares one search for repositories, and searches again for a call that came in between', async () => {
+    const test = await TestRepo.create();
+    const { controller, editor } = start([test.root]);
+    const folders = vi.spyOn(editor, 'folders');
+    await Promise.all([controller.discover(), controller.discover(), controller.discover()]);
+    expect(folders).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the repository again after an action that broke off', async () => {
+    const { local } = await TestRepo.withRemote();
+    const { controller, ask, editor, lastState } = start([local.root]);
+    await controller.discover();
+    const operation = { type: 'fetch', prune: false };
+    const planned = await ask('plan', { operation });
+    const result = (planned.ok && planned.result) as PlanResult;
+    editor.withProgress.mockImplementationOnce(async () => {
+      expect(controller.isExecuting).toBe(true);
+      await local.write('new.txt', 'n');
+      throw new Error('It broke.');
+    });
+    const answer = await ask('execute', { operation, fingerprint: result.ok ? result.plan.fingerprint : '' });
+    expect(answer).toMatchObject({ ok: false, error: { message: 'It broke.' } });
+    expect(controller.isExecuting).toBe(false);
+    expect(lastState()).toMatchObject({ repo: { unstaged: [{ path: 'new.txt' }] } });
+  });
+
+  it('answers a tab about its own repository, whichever one is active', async () => {
+    const [first, second] = [await TestRepo.create(), await TestRepo.create()];
+    const own = await second.commitFile('second.txt', 'x\n', 'Only in the second');
+    const { controller } = start([first.root, second.root]);
+    await controller.discover();
+    const answers: HostMessage[] = [];
+    const post = (message: HostMessage) => void answers.push(message);
+    controller.connect(post, { primary: false, root: second.repo.root });
+    await controller.receive({ kind: 'request', id: 1, method: 'getCommit', params: { oid: own } }, post);
+    expect(answers.at(-1)).toMatchObject({ ok: true, result: { subject: 'Only in the second' } });
+    controller.connect(post, { primary: false, root: '/closed' });
+    await controller.receive({ kind: 'request', id: 2, method: 'getCommit', params: { oid: own } }, post);
+    expect(answers.at(-1)).toMatchObject({ ok: false, error: { message: expect.stringContaining('no longer open') } });
+  });
+
+  it('lets go of everything when it’s closed', async () => {
+    const test = await TestRepo.create();
+    const { controller, messages } = start([test.root]);
+    await controller.discover();
+    const before = messages.length;
+    controller.dispose();
+    await controller.refresh();
+    expect(messages).toHaveLength(before);
+    expect(controller.hasViews).toBe(false);
+  });
+});
+
 describe('answering a view', () => {
   it('plans, runs and reports the new state', async () => {
     const test = await TestRepo.create();
@@ -300,11 +366,13 @@ describe('answering a view', () => {
     expect(opened()).toEqual({ type: 'ignore', path: 'logs/', pattern: '/logs/', shared: true });
     await controller.startIgnoring(join(test.root, 'logs', 'a.log'), false);
     expect(opened()).toEqual({ type: 'ignore', path: 'logs/a.log', pattern: '/logs/a.log', shared: true });
+    await controller.startIgnoring(join(test.root, '..env'), false);
+    expect(opened()).toEqual({ type: 'ignore', path: '..env', pattern: '/..env', shared: true });
     await expect(controller.startIgnoring(join(test.root, '..', 'x'), false)).rejects.toThrow('isn’t part of');
 
     const last = await test.commitFile('a.txt', 'a\n', 'Add a');
     await ask('savePatch', { source: { last, after: null } });
-    expect(editor.saveFile).toHaveBeenCalledWith('add-a.patch', expect.any(Buffer));
+    expect(editor.saveFile).toHaveBeenCalledWith('add-a.patch', expect.any(Buffer), test.repo.root);
     expect(await ask('savePatch', { source: { staged: true } })).toMatchObject({ ok: false, error: { message: expect.stringContaining('Nothing is staged') } });
 
     const before = messages.length;

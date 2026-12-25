@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeSync, patchLines, plural, splitPath, timeAgo } from '../../webview/src/lib/format';
+import { describeSync, fileSize, patchLines, plural, splitPath, timeAgo } from '../../webview/src/lib/format';
 import { repoState } from '../helpers/state';
 
 describe('timeAgo', () => {
@@ -56,5 +56,13 @@ describe('the lines of a patch', () => {
   it('come with a name for each of several files', () => {
     const patch = file('/dev/null', 'b/new', '+n') + file('a/gone', '/dev/null', '-g') + file('a/a b\t', 'b/a b\t', '--- a/z');
     expect(patchLines(patch)).toEqual(['new', '@@ -1 +1 @@', '+n', 'gone', '@@ -1 +1 @@', '-g', 'a b', '@@ -1 +1 @@', '--- a/z']);
+  });
+});
+
+describe('fileSize', () => {
+  it('formats small and ~1 MB sizes accurately', () => {
+    expect(fileSize(512)).toBe('less than 1 KB');
+    expect(fileSize(1_024_000)).toBe('1000 KB');
+    expect(fileSize(1_048_576)).toBe('1.0 MB');
   });
 });

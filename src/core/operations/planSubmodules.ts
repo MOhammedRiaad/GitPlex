@@ -1,5 +1,6 @@
 import type { OperationRequest } from '../../shared/types';
 import type { PlanContext } from './context';
+import { addressProblem } from './planRemotes';
 import { accept, countCommits, countFiles, type Planned, refuse, step, withPaths } from './planning';
 
 /** Other repositories inside this one, which Git calls submodules. */
@@ -82,8 +83,8 @@ export function folderFromAddress(url: string): string {
 
 export function planAddSubmodule(request: Request<'addSubmodule'>, { state, submodules, newPath }: PlanContext): Planned {
   const url = request.url.trim();
-  if (!url) return refuse('Enter the address of a repository.', 'It’s the one you’d use to clone it.');
-  if (url.startsWith('-') || /[\n\r]/.test(url)) return refuse('That isn’t the address of a repository.');
+  const wrong = addressProblem(url);
+  if (wrong) return wrong;
   if (!state.head.oid) return refuse('Make your first commit before you add a repository.');
   const folder = submoduleFolder(request);
   if (!folder) return refuse('Enter a folder for it.');
@@ -110,12 +111,14 @@ export function submoduleFolder({ url, folder }: { url: string; folder: string }
   return folder.trim().replaceAll('\\', '/').replace(/^\.\/|\/+$/g, '') || folderFromAddress(url.trim());
 }
 
-function folderProblem(folder: string): string | null {
+export function folderProblem(folder: string): string | null {
   const parts = folder.split('/');
   if (/^([a-zA-Z]:|\/)/.test(folder) || parts.includes('..')) return 'Choose a folder inside this project.';
-  if (parts.some((part) => part === '' || part === '.' || part.toLowerCase() === '.git')) return 'That folder name doesn’t work.';
+  if (parts.some((part) => part === '' || part === '.' || part.toLowerCase() === '.git' || /[. ]$/.test(part) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(part))) {
+    return 'That folder name doesn’t work.';
+  }
   // eslint-disable-next-line no-control-regex
-  if (/^-|[<>:"|?*\u0000-\u001f]/.test(folder)) return 'Folder names can’t start with a dash, or contain < > : " | ? or *.';
+  if (/^-|[<>:"|?*\u0000-\u001f\x7f]/.test(folder)) return 'Folder names can’t start with a dash, or contain < > : " | ? or *.';
   return null;
 }
 

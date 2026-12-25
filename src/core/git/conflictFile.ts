@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { ConflictFile, FileChange, PlaceChoice } from '../../shared/types';
 import { toText } from './patch';
 import type { Repository } from './repository';
+import { resolveContained } from './safePath';
 
 /**
  * Reads the marks that Git leaves in a file with conflicts, and writes the file without them.
@@ -50,8 +50,11 @@ export function parseConflicts(text: string, size = MARK_SIZE): (string[] | Plac
   const kinds = new Map(['<', '|', '=', '>'].map((mark) => [mark.repeat(size), mark]));
   const markOf = (line: string) => {
     const kind = kinds.get(line.slice(0, size));
-    // Longer ones belong to a conflict inside the version before both changes.
-    return kind !== undefined && /^(?: .*)?\r?\n?$/.test(line.slice(size)) ? kind : null;
+    if (kind === undefined) return null;
+    const rest = line.slice(size);
+    // `=======` never carries a label; longer runs belong to an inner conflict.
+    if (kind === '=') return /^\r?\n?$/.test(rest) ? kind : null;
+    return /^(?: .*)?\r?\n?$/.test(rest) ? kind : null;
   };
   const parts: (string[] | Place)[] = [[]];
   let place: Place | null = null;
@@ -125,7 +128,9 @@ export async function readConflict(
   if (file.conflict !== 'both-changed' && file.conflict !== 'both-added') {
     return answer(unsupported('Only one side has this file, so there’s nothing to choose inside it.'));
   }
-  const path = join(repo.root, file.path);
+  const check = await resolveContained(repo.root, file.path, { noFollowLeaf: true });
+  if (!check.inside) return answer(unsupported('This isn’t a normal file. Choose one side for all of it.'));
+  const path = check.path;
   const info = await lstat(path).catch(() => null);
   if (!info?.isFile()) return answer(unsupported('This isn’t a normal file. Choose one side for all of it.'));
   if (info.size > MAX_BYTES) return answer(unsupported('This file is too large to show here. Open it in the editor instead.'));
@@ -158,7 +163,8 @@ async function markSize(repo: Repository, path: string): Promise<number> {
 
 /** `stage` is how Git calls one side of a conflict: “:2” for ours and “:3” for theirs. */
 async function endsWithoutBreak(repo: Repository, stage: string, path: string): Promise<boolean> {
-  const content = await repo.blob(stage, path).catch(() => null);
+  // Read raw blob bytes without invoking smudge filters, capped at MAX_BYTES.
+  const content = await repo.blob(stage, path, { filters: false, maxBuffer: MAX_BYTES }).catch(() => null);
   return content !== null && content.length > 0 && content.at(-1) !== 0x0a;
 }
 

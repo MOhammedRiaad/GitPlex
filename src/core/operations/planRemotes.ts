@@ -11,12 +11,12 @@ type Request<T extends OperationRequest['type']> = Extract<OperationRequest, { t
 const PASSWORD_WARNING =
   'There’s a password or token in this address. Git saves it in a file that anyone who can open this folder can read. Leave it out, and Git asks you to sign in instead.';
 
-function addressProblem(url: string): Planned | null {
+export function addressProblem(url: string): Planned | null {
   if (!url) return refuse('Enter the address of the repository.', 'It’s the one you’d use to clone it.');
   // eslint-disable-next-line no-control-regex
-  if (url.startsWith('-') || /[\u0000-\u001f]/.test(url)) return refuse('That isn’t the address of a repository.');
-  // Such addresses name a program to run.
-  if (/^[a-z0-9-]+::/i.test(url)) return refuse('Git UI doesn’t use this kind of address.', 'Use one that starts with https:// or ssh://.');
+  if (url.startsWith('-') || /[\u0000-\u001f\x7f]/.test(url)) return refuse('That isn’t the address of a repository.');
+  // Git treats `<helper>::<address>` as an external remote helper program to run.
+  if (/^[^/:]+::/.test(url)) return refuse('Git UI doesn’t use this kind of address.', 'Use one that starts with https:// or ssh://.');
   return null;
 }
 
@@ -88,6 +88,7 @@ export function planEditRemote(request: Request<'editRemote'>, { state, remotes 
 export function planRemoveRemote(request: Request<'removeRemote'>, { state, remotes, orphans }: PlanContext): Planned {
   const remote = remotes.find((candidate) => candidate.name === request.remote);
   if (!remote) return refuse(`There’s no remote named “${request.remote}”.`);
+  if (remote.name.startsWith('-')) return refuse(`The remote name “${remote.name}” starts with a dash, so Git UI won’t change it.`);
   const linked = state.refs.filter(
     (ref) => ref.kind === 'local' && ref.upstream && splitRemoteBranch(state, ref.upstream)?.remote === remote.name,
   );
@@ -118,6 +119,7 @@ export function planDeleteRemoteBranch(request: Request<'deleteRemoteBranch'>, {
   const parts = splitRemoteBranch(state, ref.name);
   if (!parts) return refuse(`The remote for “${ref.name}” no longer exists.`);
   const { remote, branch } = parts;
+  if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t push to it.`);
   const losesCommits = orphans.total > 0;
   const linked = state.refs.filter((other) => other.kind === 'local' && other.upstream === ref.name);
   return accept({

@@ -38,7 +38,7 @@ export interface Editor {
   /** Shows a tab with the differences between two branches, tags or commits. */
   openCompare(target: CompareTarget): Promise<void>;
   /** Asks where to save a file, and saves it there. */
-  saveFile(name: string, content: Buffer): Promise<void>;
+  saveFile(name: string, content: Buffer, root?: string): Promise<void>;
   /** Lets the user pick a patch on this computer. */
   pickPatch(): Promise<string | undefined>;
   /** Opens a file to edit. */
@@ -87,6 +87,8 @@ interface View {
   primary: boolean;
   /** Shows commits that were asked for elsewhere. */
   graph?: boolean;
+  /** When set, scopes this view’s requests to a specific repository root in multi-root workspaces. */
+  root?: string;
 }
 
 /** Holds the open repository and answers every view. */
@@ -98,8 +100,12 @@ export class Controller {
   private pending: OperationRequest | null = null;
   private pendingTarget: GraphTarget | null = null;
   private search: AbortController | null = null;
+  private discovering: Promise<void> | null = null;
+  private discoverAgain = false;
   private refreshing: Promise<void> | null = null;
   private refreshAgain = false;
+  private dirty = false;
+  private executing = 0;
   private readonly repositoryListeners = new Set<(repository: Repository | null) => void>();
 
   constructor(
@@ -109,6 +115,16 @@ export class Controller {
 
   get repository(): Repository | null {
     return this.active?.repository ?? null;
+  }
+
+  /** True while an operation is actively mutating the repository (suppresses watcher refresh storms). */
+  get isExecuting(): boolean {
+    return this.executing > 0;
+  }
+
+  /** True when at least one UI view is connected and listening. */
+  get hasViews(): boolean {
+    return this.views.size > 0;
   }
 
   repositoryAt(root: string): Repository | null {
@@ -122,35 +138,68 @@ export class Controller {
   /** Connects a view. Returns a function that disconnects it. */
   connect(post: Post, options: View): () => void {
     this.views.set(post, { ...options, ready: false });
-    return () => this.views.delete(post);
+    if (this.dirty) {
+      this.dirty = false;
+      void this.refresh();
+    }
+    return () => {
+      const removed = this.views.get(post);
+      this.views.delete(post);
+      if (removed?.graph) this.search?.abort();
+    };
+  }
+
+  dispose(): void {
+    this.search?.abort();
+    this.search = null;
+    this.views.clear();
+    this.repositoryListeners.clear();
   }
 
   /** Looks for repositories in the open folders and keeps the current one if it’s still there. */
-  async discover(): Promise<void> {
-    const found = new Map<string, Session>();
-    let failure: GitError | null = null;
-    for (const folder of this.editor.folders()) {
-      try {
-        const repository = await Repository.open(this.runner, folder);
-        const known = this.sessions.find((session) => session.repository.root === repository.root);
-        found.set(repository.root, known ?? this.createSession(repository));
-      } catch (error) {
-        if (!(error instanceof GitError)) throw error;
-        if (error.kind !== 'not-a-repository') failure = error;
-      }
+  discover(): Promise<void> {
+    if (this.discovering) {
+      this.discoverAgain = true;
+      return this.discovering;
     }
-    this.sessions = [...found.values()];
-    const current = this.sessions.find((session) => session === this.active);
-    this.activate(current ?? this.sessions[0] ?? null);
-    if (!this.active && failure) {
-      this.publish({ status: 'error', message: failure.message, suggestion: failure.suggestion });
-      return;
-    }
-    await this.refresh();
+    this.discovering = (async () => {
+      do {
+        this.discoverAgain = false;
+        const found = new Map<string, Session>();
+        let failure: GitError | null = null;
+        const results = await Promise.allSettled(
+          this.editor.folders().map((folder) => Repository.open(this.runner, folder)),
+        );
+        for (const outcome of results) {
+          if (outcome.status === 'fulfilled') {
+            const repository = outcome.value;
+            const known = this.sessions.find((session) => session.repository.root === repository.root);
+            found.set(repository.root, known ?? this.createSession(repository));
+          } else {
+            const error: unknown = outcome.reason;
+            if (!(error instanceof GitError)) throw error;
+            if (error.kind !== 'not-a-repository') failure = error;
+          }
+        }
+        this.sessions = [...found.values()];
+        const current = this.sessions.find((session) => session === this.active);
+        this.activate(current ?? this.sessions[0] ?? null);
+        if (!this.active && failure) {
+          this.publish({ status: 'error', message: failure.message, suggestion: failure.suggestion });
+          continue;
+        }
+        await this.refresh();
+      } while (this.discoverAgain);
+    })().finally(() => (this.discovering = null));
+    return this.discovering;
   }
 
   /** Reads the repository again and updates every view. Calls that overlap share one read. */
   refresh(): Promise<void> {
+    if (this.views.size === 0) {
+      this.dirty = true;
+      return Promise.resolve();
+    }
     if (this.refreshing) {
       this.refreshAgain = true;
       return this.refreshing;
@@ -158,7 +207,14 @@ export class Controller {
     this.refreshing = (async () => {
       do {
         this.refreshAgain = false;
-        this.publish(await this.readState());
+        const target = this.active;
+        const next = await this.readState();
+        // Discard stale reads if the active repository changed mid-read.
+        if (this.active !== target) {
+          this.refreshAgain = true;
+          continue;
+        }
+        this.publish(next);
       } while (this.refreshAgain);
     })().finally(() => (this.refreshing = null));
     return this.refreshing;
@@ -218,16 +274,17 @@ export class Controller {
     if (file) this.requestOperation(await service.patchRequest(file));
   }
 
-  async savePatch(source: PatchSource): Promise<void> {
-    const { name, content } = await this.session().service.patch(source);
-    await this.editor.saveFile(name, content);
+  async savePatch(source: PatchSource, session = this.session()): Promise<void> {
+    const { name, content } = await session.service.patch(source);
+    await this.editor.saveFile(name, content, session.repository.root);
   }
 
   /** Switches to the repository that a file belongs to. Returns the path Git uses for the file. */
   private async fileInRepository(path: string): Promise<string> {
     const owners = this.sessions.flatMap((session) => {
       const file = relative(session.repository.root, path);
-      return file === '' || file.startsWith('..') || isAbsolute(file) ? [] : [{ session, file }];
+      const outside = file === '' || file === '..' || file.startsWith('../') || file.startsWith('..\\') || isAbsolute(file);
+      return outside ? [] : [{ session, file }];
     });
     // With one repository inside another, the shortest way leads from the inner one.
     const owner = owners.sort((a, b) => a.file.length - b.file.length)[0];
@@ -302,29 +359,30 @@ export class Controller {
   }
 
   private async handle<M extends MethodName>(method: M, params: unknown, post: Post): Promise<unknown> {
+    const session = () => this.sessionFor(post);
     const handlers: { [K in MethodName]: (params: Params<K>) => Promise<Result<K>> } = {
       getState: async () => this.view,
-      getLog: ({ limit }) => this.session().repository.log(limit),
-      getCommit: ({ oid }) => this.session().repository.commit(oid),
+      getLog: ({ limit }) => session().repository.log(limit),
+      getCommit: ({ oid }) => session().repository.commit(oid),
       searchHistory: (search) => this.searchHistory(search),
-      getFileDiff: ({ path, side }) => this.session().service.fileDiff(path, side),
-      getCommitDiff: ({ commit, path }) => this.session().service.commitDiff(commit, path),
-      getConflict: ({ path }) => this.session().service.conflict(path),
-      getComparison: (versions) => readComparison(this.session().repository, versions),
-      getOlderCommits: () => readOlderCommits(this.session().repository),
-      getBlame: ({ path, commit }) => this.session().service.blame(path, commit),
-      getLineHistory: ({ lines }) => this.session().service.lineHistory(lines, MAX_FOUND),
-      getSetup: () => this.session().service.setup(),
-      getRecovery: () => this.session().service.recovery(),
-      getRecoveryFiles: ({ entry }) => this.session().service.recoveryFiles(entry),
-      plan: ({ operation }) => this.session().service.plan(operation, this.editor.settings()),
+      getFileDiff: ({ path, side }) => session().service.fileDiff(path, side),
+      getCommitDiff: ({ commit, path }) => session().service.commitDiff(commit, path),
+      getConflict: ({ path }) => session().service.conflict(path),
+      getComparison: (versions) => readComparison(session().repository, versions),
+      getOlderCommits: () => readOlderCommits(session().repository),
+      getBlame: ({ path, commit }) => session().service.blame(path, commit),
+      getLineHistory: ({ lines }) => session().service.lineHistory(lines, MAX_FOUND),
+      getSetup: () => session().service.setup(),
+      getRecovery: () => session().service.recovery(),
+      getRecoveryFiles: ({ entry }) => session().service.recoveryFiles(entry),
+      plan: ({ operation }) => session().service.plan(operation, this.editor.settings()),
       execute: ({ operation, fingerprint }) => this.execute(operation, fingerprint, post),
-      openDiff: async (target) => done(this.editor.openDiff(this.session().repository, target)),
+      openDiff: async (target) => done(this.editor.openDiff(session().repository, target)),
       openGraph: ({ target }) => done(this.openGraph(target)),
-      openLines: ({ path, side }) => done(this.editor.openLines({ root: this.session().repository.root, path, side })),
-      openConflict: ({ path }) => done(this.editor.openConflict({ root: this.session().repository.root, path })),
-      openCompare: (versions) => done(this.editor.openCompare({ root: this.session().repository.root, ...versions })),
-      savePatch: ({ source }) => done(this.savePatch(source)),
+      openLines: ({ path, side }) => done(this.editor.openLines({ root: session().repository.root, path, side })),
+      openConflict: ({ path }) => done(this.editor.openConflict({ root: session().repository.root, path })),
+      openCompare: (versions) => done(this.editor.openCompare({ root: session().repository.root, ...versions })),
+      savePatch: ({ source }) => done(this.savePatch(source, session())),
       choosePatch: () => done(this.startPatch()),
       openWorktree: ({ path }) => done(this.openWorktree(path)),
       openSetup: () => done(this.editor.openSetup()),
@@ -349,11 +407,21 @@ export class Controller {
   }
 
   private async execute(operation: OperationRequest, fingerprint: string, from: Post): Promise<OperationResult> {
-    const { service } = this.session();
+    const { service } = this.sessionFor(from);
     const title = progressTitle(operation);
-    const result = title
-      ? await this.editor.withProgress(title, (signal) => service.execute(operation, fingerprint, signal))
-      : await service.execute(operation, fingerprint);
+    this.executing++;
+    let result: OperationResult;
+    try {
+      result = title
+        ? await this.editor.withProgress(title, (signal) => service.execute(operation, fingerprint, signal))
+        : await service.execute(operation, fingerprint);
+    } catch (error) {
+      // Changes on disk don’t count while something runs, so look for them now.
+      this.executing--;
+      await this.refresh();
+      throw error;
+    }
+    this.executing--;
     if (result.status !== 'changed') {
       for (const post of this.views.keys()) if (post !== from) post({ kind: 'acted' });
     }
@@ -386,6 +454,7 @@ export class Controller {
 
   private activate(session: Session | null): void {
     if (session === this.active) return;
+    this.search?.abort();
     this.active = session;
     for (const listener of this.repositoryListeners) listener(session?.repository ?? null);
   }
@@ -393,6 +462,17 @@ export class Controller {
   private session(): Session {
     if (!this.active) throw new Error('Open a Git repository first.');
     return this.active;
+  }
+
+  /** Uses the tab’s pinned repository root when set, falling back to the active repository. */
+  private sessionFor(post: Post): Session {
+    const pinnedRoot = this.views.get(post)?.root;
+    if (pinnedRoot) {
+      const pinned = this.sessions.find((candidate) => candidate.repository.root === pinnedRoot);
+      if (!pinned) throw new Error('That repository is no longer open.');
+      return pinned;
+    }
+    return this.session();
   }
 
   private publish(state: ViewState): void {

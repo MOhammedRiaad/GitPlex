@@ -1,7 +1,8 @@
-import { access, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, lstat, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { BisectState } from '../../shared/types';
-import type { Repository } from './repository';
+import { runInternal } from '../undo/moment';
+import { isObjectId, type Repository } from './repository';
 
 /** Everything Git keeps about a search for a broken commit, so that undo can put it back. */
 export interface BisectSnapshot {
@@ -10,7 +11,7 @@ export interface BisectSnapshot {
   refs: Record<string, string>;
 }
 
-const FILES = [
+export const BISECT_FILES = [
   'BISECT_START',
   'BISECT_LOG',
   'BISECT_TERMS',
@@ -19,18 +20,29 @@ const FILES = [
   'BISECT_EXPECTED_REV',
   'BISECT_FIRST_PARENT',
   'BISECT_HEAD',
-];
+] as const;
 const REF_PREFIX = 'refs/bisect/';
 /** Enough to notice that every remaining commit was skipped. */
 const MAX_SUSPECTS = 1000;
+const RESERVED_BISECT_TERMS = new Set(['start', 'reset', 'skip', 'next', 'visualize', 'view', 'replay', 'log', 'run', 'terms', 'help']);
+
+function safeBisectTerm(raw: string | undefined, fallback: string): string {
+  const term = (raw ?? '').replace(/\r$/, '').trim();
+  if (!term || !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(term) || RESERVED_BISECT_TERMS.has(term)) return fallback;
+  return term;
+}
+
+export function isValidBisectRef(ref: string): boolean {
+  return ref.startsWith(REF_PREFIX) && ref.length > REF_PREFIX.length && !/[\s\0]/.test(ref);
+}
 
 export async function readBisectSnapshot(repo: Repository): Promise<BisectSnapshot | null> {
   if (!(await isBisecting(repo))) return null;
   const [contents, refs] = await Promise.all([
-    Promise.all(FILES.map((name) => readFile(join(repo.gitDir, name), 'utf8').catch(() => null))),
+    Promise.all(BISECT_FILES.map((name) => readFile(join(repo.gitDir, name), 'utf8').catch(() => null))),
     readBisectRefs(repo),
   ]);
-  const files = Object.fromEntries(FILES.flatMap((name, index) => (contents[index] === null ? [] : [[name, contents[index]!]])));
+  const files = Object.fromEntries(BISECT_FILES.flatMap((name, index) => (contents[index] === null ? [] : [[name, contents[index]!]])));
   return { files, refs };
 }
 
@@ -42,14 +54,23 @@ export function sameBisect(a: BisectSnapshot | null, b: BisectSnapshot | null): 
 export async function writeBisectSnapshot(repo: Repository, target: BisectSnapshot | null): Promise<void> {
   const current = await readBisectRefs(repo);
   const wanted = target?.refs ?? {};
+  for (const [ref, oid] of Object.entries(wanted)) {
+    if (!isValidBisectRef(ref) || !isObjectId(oid)) {
+      throw new Error('Refusing to restore an invalid bisect reference.');
+    }
+  }
   const commands = [
-    ...Object.keys(current).filter((ref) => !(ref in wanted)).map((ref) => `delete ${ref}\n`),
+    ...Object.keys(current)
+      .filter((ref) => !(ref in wanted) && isValidBisectRef(ref))
+      .map((ref) => `delete ${ref}\n`),
     ...Object.entries(wanted).map(([ref, oid]) => `update ${ref} ${oid}\n`),
   ];
-  if (commands.length > 0) await repo.run(['update-ref', '--stdin'], { stdin: commands.join('') });
+  if (commands.length > 0) await runInternal(repo, ['update-ref', '--stdin'], { stdin: commands.join('') });
   await Promise.all(
-    FILES.map((name) => {
+    BISECT_FILES.map(async (name) => {
       const path = join(repo.gitDir, name);
+      const info = await lstat(path).catch(() => null);
+      if (info?.isSymbolicLink()) throw new Error(`Refusing to modify symbolic link ${name}.`);
       const content = target?.files[name];
       return content === undefined ? rm(path, { force: true }) : writeFile(path, content);
     }),
@@ -65,8 +86,8 @@ export async function readBisectState(repo: Repository): Promise<BisectState | n
     readBisectRefs(repo),
     repo.find('HEAD'),
   ]);
-  const [badTerm, goodTerm] = termsFile.split('\n');
-  const terms = { bad: badTerm || 'bad', good: goodTerm || 'good' };
+  const [badTerm, goodTerm] = termsFile.split(/\r?\n/);
+  const terms = { bad: safeBisectTerm(badTerm, 'bad'), good: safeBisectTerm(goodTerm, 'good') };
   const startingWith = (prefix: string) =>
     Object.entries(refs)
       .filter(([ref]) => ref.startsWith(`${REF_PREFIX}${prefix}-`))
@@ -81,7 +102,7 @@ export async function readBisectState(repo: Repository): Promise<BisectState | n
   const range = [bad, '--not', ...good];
   const { stdout } = await repo.read(['rev-list', '--bisect-vars', ...range, '--']);
   const suspects = Number(/^bisect_all=(\d+)$/m.exec(stdout)?.[1] ?? 0);
-  const checksLeft = Number(/^bisect_steps=(\d+)$/m.exec(stdout)?.[1] ?? 0) + 1;
+  const checksLeft = suspects <= 1 ? 0 : Number(/^bisect_steps=(\d+)$/m.exec(stdout)?.[1] ?? 0) + 1;
   return { ...state, suspects, checksLeft, result: await findResult(repo, bad, skipped, suspects, range) };
 }
 
@@ -94,7 +115,8 @@ async function findResult(
 ): Promise<BisectState['result']> {
   if (suspects === 0 || suspects > skipped.length + 1 || suspects > MAX_SUSPECTS) return null;
   const { items } = await repo.commits(range, suspects);
-  const untested = items.filter(({ oid }) => oid !== bad && !skipped.includes(oid));
+  const skippedSet = new Set(skipped);
+  const untested = items.filter(({ oid }) => oid !== bad && !skippedSet.has(oid));
   return untested.length === 0 ? items : null;
 }
 
@@ -109,7 +131,7 @@ async function readBisectRefs(repo: Repository): Promise<Record<string, string>>
   const { stdout } = await repo.read(['for-each-ref', '--format=%(refname) %(objectname)', REF_PREFIX]);
   return Object.fromEntries(
     stdout
-      .split('\n')
+      .split(/\r?\n/)
       .filter(Boolean)
       .map((line) => line.split(' ') as [string, string]),
   );

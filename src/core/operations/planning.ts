@@ -34,6 +34,8 @@ export interface PlannedOperation {
   writes?: { path: string; content: Buffer };
   /** Files that Git stops tracking. Without this, restore points would take them for deleted. */
   staysOnDisk?: string[];
+  /** Untracked files to omit from both before and after restore snapshots (e.g., files being ignored). */
+  skipCapture?: string[];
   /** Ignored files that the restore point needs too. */
   alsoCapture?: string[];
 }
@@ -63,13 +65,14 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
   returnTo?: string;
   writes?: { path: string; content: Buffer };
   staysOnDisk?: string[];
+  skipCapture?: string[];
   /** Identifies content that the plan depends on and doesn’t show. */
   seal?: string;
   state: RepoState;
 }
 
 export function accept(draft: Draft): Planned {
-  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, deletes, rollback, returnTo, writes, staysOnDisk, seal, state, warnings = [], ...rest } = draft;
+  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, deletes, rollback, returnTo, writes, staysOnDisk, skipCapture, seal, state, warnings = [], ...rest } = draft;
   const plan = { ...rest, warnings };
   return {
     ok: true,
@@ -87,6 +90,7 @@ export function accept(draft: Draft): Planned {
       ...(returnTo ? { returnTo } : {}),
       ...(writes ? { writes } : {}),
       ...(staysOnDisk ? { staysOnDisk } : {}),
+      ...(skipCapture && skipCapture.length > 0 ? { skipCapture } : {}),
     },
   };
 }
@@ -164,9 +168,9 @@ export function localNames(state: RepoState): string[] {
   return state.refs.filter((ref) => ref.kind === 'local').map((ref) => ref.name);
 }
 
-/** The short name, or the full one when another ref has the same short name. */
+/** The short name, or the full one when another ref has the same short name or it starts with a dash. */
 export function refArgument(state: RepoState, ref: Ref): string {
-  const ambiguous = state.refs.some((other) => other.name === ref.name && other.fullName !== ref.fullName);
+  const ambiguous = ref.name.startsWith('-') || state.refs.some((other) => other.name === ref.name && other.fullName !== ref.fullName);
   return ambiguous ? ref.fullName : ref.name;
 }
 
@@ -223,7 +227,7 @@ export function conflictNotice(
 
 /** Without this, Git doesn’t add or remove files outside the folders of a sparse checkout. */
 export function outsideFlag({ state, gitVersion: [major, minor] }: PlanContext): string[] {
-  return state.sparse && (major > 2 || minor >= 34) ? ['--sparse'] : [];
+  return state.sparse && (major > 2 || (major === 2 && minor >= 34)) ? ['--sparse'] : [];
 }
 
 export function countFiles(files: readonly unknown[]): string {

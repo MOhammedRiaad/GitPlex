@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import * as vscode from 'vscode';
 import { formatCommand, hidePassword } from '../shared/quote';
 import type { Repository } from '../core/git/repository';
@@ -26,11 +27,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
   const controller = new Controller(runner, editor);
   const views = new Views(context.extensionUri, controller);
 
-  const refresh = debounce(() => void controller.refresh(), 300, 2000);
+  const safeRefresh = () => {
+    if (!controller.hasViews || controller.isExecuting) return;
+    void controller.refresh().catch((error: unknown) => log.error(error instanceof Error ? error : String(error)));
+  };
+  const refresh = debounce(safeRefresh, 300, 2000);
   let watchers: vscode.Disposable[] = [];
   controller.onRepositoryChange((repository) => {
     for (const watcher of watchers) watcher.dispose();
-    watchers = repository ? watchRepository(repository, () => refresh.call()) : [];
+    watchers = repository
+      ? watchRepository(repository, () => {
+          if (controller.hasViews && !controller.isExecuting) refresh.call();
+        })
+      : [];
   });
 
   const command = <T extends unknown[]>(name: string, run: (...args: T) => unknown) => vscode.commands.registerCommand(`gitUi.${name}`, run);
@@ -47,19 +56,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
     controller.requestOperation(operation);
   };
+  const safeDiscover = () => {
+    void controller.discover().catch((error: unknown) => log.error(error instanceof Error ? error : String(error)));
+  };
   context.subscriptions.push(
     log,
     refresh,
+    views,
+    controller,
     { dispose: () => watchers.forEach((watcher) => watcher.dispose()) },
     BlobProvider.register(controller),
     vscode.window.registerWebviewViewProvider(Views.sidebarId, views),
     command('openGraph', () => views.openGraph()),
     command('openSetup', () => views.openSetup()),
     // Only for the views. It isn’t in the command palette, because it needs a target.
-    command('openLines', (target: LinesTarget) => views.openLines(target)),
-    command('openBlame', (target: BlameTarget) => views.openBlame(target)),
-    command('openConflict', (target: ConflictTarget) => views.openConflict(target)),
-    command('openCompare', (target: CompareTarget) => views.openCompare(target)),
+    command('openLines', (target: LinesTarget) => {
+      if (target && typeof target.path === 'string' && (target.side === 'staged' || target.side === 'unstaged')) views.openLines(target);
+    }),
+    command('openBlame', (target: BlameTarget) => {
+      if (target && typeof target.path === 'string') views.openBlame(target);
+    }),
+    command('openConflict', (target: ConflictTarget) => {
+      if (target && typeof target.path === 'string') views.openConflict(target);
+    }),
+    command('openCompare', (target: CompareTarget) => {
+      if (target && typeof target.left === 'string' && typeof target.right === 'string') views.openCompare(target);
+    }),
     command('compare', () =>
       controller.showCompare().catch((error: Error) => vscode.window.showInformationMessage(error.message)),
     ),
@@ -73,6 +95,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
       }),
     ),
     command('applyPatch', async (uri?: vscode.Uri) => {
+      if (uri && uri.scheme !== 'file') {
+        await vscode.window.showInformationMessage('Choose a patch file on disk.');
+        return;
+      }
       await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
       await controller.startPatch(uri?.fsPath).catch((error: Error) => vscode.window.showInformationMessage(error.message));
     }),
@@ -83,20 +109,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     command('blame', (uri?: vscode.Uri) => withFile(uri, (path) => controller.showBlame(path))),
     command('findBrokenCommit', () => startInSidebar({ type: 'bisectStart', good: '' })),
     command('addFolder', () => startInSidebar({ type: 'addWorktree', branch: '', create: true, folder: '' })),
-    command('refresh', () => controller.discover()),
+    command('refresh', () => controller.discover().catch((error: unknown) => log.error(error instanceof Error ? error : String(error)))),
     command('undo', () => startInSidebar({ type: 'undo' })),
     command('redo', () => startInSidebar({ type: 'redo' })),
     command('stash', () => startInSidebar({ type: 'stash', message: '', untracked: true })),
-    command('selectRepository', () => controller.selectRepository()),
-    command('toggleMode', () => editor.setMode(editor.settings().mode === 'beginner' ? 'expert' : 'beginner')),
+    command('selectRepository', () =>
+      controller.selectRepository().catch((error: unknown) => log.error(error instanceof Error ? error : String(error))),
+    ),
+    command('toggleMode', async () => {
+      await editor.setMode(editor.settings().mode === 'beginner' ? 'expert' : 'beginner');
+      await controller.refresh();
+    }),
     command('showLog', () => log.show()),
     command('openGuide', () => vscode.commands.executeCommand('workbench.action.openWalkthrough', `${context.extension.id}#start`)),
-    vscode.workspace.onDidChangeWorkspaceFolders(() => controller.discover()),
+    vscode.workspace.onDidChangeWorkspaceFolders(safeDiscover),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration('gitUi')) refresh.call();
+      if (event.affectsConfiguration('gitUi') && controller.hasViews) refresh.call();
     }),
     vscode.window.onDidChangeWindowState((state) => {
-      if (state.focused) refresh.call();
+      if (state.focused && controller.hasViews) refresh.call();
     }),
   );
   await controller.discover();
@@ -107,7 +138,12 @@ export function deactivate(): void {}
 
 function configuredGitPath(): string | undefined {
   const path = vscode.workspace.getConfiguration('git').get<string | string[] | null>('path');
-  return (Array.isArray(path) ? path[0] : path) || undefined;
+  if (typeof path === 'string') return path || undefined;
+  if (Array.isArray(path)) {
+    const candidates = path.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0);
+    return candidates.find((candidate) => existsSync(candidate)) ?? candidates[0];
+  }
+  return undefined;
 }
 
 /** Notices edits, and Git commands that run outside this extension. */
@@ -125,7 +161,7 @@ function watchRepository(repository: Repository, onChange: () => void): vscode.D
     return watcher;
   };
   return [
-    watch(repository.root, '**', (path) => isInsideGitFolder(repository.root, path)),
+    watch(repository.root, '**', (path) => isInsideGitFolder(repository.root, path) || /(?:^|[\\/])node_modules(?:[\\/]|$)/.test(path)),
     watch(repository.gitDir, GIT_FILES, isOwnGitFile),
     ...(repository.commonDir === repository.gitDir ? [] : [watch(repository.commonDir, GIT_FILES, isOwnGitFile)]),
   ];

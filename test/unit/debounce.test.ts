@@ -32,6 +32,7 @@ describe('debounce', () => {
     const debounced = debounce(action, 100, 500);
     debounced.call();
     debounced.dispose();
+    debounced.call();
     vi.advanceTimersByTime(1000);
     expect(action).not.toHaveBeenCalled();
   });

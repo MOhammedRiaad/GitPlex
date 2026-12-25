@@ -96,6 +96,11 @@ describe('submodules', () => {
     expect(commands(add('https://example.com/lib.git', './libs\\x/'))).toEqual(['submodule add -- https://example.com/lib.git libs/x']);
     expect(problem(add(''))).toContain('address');
     expect(problem(add('--upload-pack=x'))).toContain('address');
+    for (const folder of ['libs/con', 'nul.txt', 'libs/x.', '.git/x', '../x', 'C:/x', '-x', 'a?b']) {
+      expect(problem(add('https://a/b', folder))).toMatch(/folder/i);
+    }
+    expect(problem(add('ext::sh -c id'))).toContain('kind of address');
+    expect(problem(add('helper_x::foo'))).toContain('kind of address');
     expect(problem(add('https://a/b'), { newPath: { exists: true } })).toContain('already');
     expect(problem(add('https://a/lib'), { submodules: [module()] })).toContain('already');
     expect(problem(add('https://a/b'), {}, { head: { branch: 'main', oid: null, upstream: null, ahead: 0, behind: 0, upstreamGone: false } })).toContain('first commit');
@@ -228,9 +233,9 @@ describe('checks', () => {
   const add = (command: string) => ({ type: 'addHook' as const, name: 'pre-commit' as const, command });
   const item = (overrides = {}) => ({ name: 'pre-commit', enabled: true, lfs: false, ...overrides });
 
-  it('show the file they create', () => {
+  it('show the file they create, and always ask before enabling', () => {
     const plan = planned(add(' npm test '), hooks());
-    expect(plan).toMatchObject({ steps: [], content: hookScript('pre-commit', 'npm test'), hook: { name: 'pre-commit' } });
+    expect(plan).toMatchObject({ steps: [], risk: 'caution', content: hookScript('pre-commit', 'npm test'), hook: { name: 'pre-commit' } });
     expect(hookScript('pre-push', 'npm test')).toMatch(/^#!\/bin\/sh\n# Runs before each push\..*\nnpm test\n$/);
   });
 
@@ -245,7 +250,11 @@ describe('checks', () => {
   it('turn on and off, except the one Git LFS needs', () => {
     const toggle = (enabled: boolean) => ({ type: 'toggleHook' as const, name: 'pre-commit', enabled });
     expect(planned(toggle(false), hooks({ items: [item()] }))).toMatchObject({ hook: { name: 'pre-commit', enabled: false }, risk: 'routine' });
-    expect(planned(toggle(true), hooks({ items: [item({ enabled: false, lfs: true })] }))).toMatchObject({ hook: { enabled: true } });
+    expect(planned(toggle(true), { ...hooks({ items: [item({ enabled: false, lfs: true })] }), hookContent: '#!/bin/sh\necho hi\n' })).toMatchObject({
+      hook: { enabled: true },
+      risk: 'caution',
+      content: '#!/bin/sh\necho hi\n',
+    });
     expect(problem(toggle(false), hooks({ items: [item({ lfs: true })] }))).toContain('LFS');
     expect(problem(toggle(true), hooks({ items: [item()] }))).toContain('already on');
     expect(problem(toggle(true), hooks())).toContain('exist');

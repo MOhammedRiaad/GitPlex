@@ -24,7 +24,7 @@
   "main": "./dist/extension.js",
   "icon": "media/icon.png",
   "activationEvents": [
-    "onStartupFinished"
+    "onFileSystem:git-ui-blob"
   ],
   "capabilities": {
     "untrustedWorkspaces": {

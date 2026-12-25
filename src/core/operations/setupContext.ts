@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { OperationRequest, RepoState, ShownFolders, Signing } from '../../shared/types';
 import { ignoredInHidden, projectFolders, readFolders, withoutNested } from '../git/folders';
-import { readHooks } from '../git/hooks';
+import { readHookContent, readHooks } from '../git/hooks';
 import { hugeFiles, readLargeFiles } from '../git/largeFiles';
 import type { Repository } from '../git/repository';
 import { readSigning, SIGNING_SETTINGS } from '../git/signing';
@@ -10,7 +10,7 @@ import { identityFrom, readSettings } from '../git/settings';
 import { readSubmodules } from '../git/submodules';
 import { exists } from '../git/worktrees';
 import type { PlanContext } from './context';
-import { submoduleFolder } from './planSubmodules';
+import { folderProblem, submoduleFolder } from './planSubmodules';
 
 export interface FolderChoice extends ShownFolders {
   /** Every folder in the project. */
@@ -35,8 +35,12 @@ export async function setupContext(repo: Repository, state: RepoState, request: 
     case 'removeSubmodule':
       return { submodules: await readSubmodules(repo) };
     case 'addSubmodule': {
-      const path = join(repo.root, submoduleFolder(request));
-      const [submodules, taken] = await Promise.all([readSubmodules(repo), exists(path)]);
+      const folder = submoduleFolder(request);
+      const safe = folder !== '' && folderProblem(folder) === null;
+      const [submodules, taken] = await Promise.all([
+        readSubmodules(repo),
+        safe ? exists(join(repo.root, folder)) : Promise.resolve(false),
+      ]);
       return { submodules, newPath: { exists: taken } };
     }
     case 'showFolders': {
@@ -44,18 +48,27 @@ export async function setupContext(repo: Repository, state: RepoState, request: 
       const [folders, ignored] = await Promise.all([readFolders(repo, all), repo.ignored()]);
       return { folders: { ...folders, all, ignored: ignoredInHidden(ignored, withoutNested(request.folders), new Set(all)) } };
     }
-    case 'trackLargeFiles':
-      return { largeFiles: await readLargeFiles(repo), matching: await matchingFiles(repo, request.pattern) };
+    case 'trackLargeFiles': {
+      const [largeFiles, matching] = await Promise.all([readLargeFiles(repo), matchingFiles(repo, request.pattern)]);
+      return { largeFiles, matching };
+    }
     case 'untrackLargeFiles':
     case 'downloadLargeFiles':
       return { largeFiles: await readLargeFiles(repo) };
     case 'addHook':
-    case 'toggleHook':
       return { hooks: await readHooks(repo) };
+    case 'toggleHook': {
+      const hooks = await readHooks(repo);
+      const hookContent = request.enabled && !hooks.shared ? await readHookContent(hooks.folder, request.name) : null;
+      return { hooks, hookContent };
+    }
     case 'startSigning':
     case 'stopSigning': {
-      const own = await Promise.all(SIGNING_SETTINGS.map((name) => repo.setting(name, '--local')));
-      return { signing: { ...(await readSigning(repo)), local: SIGNING_SETTINGS.filter((_, index) => own[index] !== null) } };
+      const [own, signing] = await Promise.all([
+        Promise.all(SIGNING_SETTINGS.map((name) => repo.setting(name, '--local'))),
+        readSigning(repo),
+      ]);
+      return { signing: { ...signing, local: SIGNING_SETTINGS.filter((_, index) => own[index] !== null) } };
     }
     case 'createTag':
       return { signsTags: (await repo.setting('tag.gpgSign', '--type=bool')) === 'true' };

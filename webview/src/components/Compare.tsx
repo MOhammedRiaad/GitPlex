@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { CompareTarget } from '../../../src/shared/protocol';
 import type { CommitPage, Comparison, Ref, RepoState } from '../../../src/shared/types';
 import { currentVersion, plural, timeAgo, versionName } from '../lib/format';
@@ -74,7 +74,7 @@ function Differences({ repo, left, right }: { repo: RepoState; left: string; rig
   const { start, busy, report } = useOperations();
   const [whole, setWhole] = useState(false);
   // Only moving a branch changes the answer, not every edited file.
-  const tips = JSON.stringify(repo.refs.map((ref) => [ref.fullName, ref.oid]));
+  const tips = useMemo(() => JSON.stringify(repo.refs.map((ref) => [ref.fullName, ref.oid])), [repo.refs]);
   const { value, error } = useLoaded<Comparison>(() => client.request('getComparison', { left, right, whole }), left, right, whole, tips);
   if (error) return <p className="empty">{error}</p>;
   if (!value) return <p className="empty">Comparing…</p>;
@@ -82,35 +82,39 @@ function Differences({ repo, left, right }: { repo: RepoState; left: string; rig
   const { onlyLeft, onlyRight, files, related } = value;
   const branch = repo.refs.find((ref) => ref.fullName === right && ref.kind !== 'tag');
   const canMerge = branch !== undefined && left === currentVersion(repo.head) && repo.head.branch !== null && onlyRight.total > 0;
+  const canSavePatch = related && onlyRight.total > 0;
   return (
     <div className="compare-body">
       <p>{describe(names, onlyRight.total, onlyLeft.total, related)}</p>
-      <div className="button-row">
-        {canMerge && (
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => void start({ type: 'merge', source: branch.name, strategy: 'auto' })}
-          >
-            <Icon name="merge" />
-            Merge {names.right} into {names.left}
-          </button>
-        )}
-        {related && onlyRight.total > 0 && (
-          <button
-            type="button"
-            className="secondary"
-            title="A file that someone else can add to their copy of the project"
-            onClick={() =>
-              void client.request('savePatch', { source: { last: value.right.oid, after: value.left.oid } }).catch(report)
-            }
-          >
-            <Icon name="code:export" />
-            Save {plural(onlyRight.total, 'commit')} as a patch
-          </button>
-        )}
-      </div>
+      {(canMerge || canSavePatch) && (
+        <div className="button-row">
+          {canMerge && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void start({ type: 'merge', source: branch.name, strategy: 'auto' })}
+            >
+              <Icon name="merge" />
+              Merge {names.right} into {names.left}
+            </button>
+          )}
+          {canSavePatch && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              title="A file that someone else can add to their copy of the project"
+              onClick={() =>
+                void client.request('savePatch', { source: { last: value.right.oid, after: value.left.oid } }).catch(report)
+              }
+            >
+              <Icon name="code:export" />
+              Save {plural(onlyRight.total, 'commit')} as a patch
+            </button>
+          )}
+        </div>
+      )}
       <Commits title={`Only in ${names.right}`} page={onlyRight} open />
       <Commits title={`Only in ${names.left}`} page={onlyLeft} />
       <section aria-label="Files">

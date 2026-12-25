@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { captureMoment } from '../../src/core/undo/moment';
-import { RESTORE_REF_PREFIX } from '../../src/core/undo/restorePoints';
+import { RESTORE_REF_PREFIX, RestorePointStore } from '../../src/core/undo/restorePoints';
 import { dirty } from '../helpers/roundTrip';
 import { MAX_FILE_SIZE, TestRepo } from '../helpers/testRepo';
 
@@ -50,6 +50,44 @@ describe('restore points', () => {
     await local.git('push', '--quiet', '--all');
     await local.git('push', '--quiet', '--tags');
     expect(await remote.git('for-each-ref', '--format=%(refname)')).not.toContain('git-ui');
+  });
+
+  it('are only used when they make sense', async () => {
+    const test = await TestRepo.create();
+    await test.write('a.txt', 'a\n');
+    await test.performOk({ type: 'commit', message: 'Add a', amend: false, all: true });
+    const store = new RestorePointStore(test.repo);
+    const [point] = await store.list();
+    const ref = `refs/worktree/git-ui/${point!.id}`;
+    const { id: _id, commit: _commit, ...good } = point!;
+    const list = async (metadata: unknown) => {
+      const tree = await test.git('rev-parse', 'HEAD^{tree}');
+      await test.git('update-ref', ref, await test.git('commit-tree', tree, '-m', JSON.stringify(metadata)));
+      return store.list();
+    };
+    expect(await list(good)).toHaveLength(1);
+    const change = good.refs[0]!;
+    for (const bad of [
+      null,
+      { ...good, version: 2 },
+      { ...good, kind: 'other' },
+      { ...good, label: 5 },
+      { ...good, before: null },
+      { ...good, after: { ...good.after, headRef: 'refs/remotes/x' } },
+      { ...good, trees: null },
+      { ...good, trees: { ...good.trees, beforeWorktree: '--all' } },
+      { ...good, trees: { ...good.trees, beforeIndex: 'HEAD' } },
+      { ...good, refs: {} },
+      { ...good, refs: [{ ...change, ref: 'refs/git-ui/x' }] },
+      { ...good, refs: [{ ...change, after: 'main' }] },
+      { ...good, stashes: { before: [], after: [{ oid: 'x', message: '' }] } },
+      { ...good, bisect: { before: null, after: { files: { '../config': 'x' }, refs: {} } } },
+      { ...good, bisect: { before: null, after: { files: {}, refs: { 'refs/heads/main': change.after } } } },
+      { ...good, bisect: { before: null, after: { files: null } } },
+      { ...good, bisect: { before: null, after: 'x' } },
+    ]) {
+      expect(await list(bad), JSON.stringify(bad)).toEqual([]);
+    }
   });
 
   it('belong to one worktree', async () => {

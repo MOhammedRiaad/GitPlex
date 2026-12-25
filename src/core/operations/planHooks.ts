@@ -31,7 +31,8 @@ export function planAddHook(request: Extract<OperationRequest, { type: 'addHook'
     summary: `Runs “${command}” ${before} in this repository. If the command fails, Git doesn’t ${stops}. Only this computer has the check.`,
     steps: [],
     content: hookScript(request.name, command),
-    risk: 'safe',
+    // Adding a hook runs a shell command automatically on future commits/pushes, so always preview it.
+    risk: 'caution',
     undo: { available: false, note: 'You can turn the check off at any time.' },
     confirmLabel: 'Add check',
     doneMessage: `Added a check ${before}.`,
@@ -41,7 +42,7 @@ export function planAddHook(request: Extract<OperationRequest, { type: 'addHook'
   });
 }
 
-export function planToggleHook(request: { name: string; enabled: boolean }, { state, hooks }: PlanContext): Planned {
+export function planToggleHook(request: { name: string; enabled: boolean }, { state, hooks, hookContent }: PlanContext): Planned {
   const hook = hooks?.items.find(({ name }) => name === request.name);
   if (!hooks || !hook) return refuse('That check doesn’t exist anymore.');
   if (hooks.shared) return refuse(`This project keeps its checks in “${hooks.folder}”.`, SHARED);
@@ -55,7 +56,9 @@ export function planToggleHook(request: { name: string; enabled: boolean }, { st
       ? `Git runs “${hook.name}” again in this repository.`
       : `Git stops running “${hook.name}” in this repository. The file stays, with another name.`,
     steps: [],
-    risk: 'routine',
+    ...(request.enabled && hookContent ? { content: hookContent } : {}),
+    // Re-enabling an existing hook arms its shell script, so confirm and preview it first.
+    risk: request.enabled ? 'caution' : 'routine',
     undo: { available: false, note: 'You can change this again at any time.' },
     confirmLabel: request.enabled ? 'Turn on' : 'Turn off',
     doneMessage: `Turned ${request.enabled ? 'on' : 'off'} ${hook.name}.`,

@@ -2,6 +2,8 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { OperationRequest, RepoState } from '../../shared/types';
 import type { Repository } from '../git/repository';
+import { ignoredOnDisk } from '../git/ignoredOnDisk';
+import { mapLimit } from '../git/safePath';
 import type { PlanContext } from './context';
 import { fingerprint, type Planned, refuse } from './planning';
 
@@ -20,7 +22,6 @@ export interface FilesInTheWay {
 
 export const NOTHING_IN_THE_WAY: FilesInTheWay = { replaced: [], tooLarge: [], passed: [] };
 
-const LITERAL = { GIT_LITERAL_PATHSPECS: '1' };
 const names = (output: string) => output.split('\0').filter(Boolean);
 
 export async function findFilesInTheWay(
@@ -37,7 +38,7 @@ export async function findFilesInTheWay(
     passedPaths(repo, head, request, context),
   ]);
   const [replaced, passed] = await Promise.all([ignoredOnDisk(repo, arriving), ignoredOnDisk(repo, passing)]);
-  const sizes = await Promise.all(replaced.map((path) => lstat(join(repo.root, path)).then(({ size }) => size, () => 0)));
+  const sizes = await mapLimit(replaced, 32, (path) => lstat(join(repo.root, path)).then(({ size }) => size, () => 0));
   return { replaced, tooLarge: replaced.filter((_, index) => sizes[index]! > maxFileSize), passed };
 }
 
@@ -104,28 +105,6 @@ async function passedPaths(repo: Repository, head: string, request: OperationReq
     default:
       return [];
   }
-}
-
-/** Of these files, the ones that Git ignores but that are on disk, with something of their own. */
-async function ignoredOnDisk(repo: Repository, paths: readonly string[]): Promise<string[]> {
-  const found = new Map<string, 'file' | 'folder'>();
-  await Promise.all([...new Set(paths)].map(async (path) => {
-    // A file can also be where a folder has to go.
-    const parts = path.split('/');
-    for (let length = 1; length <= parts.length; length++) {
-      const part = parts.slice(0, length).join('/');
-      const info = await lstat(join(repo.root, part)).catch(() => null);
-      if (!info) return;
-      if (!info.isDirectory()) return void found.set(part, 'file');
-    }
-    found.set(path, 'folder');
-  }));
-  const ignored = await repo.ignoredAmong([...found.keys()]);
-  const folders = ignored.filter((path) => found.get(path) === 'folder');
-  const inside = folders.length === 0 ? [] : names(
-    (await repo.read(['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--', ...folders], { env: LITERAL })).stdout,
-  );
-  return [...ignored.filter((path) => found.get(path) === 'file'), ...inside].sort();
 }
 
 const list = (paths: readonly string[]) => paths.slice(0, 5).join(', ') + (paths.length > 5 ? ` and ${paths.length - 5} more` : '');

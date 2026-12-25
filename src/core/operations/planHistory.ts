@@ -59,6 +59,7 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
   const { items } = request;
   const commits = new Map(range.map((commit) => [commit.oid, commit]));
   const stale = refuse('The history changed since you opened this.', 'Close it and start again.');
+  if (request.base !== null && !isObjectId(request.base)) return stale;
   if (!state.head.oid || items.length !== range.length) return stale;
   if (new Set(items.map((item) => item.commit)).size !== range.length) return stale;
   if (items.some((item) => !commits.has(item.commit))) return stale;

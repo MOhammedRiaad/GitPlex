@@ -5,6 +5,7 @@ export const GIT_FILES = `{${[
   'HEAD',
   'index',
   'packed-refs',
+  'reftable/**',
   'config',
   'config.worktree',
   'info/sparse-checkout',
@@ -26,11 +27,14 @@ export const GIT_FILES = `{${[
 
 /** Whether a changed file belongs to the repository’s own .git folder, which is watched separately. */
 export function isInsideGitFolder(root: string, path: string): boolean {
-  return relative(root, path).split(/[\\/]/)[0] === '.git';
+  const first = relative(root, path).split(/[\\/]/)[0] ?? '';
+  return process.platform === 'win32' || process.platform === 'darwin' ? first.toLowerCase() === '.git' : first === '.git';
 }
 
 /** Files that change while Git or Git UI works, and say nothing about the result. */
 export function isOwnGitFile(path: string): boolean {
+  const normalized = path.replaceAll('\\', '/');
+  if (normalized.includes('/refs/worktree/git-ui/')) return true;
   const name = basename(path);
   return name.endsWith('.lock') || name.startsWith('git-ui-');
 }

@@ -61,6 +61,9 @@ describe('who changed each line', () => {
     expect(reason(await test.service.blame('empty.txt', null))).toContain('empty');
     expect(reason(await test.service.blame('gone.txt', null))).toContain('isn’t on your disk');
     expect(reason(await test.service.blame('long.txt', null))).toContain('more than 20,000 lines');
+    // Few lines, but very long ones, as in a file that a program made.
+    await test.commitFile('wide.txt', `${'x'.repeat(1_400_000)}\n`.repeat(20));
+    expect(reason(await test.service.blame('wide.txt', null))).toBe('This file is too large to show.');
   });
 });
 

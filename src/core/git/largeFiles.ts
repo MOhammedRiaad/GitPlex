@@ -1,13 +1,14 @@
 import { lstat, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { LargeFiles, LfsUploads } from '../../shared/types';
+import type { Hooks, LargeFiles, LfsUploads } from '../../shared/types';
 import { readHooks } from './hooks';
 import type { Repository } from './repository';
+import { mapLimit, resolveContained } from './safePath';
 
 /** Git LFS keeps large files outside the history. It’s a separate program that not everyone has. */
 
 /** GitHub warns about files over 50 MB, and refuses the ones over 100 MB. */
 export const HUGE_FILE = 50 * 1024 * 1024;
+const MAX_ATTR_BYTES = 5 * 1024 * 1024;
 
 /** Reads which files LFS stores from a .gitattributes file. */
 export function parseLfsPatterns(text: string): string[] {
@@ -30,12 +31,20 @@ export function countLfsFiles(output: string): { files: number; placeholders: nu
   return { files: marks.length, placeholders: marks.filter((mark) => mark === '-').length };
 }
 
-export async function readLargeFiles(repo: Repository): Promise<LargeFiles> {
+async function readAttributes(repo: Repository): Promise<string> {
+  const check = await resolveContained(repo.root, '.gitattributes', { noFollowLeaf: true });
+  if (!check.inside) return '';
+  const info = await lstat(check.path).catch(() => null);
+  if (!info?.isFile() || info.size > MAX_ATTR_BYTES) return '';
+  return readFile(check.path, 'utf8').catch(() => '');
+}
+
+export async function readLargeFiles(repo: Repository, existingHooks?: Promise<Hooks>): Promise<LargeFiles> {
   const [version, attributes, filter, hooks] = await Promise.all([
     repo.read(['lfs', 'version'], { okCodes: [0, 1] }),
-    readFile(join(repo.root, '.gitattributes'), 'utf8').catch(() => ''),
+    readAttributes(repo),
     repo.setting('filter.lfs.clean'),
-    readHooks(repo),
+    existingHooks ?? readHooks(repo),
   ]);
   const installed = version.code === 0 ? (/git-lfs\/(\d+(?:\.\d+)*)/.exec(version.stdout)?.[1] ?? 'unknown') : null;
   const patterns = parseLfsPatterns(attributes);
@@ -50,14 +59,12 @@ export async function readLargeFiles(repo: Repository): Promise<LargeFiles> {
 
 /** Files that are too large for most servers, unless LFS stores them. */
 export async function hugeFiles(repo: Repository, paths: readonly string[]): Promise<string[]> {
-  const sizes = await Promise.all(
-    paths.map((path) =>
-      lstat(join(repo.root, path)).then(
-        (info) => (info.isFile() ? info.size : 0),
-        () => 0,
-      ),
-    ),
-  );
+  const sizes = await mapLimit(paths, 32, async (path) => {
+    const check = await resolveContained(repo.root, path, { noFollowLeaf: true });
+    if (!check.inside) return 0;
+    const info = await lstat(check.path).catch(() => null);
+    return info?.isFile() ? info.size : 0;
+  });
   const huge = paths.filter((_, index) => sizes[index]! > HUGE_FILE);
   if (huge.length === 0) return [];
   const { stdout } = await repo.read(['check-attr', '-z', '--stdin', 'filter'], {

@@ -38,8 +38,12 @@ export function CommitPanel({
   useEffect(() => {
     let current = true;
     client.request('getCommit', { oid }).then(
-      (details) => current && setCommit(details),
-      (reason: Error) => current && setError(reason.message),
+      (details) => {
+        if (!current) return;
+        setCommit(details);
+        setError(null);
+      },
+      (reason: unknown) => current && setError(reason instanceof Error ? reason.message : String(reason)),
     );
     return () => {
       current = false;
@@ -170,6 +174,7 @@ export function CommitPanel({
                 <button
                   type="button"
                   className="secondary"
+                  disabled={busy}
                   title="A file that someone else can add to their copy of the project"
                   onClick={() => void client.request('savePatch', { source: { last: oid, after: null } }).catch(report)}
                 >
@@ -188,11 +193,14 @@ export function CommitPanel({
                   Add staged changes to it
                 </button>
               )}
-              {!isHead && (
+              {!isHead && currentVersion(repo.head) && (
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => void client.request('openCompare', { left: currentVersion(repo.head)!, right: oid })}
+                  onClick={() => {
+                    const left = currentVersion(repo.head);
+                    if (left) void client.request('openCompare', { left, right: oid }).catch(report);
+                  }}
                 >
                   <Icon name="code:git-compare" />
                   Compare with {repo.head.branch ?? 'the current commit'}

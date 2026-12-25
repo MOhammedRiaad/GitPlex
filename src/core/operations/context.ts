@@ -10,7 +10,7 @@ import type { VersionFacts } from './planVersion';
 import { type IgnoreFacts, readIgnoring } from '../git/ignoring';
 import type { PatchFacts } from '../git/patchFiles';
 import { type FilesInTheWay, findFilesInTheWay, NOTHING_IN_THE_WAY } from './filesInTheWay';
-import { defaultFolder, type FolderFacts } from './planWorktrees';
+import { defaultFolder, type FolderFacts, folderNameProblem } from './planWorktrees';
 import { splitRemoteBranch } from './planning';
 import { firstRewritten } from './rebaseRange';
 import { type FolderChoice, setupContext, type SigningFacts } from './setupContext';
@@ -82,6 +82,8 @@ export interface PlanContext {
   /** Committed files that Git LFS would take over. */
   matching: string[];
   hooks: Hooks | null;
+  /** Preview text of a hook being re-enabled. */
+  hookContent: string | null;
   signing: SigningFacts | null;
   /** Whether the commits to move include merges. */
   hasMerges: boolean;
@@ -128,6 +130,7 @@ export function emptyContext(state: RepoState): PlanContext {
     largeFiles: null,
     matching: [],
     hooks: null,
+    hookContent: null,
     signing: null,
     hasMerges: false,
     signsTags: false,
@@ -299,7 +302,12 @@ export async function buildContext(
     }
     case 'moveCommits': {
       if (!head || !summary || !context.target!.inHead) break;
-      const own = [head, ...(summary.parents[0] ? [`^${summary.parents[0]}`] : [])];
+      // A root commit has no parent and is always refused by planMoveCommits; avoid walking the entire history.
+      if (summary.parents.length === 0) {
+        context.onMainLine = true;
+        break;
+      }
+      const own = [head, `^${summary.parents[0]}`];
       const [moving, notPublished, line] = await Promise.all([
         repo.commits(own),
         repo.commits([...own, '--not', '--remotes'], 1),
@@ -350,6 +358,7 @@ async function newFolder(repo: Repository, request: { branch: string; folder: st
   const main = (await listWorktrees(repo))[0];
   if (!main) return null;
   const name = request.folder.trim() || defaultFolder(main.name.replace(/\.git$/, ''), request.branch);
+  if (folderNameProblem(name)) return null;
   // Git writes paths with forward slashes on every system, and so do the commands we show.
   const path = `${main.path.slice(0, main.path.lastIndexOf('/'))}/${name}`;
   return { path, exists: await exists(path), tree: null, changes: [], ignored: [], inProgress: null };

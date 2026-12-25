@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ignoreChoices } from '../../shared/ignoreChoices';
 import type { OperationRequest } from '../../shared/types';
 import { withLine } from '../git/ignoring';
@@ -13,7 +14,7 @@ export function planIgnore(request: Extract<OperationRequest, { type: 'ignore' }
   if (!choice) return refuse('A list of ignored files can’t hold this name.', 'Rename the file first.');
   const name = path.replace(/\/$/, '');
   if (facts.nested) return refuse(`“${name}” belongs to a repository of its own.`, 'Open its folder to ignore files there.');
-  if (choice.matches('.gitignore') || choice.matches('.gitmodules')) {
+  if (choice.matches('.gitignore') || choice.matches('.gitmodules') || choice.matches('.gitattributes')) {
     return refuse('Git needs that file itself.', 'It’s part of the project, so commit it.');
   }
   const { tracked, content, hasRule } = facts;
@@ -26,7 +27,9 @@ export function planIgnore(request: Extract<OperationRequest, { type: 'ignore' }
     );
   }
   const list = shared ? '.gitignore' : 'the list for this computer';
-  if (!hasRule && facts.unusable === 'link') return refuse('The file .gitignore is a link or a folder, which Git doesn’t read.', 'Replace it with a normal file first.');
+  const subjectList = shared ? 'The file .gitignore' : 'The list for this computer';
+  if (!hasRule && facts.unusable === 'link') return refuse(`${subjectList} is a link or a folder, which Git doesn’t read.`, 'Replace it with a normal file first.');
+  if (!hasRule && facts.unusable === 'too-large') return refuse(`${subjectList} is too large to update safely.`);
   if (!hasRule && facts.unusable === 'encoding') return refuse(`Git can’t read ${list}, because it’s saved as UTF-16.`, 'Open it and save it as UTF-8 first.');
   if (tracked.length > 0 && !hasRule && state.unstaged.some((file) => file.path === '.gitignore')) {
     return refuse('The file .gitignore has changes that aren’t staged.', 'Stage or discard them first, so that they don’t get mixed.');
@@ -41,6 +44,7 @@ export function planIgnore(request: Extract<OperationRequest, { type: 'ignore' }
   const twice = tracked.some((file) => [state.staged, state.unstaged].every((changes) => changes.some((change) => change.path === file)));
   const writes = hasRule ? undefined : { path: facts.file, content: withLine(content, pattern) };
   const line = `“${pattern}”`;
+  const seal = content ? createHash('sha256').update(content).digest('hex').slice(0, 16) : 'missing';
   return accept({
     title: tracked.length > 0 ? 'Stop tracking and ignore' : 'Ignore files',
     summary: [
@@ -62,6 +66,8 @@ export function planIgnore(request: Extract<OperationRequest, { type: 'ignore' }
           ],
     ...(writes ? { writes } : {}),
     staysOnDisk: tracked,
+    // Never copy newly ignored untracked files (such as .env or credentials) into .git/objects.
+    skipCapture: tracked.length === 0 ? hidden : [],
     risk: committed.length > 0 ? 'caution' : 'safe',
     warnings: [
       ...(committed.length > 0
@@ -84,6 +90,7 @@ export function planIgnore(request: Extract<OperationRequest, { type: 'ignore' }
     label: tracked.length > 0 ? `Stop tracking ${name}` : `Ignore ${pattern}`,
     doneMessage: tracked.length > 0 ? `Git doesn’t track ${name} anymore.` : `Git ignores ${pattern} now.`,
     restorePoint: shared,
+    seal,
     state,
   });
 }

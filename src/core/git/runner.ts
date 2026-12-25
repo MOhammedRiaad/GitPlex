@@ -1,6 +1,12 @@
 import { spawn } from 'node:child_process';
+import { hidePassword } from '../../shared/quote';
 import { describeGitFailure, GitError } from './errors';
 import { parseGitVersion } from './parsers';
+
+/** Default cap on stdout bytes to prevent extension-host OOM on huge files/diffs. */
+const DEFAULT_MAX_BUFFER = 256 * 1024 * 1024;
+/** Cap retained stderr bytes so noisy hooks cannot exhaust memory. */
+const MAX_STDERR_BYTES = 2 * 1024 * 1024;
 
 export interface RunOptions {
   stdin?: string | Buffer;
@@ -9,6 +15,8 @@ export interface RunOptions {
   okCodes?: readonly number[];
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Maximum stdout bytes before terminating Git with a `too-large` error. Defaults to 256 MB. */
+  maxBuffer?: number;
 }
 
 export interface RunResult {
@@ -31,7 +39,11 @@ export interface GitRunnerOptions {
   onCommand?: (entry: CommandLogEntry) => void;
 }
 
-/** Variables that point git at another repository, for example when VS Code was started from a hook. */
+/**
+ * Variables that point Git at another repository or program, for example when VS Code was started from
+ * a hook. GIT_CONFIG_COUNT and its settings stay: people use them on purpose, and Git in a terminal
+ * follows them too.
+ */
 const REPOSITORY_VARIABLES = [
   'GIT_DIR',
   'GIT_WORK_TREE',
@@ -41,6 +53,11 @@ const REPOSITORY_VARIABLES = [
   'GIT_OBJECT_DIRECTORY',
   'GIT_ALTERNATE_OBJECT_DIRECTORIES',
   'GIT_NAMESPACE',
+  'GIT_CONFIG_PARAMETERS',
+  'GIT_EXTERNAL_DIFF',
+  'GIT_TEXTCONV',
+  'GIT_SEQUENCE_EDITOR',
+  'GIT_EXEC_PATH',
 ];
 
 /** Runs git processes. Never uses a shell, so arguments can’t be reinterpreted. */
@@ -90,12 +107,16 @@ export class GitRunner {
   ): Promise<{ stdout: Buffer; stderr: string; code: number }> {
     const started = Date.now();
     const okCodes = options.okCodes ?? [0];
+    const maxBuffer = options.maxBuffer ?? DEFAULT_MAX_BUFFER;
 
     return new Promise((resolve, reject) => {
       const stdout: Buffer[] = [];
+      let stdoutBytes = 0;
       const stderr: Buffer[] = [];
+      let stderrBytes = 0;
       let settled = false;
-      let stoppedBy: 'timeout' | 'cancelled' | null = null;
+      let stoppedBy: 'timeout' | 'cancelled' | 'max-buffer' | null = null;
+      let killFallback: ReturnType<typeof setTimeout> | undefined;
 
       const child = spawn(this.gitPath, args, {
         cwd,
@@ -104,9 +125,15 @@ export class GitRunner {
         windowsHide: true,
       });
 
-      const stop = (reason: 'timeout' | 'cancelled') => {
-        stoppedBy ??= reason;
-        child.kill();
+      const stop = (reason: 'timeout' | 'cancelled' | 'max-buffer') => {
+        if (stoppedBy !== null) return;
+        stoppedBy = reason;
+        terminateTree(child);
+        // If orphaned grandchildren keep stdio pipes open, settle anyway after a short grace period.
+        killFallback = setTimeout(() => {
+          child.kill();
+          finish(null);
+        }, 1500);
       };
       const onAbort = () => stop('cancelled');
       const timer = options.timeoutMs ? setTimeout(() => stop('timeout'), options.timeoutMs) : undefined;
@@ -117,40 +144,65 @@ export class GitRunner {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearTimeout(killFallback);
         options.signal?.removeEventListener('abort', onAbort);
         const errorText = Buffer.concat(stderr).toString('utf8');
-        const output = Buffer.concat(stdout);
+        const output = stoppedBy === 'max-buffer' ? Buffer.alloc(0) : Buffer.concat(stdout);
+        const safeStderr = hidePassword(spawnError ? spawnError.message : errorText);
         this.onCommand?.({
           args,
           code,
           durationMs: Date.now() - started,
-          stderr: spawnError ? spawnError.message : errorText,
+          stderr: safeStderr,
         });
 
         if (spawnError) {
-          reject(new GitError(describeSpawnError(spawnError), args, null, spawnError.message));
+          reject(new GitError(describeSpawnError(spawnError), args, null, safeStderr));
         } else if (stoppedBy === 'timeout') {
-          reject(new GitError({ kind: 'timeout', message: 'Git took too long, so it was stopped.' }, args, code, errorText));
+          reject(new GitError({ kind: 'timeout', message: 'Git took too long, so it was stopped.' }, args, code, safeStderr));
         } else if (stoppedBy === 'cancelled') {
-          reject(new GitError({ kind: 'cancelled', message: 'Cancelled.' }, args, code, errorText));
+          reject(new GitError({ kind: 'cancelled', message: 'Cancelled.' }, args, code, safeStderr));
+        } else if (stoppedBy === 'max-buffer') {
+          reject(new GitError({ kind: 'too-large', message: 'Git produced too much output to read safely.' }, args, code, safeStderr));
         } else if (code !== null && okCodes.includes(code)) {
           resolve({ stdout: output, stderr: errorText, code });
         } else {
           // Merge and commit report some failures, such as conflicts, on stdout.
-          const combined = `${errorText}\n${output.subarray(0, 64 * 1024).toString('utf8')}`;
+          const combined = hidePassword(`${errorText}\n${output.subarray(0, 64 * 1024).toString('utf8')}`);
           reject(new GitError(describeGitFailure(combined), args, code, combined.trim()));
         }
       };
 
       child.on('error', (error) => finish(null, error));
       child.on('close', (code) => finish(code));
-      child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
-      child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
+      child.stdout.on('data', (chunk: Buffer) => {
+        if (stoppedBy !== null) return;
+        stdoutBytes += chunk.length;
+        if (stdoutBytes > maxBuffer) {
+          stop('max-buffer');
+          return;
+        }
+        stdout.push(chunk);
+      });
+      child.stderr.on('data', (chunk: Buffer) => {
+        if (stderrBytes >= MAX_STDERR_BYTES) return;
+        const remaining = MAX_STDERR_BYTES - stderrBytes;
+        stderr.push(chunk.length > remaining ? chunk.subarray(0, remaining) : chunk);
+        stderrBytes += Math.min(chunk.length, remaining);
+      });
       // Git may exit before it reads all input. The exit code already tells that story.
       child.stdin.on('error', () => undefined);
       child.stdin.end(options.stdin);
     });
   }
+}
+
+function terminateTree(child: ReturnType<typeof spawn>): void {
+  if (process.platform !== 'win32' || !child.pid) return void child.kill();
+  // Windows doesn’t stop what Git started, such as ssh or a hook. This finds those through Git, so Git
+  // itself has to be there until it’s done.
+  const kill = () => void child.kill();
+  spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', kill).on('close', kill);
 }
 
 function withoutRepositoryVariables(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {

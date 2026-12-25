@@ -9,8 +9,18 @@ export interface FolderNode {
 /** Deeper folders only show up when someone chose them before. */
 export function folderTree(available: readonly string[], chosen: readonly string[]): FolderNode[] {
   const all = [...new Set([...available, ...chosen])].sort();
-  const top = new Set(all.map((path) => path.split('/')[0]!));
-  return [...top].map((path) => ({ path, children: all.filter((other) => isInside(other, path)) }));
+  const grouped = new Map<string, string[]>();
+  for (const path of all) {
+    const slash = path.indexOf('/');
+    const root = slash === -1 ? path : path.slice(0, slash);
+    let children = grouped.get(root);
+    if (!children) {
+      children = [];
+      grouped.set(root, children);
+    }
+    if (slash !== -1) children.push(path);
+  }
+  return [...grouped].map(([path, children]) => ({ path, children }));
 }
 
 function isInside(path: string, folder: string): boolean {

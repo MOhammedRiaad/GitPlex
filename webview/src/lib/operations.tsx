@@ -58,6 +58,7 @@ export function hasForm(operation: OperationRequest): boolean {
 }
 
 interface OpenDialog {
+  id: number;
   operation: OperationRequest;
   plan: OperationPlan | null;
   lists: FormLists;
@@ -69,9 +70,12 @@ interface OpenDialog {
 export function OperationsProvider({ expert, children }: { expert: boolean; children: ReactNode }) {
   const client = useClient();
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
+  const dialogRef = useRef<OpenDialog | null>(null);
+  dialogRef.current = dialog;
   const [running, setRunning] = useState(0);
   const [notices, setNotices] = useState<Notice[]>([]);
   const nextNotice = useRef(1);
+  const nextDialog = useRef(1);
 
   const notify = useCallback((notice: Omit<Notice, 'id'>) => {
     // Only the newest matters. Older ones would describe a state that’s gone.
@@ -126,27 +130,38 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
       operation: OperationRequest,
       plan: OperationPlan | null,
       { outdated = false, lists = {} }: { outdated?: boolean; lists?: FormLists } = {},
-    ) =>
-      new Promise<OperationResult | null>((finish) => setDialog({ operation, plan, lists, outdated, finish })),
+    ) => {
+      // Never silently replace an active confirmation dialog under the user’s cursor/Enter key.
+      if (dialogRef.current !== null) return Promise.resolve<OperationResult | null>(null);
+      return new Promise<OperationResult | null>((finish) => {
+        const entry: OpenDialog = { id: nextDialog.current++, operation, plan, lists, outdated, finish };
+        dialogRef.current = entry;
+        setDialog(entry);
+      });
+    },
     [],
   );
 
   const start = useCallback(
     async (operation: OperationRequest, lists: FormLists = {}): Promise<OperationResult | null> => {
       if (hasForm(operation)) return open(operation, null, { lists });
+      setRunning((count) => count + 1);
+      let planned: Awaited<ReturnType<typeof client.request<'plan'>>>;
       try {
-        const planned = await client.request('plan', { operation });
-        if (!planned.ok) {
-          notify({ tone: 'info', message: planned.problem, suggestion: planned.suggestion });
-          return null;
-        }
-        if (planned.needsConfirm) return await open(operation, planned.plan);
-        const result = await run(operation, planned.plan);
-        return result?.status === 'changed' ? await open(operation, result.plan, { outdated: true }) : result;
+        planned = await client.request('plan', { operation });
       } catch (error) {
         reportError(error);
         return null;
+      } finally {
+        setRunning((count) => count - 1);
       }
+      if (!planned.ok) {
+        notify({ tone: 'info', message: planned.problem, suggestion: planned.suggestion });
+        return null;
+      }
+      if (planned.needsConfirm) return await open(operation, planned.plan);
+      const result = await run(operation, planned.plan);
+      return result?.status === 'changed' ? await open(operation, result.plan, { outdated: true }) : result;
     },
     [client, notify, open, reportError, run],
   );
@@ -156,12 +171,16 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
   useEffect(() => client.onOperation((operation) => void start(operation)), [client, start]);
 
   const confirm = async (operation: OperationRequest, plan: OperationPlan) => {
-    const current = dialog!;
+    const current = dialogRef.current;
+    if (!current) return;
     const result = await run(operation, plan);
     if (result?.status === 'changed') {
-      setDialog({ ...current, operation, plan: result.plan, outdated: true });
+      const updated = { ...current, operation, plan: result.plan, outdated: true };
+      dialogRef.current = updated;
+      setDialog(updated);
       return;
     }
+    dialogRef.current = null;
     setDialog(null);
     current.finish(result);
   };
@@ -174,11 +193,11 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
         notices={notices}
         onDismiss={() => setNotices([])}
         onUndo={() => void start({ type: 'undo' })}
-        onShowLog={() => void client.request('showLog', {})}
+        onShowLog={() => void client.request('showLog', {}).catch(() => undefined)}
       />
       {dialog && (
         <OperationDialog
-          key={JSON.stringify(dialog.operation)}
+          key={dialog.id}
           operation={dialog.operation}
           form={hasForm(dialog.operation)}
           plan={dialog.plan}
@@ -188,8 +207,10 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
           busy={running > 0}
           onConfirm={confirm}
           onCancel={() => {
+            const current = dialogRef.current;
+            dialogRef.current = null;
             setDialog(null);
-            dialog.finish(null);
+            current?.finish(null);
           }}
         />
       )}

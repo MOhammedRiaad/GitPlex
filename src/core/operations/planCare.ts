@@ -1,4 +1,5 @@
 import type { OperationRequest, PreferenceName } from '../../shared/types';
+import { versionAtLeast } from '../git/parsers';
 import { PREFERENCES } from '../git/settings';
 import type { PlanContext } from './context';
 import { accept, countFiles, type Planned, refuse, step, UNDO_NOT_NEEDED, withPaths } from './planning';
@@ -68,9 +69,8 @@ export function planSetPreference(request: Request<'setPreference'>, context: Pl
   const { state, ownSettings, gitVersion } = context;
   const { name, enabled } = request;
   const { setting } = PREFERENCES[name];
-  const [major, minor] = gitVersion;
   // The newer style leaves out what both sides have in common.
-  const styles = { on: major > 2 || minor >= 35 ? 'zdiff3' : 'diff3', off: 'merge' };
+  const styles = { on: versionAtLeast(gitVersion, 2, 35) ? 'zdiff3' : 'diff3', off: 'merge' };
   const value = name === 'showOriginal' ? styles[enabled ? 'on' : 'off'] : String(enabled);
   const effect = EFFECTS[name][enabled ? 'on' : 'off'];
   return accept({
@@ -109,6 +109,7 @@ export function planOptimize({ state }: PlanContext): Planned {
 
 export function planDeleteIgnored(request: Request<'deleteIgnored'>, { state, ignored }: PlanContext): Planned {
   const requested = new Set(request.paths);
+  if (requested.size === 0) return refuse('Choose at least one file to delete.');
   const chosen = ignored.filter(({ path }) => requested.has(path));
   // Without this, someone could agree to less than the list they saw.
   if (chosen.length < requested.size) return refuse('Some of these files are gone, or Git doesn’t ignore them anymore.', 'Choose again.');

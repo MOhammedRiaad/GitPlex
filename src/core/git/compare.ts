@@ -25,8 +25,7 @@ export async function readComparison(
 }
 
 async function findVersion(repo: Repository, name: string) {
-  const oid = await repo.resolve(name);
-  const commit = oid && (await repo.find(oid));
+  const commit = await repo.find(name);
   if (!commit) throw new Error(`“${name.replace(/^refs\/(heads|remotes|tags)\//, '')}” doesn’t exist anymore. Choose another one.`);
   return commit;
 }

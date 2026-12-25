@@ -29,6 +29,28 @@ describe('ignoring new files', () => {
     await test.performOk({ type: 'redo' });
     expect(await test.fingerprint()).toBe(after);
     expect(await test.read('logs/a.log')).toBe('a\n');
+    // Newly ignored untracked files must not be copied into .git/objects by restore points.
+    const secretBlob = await test.git('hash-object', 'logs/a.log');
+    const allObjects = await test.git('rev-list', '--objects', '--all');
+    expect(allObjects).not.toContain(secretBlob);
+  });
+
+  it('adds a rule for a file that another rule takes out again', async () => {
+    const test = await TestRepo.create();
+    await test.commitFile('.gitignore', '*.log\n!keep.log\n');
+    await test.write('keep.log', 'k\n');
+    const request = { type: 'ignore', path: 'keep.log', pattern: '/keep.log', shared: true } as const;
+    await test.performOk(request);
+    expect(await test.read('.gitignore')).toBe('*.log\n!keep.log\n/keep.log\n');
+    expect((await test.service.state()).unstaged.map(({ path }) => path)).toEqual(['.gitignore']);
+  });
+
+  it('adds a rule for everyone when only this computer has one', async () => {
+    const test = await TestRepo.create();
+    await test.write('a.tmp', 'a\n');
+    await test.performOk({ type: 'ignore', path: 'a.tmp', pattern: '/a.tmp', shared: false });
+    await test.performOk({ type: 'ignore', path: 'a.tmp', pattern: '/a.tmp', shared: true });
+    expect(await test.read('.gitignore')).toBe('/a.tmp\n');
   });
 
   it('keeps what the list already has', async () => {

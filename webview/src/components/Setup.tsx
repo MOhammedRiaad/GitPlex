@@ -269,8 +269,11 @@ function Large({ largeFiles }: { largeFiles: LargeFiles }) {
           </p>
         )}
         <p>
-          Git LFS isn’t installed on this computer. Get it from <a href="https://git-lfs.com">git-lfs.com</a>, then open this
-          page again.
+          Git LFS isn’t installed on this computer. Get it from{' '}
+          <a href="https://git-lfs.com" rel="noopener noreferrer">
+            git-lfs.com
+          </a>
+          , then open this page again.
         </p>
       </>
     );

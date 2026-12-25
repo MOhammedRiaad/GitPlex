@@ -58,7 +58,7 @@ You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for mer
 - **Changes on the setup page to your name, remotes, Git settings, folders, checks and signing.** You can change each of them back there. Disconnecting from a remote also removes its branches from the graph, until you connect again and fetch. Hiding a folder deletes the ignored files in it. The preview lists those files first.
 - **Changes made outside Git UI.** If a terminal command moved a branch, Git UI refuses to undo rather than guess.
 
-Restore points are stored inside your repository under `refs/worktree/git-ui/`. Git UI keeps the newest 50 and never pushes them. They do appear in `git log --all`.
+Restore points are stored inside your repository under `refs/worktree/git-ui/`. Git UI keeps the newest 50 and never pushes them. They do appear in `git log --all`. `git push --mirror` and `git clone --mirror` copy everything in a repository, so they copy restore points too, and those can hold files you never committed.
 
 ## Settings
 

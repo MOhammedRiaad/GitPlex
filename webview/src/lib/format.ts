@@ -29,8 +29,8 @@ export function plural(count: number, one: string, many = `${one}s`): string {
 export function fileSize(bytes: number): string {
   const units = ['KB', 'MB', 'GB'];
   let [size, unit] = [bytes / 1024, 0];
-  while (size >= 1000 && unit < units.length - 1) [size, unit] = [size / 1024, unit + 1];
-  if (size > 0 && size < 1) return 'less than 1 KB';
+  while (size >= 1024 && unit < units.length - 1) [size, unit] = [size / 1024, unit + 1];
+  if (unit === 0 && size > 0 && size < 1) return 'less than 1 KB';
   return `${size < 10 && unit > 0 ? size.toFixed(1) : Math.round(size)} ${units[unit]}`;
 }
 

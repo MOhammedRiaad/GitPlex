@@ -1,7 +1,9 @@
-import { access, realpath } from 'node:fs/promises';
+import { access, lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
+import { hidePassword } from '../../shared/quote';
 import type { CommitSummary, InProgressKind, Submodule } from '../../shared/types';
 import type { Repository } from './repository';
+import { isPathInside, resolveContained } from './safePath';
 
 /** Other repositories inside this one, at an exact version. Git calls them submodules. */
 
@@ -55,7 +57,12 @@ async function recordedModules(repo: Repository): Promise<(Entry & { recorded: s
 /** Folders of submodules that weren’t downloaded yet. Cheap enough to ask after every change. */
 export async function missingSubmodules(repo: Repository): Promise<string[]> {
   const modules = await recordedModules(repo);
-  const downloaded = await Promise.all(modules.map(({ path }) => exists(join(repo.root, path, '.git'))));
+  const downloaded = await Promise.all(
+    modules.map(async ({ path }) => {
+      const check = await resolveContained(repo.root, path, { noFollowLeaf: true });
+      return check.inside && (await exists(join(check.path, '.git')));
+    }),
+  );
   return modules.filter((_, index) => !downloaded[index]).map(({ path }) => path);
 }
 
@@ -78,10 +85,11 @@ export async function readSubmodules(repo: Repository): Promise<SubmoduleFacts[]
     const remembered = addresses.get(name);
     // Git remembers relative addresses as complete ones, so there’s no telling whether they changed.
     const addressChanged = remembered !== undefined && remembered !== url && !/^\.\.?\//.test(url);
+    const safeUrl = hidePassword(url);
     const module = await open(repo, path);
     if (!module) {
       const nothing = { branch: null, changes: 0, orphans: NONE, ignored: [], inProgress: null };
-      result.push({ path, url, status: 'missing', addressChanged, ...nothing });
+      result.push({ path, url: safeUrl, status: 'missing', addressChanged, ...nothing });
       continue;
     }
     const [status, inProgress, ignored, known] = await Promise.all([
@@ -96,7 +104,7 @@ export async function readSubmodules(repo: Repository): Promise<SubmoduleFacts[]
     const changed = [...status.staged, ...status.unstaged, ...status.conflicted].map((file) => file.path);
     result.push({
       path,
-      url,
+      url: safeUrl,
       status: moved ? 'different' : 'recorded',
       branch: head.branch,
       changes: new Set(changed).size,
@@ -111,12 +119,16 @@ export async function readSubmodules(repo: Repository): Promise<SubmoduleFacts[]
 
 /** Without its own Git folder, Git would answer for the project around it. */
 async function open(repo: Repository, path: string): Promise<Repository | null> {
-  const folder = join(repo.root, path);
+  const check = await resolveContained(repo.root, path, { noFollowLeaf: true });
+  if (!check.inside) return null;
+  const folder = check.path;
+  const info = await lstat(folder).catch(() => null);
+  if (!info?.isDirectory()) return null;
   if (!(await exists(join(folder, '.git')))) return null;
   const module = await repo.at(folder).catch(() => null);
   if (!module) return null;
-  const [root, expected] = await Promise.all([realpath(module.root), realpath(folder)]);
-  return root === expected ? module : null;
+  const [repoReal, root, expected] = await Promise.all([realpath(repo.root), realpath(module.root), realpath(folder)]);
+  return root === expected && isPathInside(repoReal, root) ? module : null;
 }
 
 async function rememberedAddresses(repo: Repository): Promise<Map<string, string>> {

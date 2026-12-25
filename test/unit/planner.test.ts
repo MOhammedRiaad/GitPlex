@@ -442,9 +442,10 @@ describe('details every plan shares', () => {
     expect(print(context())).not.toBe(accepted({ ...request, name: 'y' }).plan.fingerprint);
   });
 
-  it('uses the full name when a tag has the same name as a branch', () => {
-    const state = repoState({ refs: [local('v1'), tag('v1'), local('main')] });
+  it('uses the full name when a tag has the same name as a branch, or when it starts with a dash', () => {
+    const state = repoState({ refs: [local('v1'), tag('v1'), local('main'), local('--exec=id')] });
     expect(refArgument(state, local('v1'))).toBe('refs/heads/v1');
+    expect(refArgument(state, local('--exec=id'))).toBe('refs/heads/--exec=id');
     expect(refArgument(state, local('main'))).toBe('main');
   });
 

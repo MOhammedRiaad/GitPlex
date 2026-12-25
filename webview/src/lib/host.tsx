@@ -19,16 +19,27 @@ export function useViewState(): ViewState {
   const client = useClient();
   const [state, setState] = useState<ViewState>({ status: 'loading' });
   useEffect(() => {
+    let active = true;
     let updated = false;
     const stop = client.onState((next) => {
       updated = true;
       setState(next);
     });
-    void client.request('getState', {}).then((first) => {
-      // An update may overtake the first answer, and then it’s newer.
-      if (!updated) setState(first);
-    });
-    return stop;
+    void client.request('getState', {}).then(
+      (first) => {
+        // An update may overtake the first answer, and then it’s newer.
+        if (active && !updated) setState(first);
+      },
+      (reason: unknown) => {
+        if (active && !updated) {
+          setState({ status: 'error', message: reason instanceof Error ? reason.message : 'Could not load repository state.' });
+        }
+      },
+    );
+    return () => {
+      active = false;
+      stop();
+    };
   }, [client]);
   return state;
 }

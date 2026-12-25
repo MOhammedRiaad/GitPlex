@@ -40,6 +40,8 @@ export type ParsedPatch = FilePatch | 'none' | 'binary' | 'special' | 'submodule
 export const patchArgs = (...command: string[]): string[] => [
   '-c',
   'diff.suppressBlankEmpty=false',
+  '-c',
+  'diff.binary=false',
   ...command,
   '--no-color',
   '--no-ext-diff',
@@ -70,8 +72,12 @@ export function parsePatch(output: string): ParsedPatch {
       if (match[1] === 'new file mode') [change, mode] = ['added', match[2]!];
       if (match[1] === 'deleted file mode') [change, mode] = ['deleted', match[2]!];
     }
-    if (line.startsWith('Binary files ')) return 'binary';
-    if (line.startsWith('--- ')) names = [line.slice(4), lines[at + 1]!.slice(4)];
+    if (line.startsWith('Binary files ') || line === 'GIT binary patch') return 'binary';
+    if (line.startsWith('--- ')) {
+      const next = lines[at + 1];
+      if (!next || !next.startsWith('+++ ')) return 'special';
+      names = [line.slice(4), next.slice(4)];
+    }
     // A file that became a link, or the other way around, comes as two diffs.
     if (line.startsWith('diff --git ')) return 'special';
   }
@@ -89,10 +95,13 @@ export function parsePatch(output: string): ParsedPatch {
       const line = lines[at++];
       if (line === undefined) return 'special';
       if (line.startsWith('\\')) {
-        hunk.lines.at(-1)!.noNewline = true;
+        const previous = hunk.lines.at(-1);
+        if (!previous) return 'special';
+        previous.noNewline = true;
         continue;
       }
-      const mark = line[0] as PatchLine['mark'];
+      const mark = line[0];
+      if (mark !== ' ' && mark !== '+' && mark !== '-') return 'special';
       if (mark !== '+') oldLeft--;
       if (mark !== '-') newLeft--;
       hunk.lines.push({ mark, text: line.slice(1), noNewline: false });

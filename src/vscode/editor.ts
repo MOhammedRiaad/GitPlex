@@ -6,15 +6,22 @@ import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, Params } 
 import type { Mode } from '../shared/types';
 import { BlobProvider } from './blobs';
 
+const MODES = new Set<Mode>(['beginner', 'expert']);
+const PREVIEWS = new Set<HostSettings['preview']>(['auto', 'always', 'risky']);
+
 export class VsCodeEditor implements Editor {
   constructor(private readonly log: vscode.LogOutputChannel) {}
 
   settings(): HostSettings {
     const config = vscode.workspace.getConfiguration('gitUi');
+    const rawMode = config.get<Mode>('mode', 'beginner');
+    const rawPreview = config.get<HostSettings['preview']>('preview', 'auto');
+    const rawMB = config.get<number>('restorePoints.maxFileSizeMB', 10);
+    const maxMB = typeof rawMB === 'number' && Number.isFinite(rawMB) && rawMB >= 0 ? Math.min(rawMB, 1024) : 10;
     return {
-      mode: config.get<Mode>('mode', 'beginner'),
-      preview: config.get<HostSettings['preview']>('preview', 'auto'),
-      maxFileSize: config.get<number>('restorePoints.maxFileSizeMB', 10) * 1024 * 1024,
+      mode: MODES.has(rawMode) ? rawMode : 'beginner',
+      preview: PREVIEWS.has(rawPreview) ? rawPreview : 'auto',
+      maxFileSize: maxMB * 1024 * 1024,
     };
   }
 
@@ -32,14 +39,21 @@ export class VsCodeEditor implements Editor {
     const name = basename(path);
     const onDisk = vscode.Uri.file(join(repository.root, path));
     const at = (revision: string | null, file = path) => BlobProvider.uri(repository, revision, file);
-    const exists = async (uri: vscode.Uri) =>
+    const diskExists = async (uri: vscode.Uri) =>
       vscode.workspace.fs.stat(uri).then(
         () => true,
         () => false,
       );
-    const orEmpty = async (uri: vscode.Uri) => ((await exists(uri)) ? uri : at(null));
+    // Check blob existence via `git cat-file -e` instead of buffering the full file via BlobProvider.stat().
+    const blobOrEmpty = async (revision: string, file = path) =>
+      (await repository.blobExists(revision, file)) ? at(revision, file) : at(null);
+    const diskOrEmpty = async (uri: vscode.Uri) => ((await diskExists(uri)) ? uri : at(null));
 
     if (side === 'conflicted') {
+      if (!(await diskExists(onDisk))) {
+        void vscode.window.showInformationMessage(`“${name}” isn’t on disk. Choose whether to keep or delete it from the sidebar.`);
+        return;
+      }
       await vscode.window.showTextDocument(onDisk);
       return;
     }
@@ -48,16 +62,16 @@ export class VsCodeEditor implements Editor {
     let title: string;
     if (commit) {
       const parent = from ?? (await repository.resolve(`${commit}^`));
-      left = parent ? await orEmpty(at(parent, origPath)) : at(null);
-      right = await orEmpty(at(commit));
+      left = parent ? await blobOrEmpty(parent, origPath) : at(null);
+      right = await blobOrEmpty(commit);
       title = `${name} (${from ? `${from.slice(0, 7)} and ` : ''}${commit.slice(0, 7)})`;
     } else if (side === 'staged') {
-      left = await orEmpty(at('HEAD', origPath));
-      right = await orEmpty(at(''));
+      left = await blobOrEmpty('HEAD', origPath);
+      right = await blobOrEmpty('');
       title = `${name} (staged)`;
     } else {
-      left = await orEmpty(at(''));
-      right = await orEmpty(onDisk);
+      left = await blobOrEmpty('');
+      right = await diskOrEmpty(onDisk);
       title = `${name} (not staged)`;
     }
     await vscode.commands.executeCommand('vscode.diff', left, right, title, { preview: true });
@@ -87,8 +101,10 @@ export class VsCodeEditor implements Editor {
     await vscode.commands.executeCommand('gitUi.openSetup');
   }
 
-  async saveFile(name: string, content: Buffer): Promise<void> {
-    const folder = vscode.workspace.workspaceFolders?.find((candidate) => candidate.uri.scheme === 'file')?.uri;
+  async saveFile(name: string, content: Buffer, root?: string): Promise<void> {
+    const folder = root
+      ? vscode.Uri.file(root)
+      : vscode.workspace.workspaceFolders?.find((candidate) => candidate.uri.scheme === 'file')?.uri;
     const target = await vscode.window.showSaveDialog({
       // Next to the project and not in it, where Git would show the file as a new one.
       ...(folder ? { defaultUri: vscode.Uri.joinPath(folder, '..', name) } : {}),
@@ -127,11 +143,19 @@ export class VsCodeEditor implements Editor {
   }
 
   async initRepository(): Promise<void> {
-    await vscode.commands.executeCommand('git.init');
+    try {
+      await vscode.commands.executeCommand('git.init');
+    } catch {
+      throw new Error('VS Code’s built-in Git extension is disabled. Enable it or run “git init” in a terminal.');
+    }
   }
 
   async cloneRepository(): Promise<void> {
-    await vscode.commands.executeCommand('git.clone');
+    try {
+      await vscode.commands.executeCommand('git.clone');
+    } catch {
+      throw new Error('VS Code’s built-in Git extension is disabled. Enable it or run “git clone” in a terminal.');
+    }
   }
 
   showLog(): void {
@@ -141,10 +165,15 @@ export class VsCodeEditor implements Editor {
   async withProgress<T>(title: string, task: (signal: AbortSignal) => Promise<T>): Promise<T> {
     return vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title, cancellable: true },
-      (_progress, token) => {
+      async (_progress, token) => {
         const controller = new AbortController();
-        token.onCancellationRequested(() => controller.abort());
-        return task(controller.signal);
+        if (token.isCancellationRequested) controller.abort();
+        const subscription = token.onCancellationRequested(() => controller.abort());
+        try {
+          return await task(controller.signal);
+        } finally {
+          subscription.dispose();
+        }
       },
     );
   }

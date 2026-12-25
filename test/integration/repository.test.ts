@@ -2,9 +2,11 @@ import { join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import type { GitError } from '../../src/core/git/errors';
 import { Repository } from '../../src/core/git/repository';
 import { type CommandLogEntry, GitRunner } from '../../src/core/git/runner';
 import { branchNameProblem } from '../../src/shared/branchName';
+import { gitSupports } from '../helpers/gitVersion';
 import { temporaryFolder, TestRepo } from '../helpers/testRepo';
 
 describe('opening a repository', () => {
@@ -50,6 +52,12 @@ describe('reading a repository', () => {
     for (const name of names) await test.write(name, 'x');
     const { unstaged } = await test.repo.status();
     expect(unstaged.map((file) => file.path).sort()).toEqual([...names].sort());
+    await test.git('add', '--all');
+    for (const name of names) {
+      expect((await test.repo.blob('', name)).toString()).toBe('x');
+      expect(await test.repo.blobExists('', name)).toBe(true);
+      expect(await test.repo.blobExists('HEAD', name)).toBe(false);
+    }
   });
 
   it('pages through history of every branch, newest first', async () => {
@@ -156,6 +164,46 @@ describe('GitRunner', () => {
     const wait = ['-c', 'alias.wait=!sleep 5', 'wait'];
     const signal = AbortSignal.abort();
     await expect(test.runner.run(test.root, wait, { signal })).rejects.toMatchObject({ kind: 'cancelled' });
+    await expect(test.runner.run(test.root, wait, { timeoutMs: 100 })).rejects.toMatchObject({ kind: 'timeout' });
+  });
+
+  // Elsewhere, Git passes the signal on by itself.
+  it.runIf(process.platform === 'win32')('also stops the programs that Git started', async () => {
+    const test = await TestRepo.create();
+    const stop = new AbortController();
+    const running = test.runner.run(test.root, ['-c', 'alias.wait=!echo > started; sleep 3; echo > finished', 'wait'], { signal: stop.signal });
+    await expect.poll(() => test.read('started'), { timeout: 10_000 }).not.toBeNull();
+    stop.abort();
+    await expect(running).rejects.toMatchObject({ kind: 'cancelled' });
+    await new Promise((resolve) => setTimeout(resolve, 3500));
+    expect(await test.read('finished')).toBeNull();
+  });
+
+  it('stops when there’s more output than asked for', async () => {
+    const test = await TestRepo.create();
+    await test.write('large.txt', 'x'.repeat(200_000));
+    const oid = await test.git('hash-object', '-w', 'large.txt');
+    await expect(test.runner.run(test.root, ['cat-file', 'blob', oid], { maxBuffer: 100_000 })).rejects.toMatchObject({ kind: 'too-large' });
+    expect((await test.runner.run(test.root, ['cat-file', 'blob', oid], { maxBuffer: 200_000 })).stdout).toHaveLength(200_000);
+  });
+
+  it('never logs a password that Git repeats', async () => {
+    const entries: CommandLogEntry[] = [];
+    const runner = new GitRunner({ onCommand: (entry) => entries.push(entry) });
+    const failure = runner.run(await temporaryFolder(), ['clone', 'nowhere://ada:secret@example.com/a.git']);
+    await expect(failure).rejects.toSatisfy((error: GitError) => !`${error.message} ${error.stderr}`.includes('secret'));
+    expect(entries[0]!.stderr).not.toContain('secret');
+  });
+
+  it('follows settings from the environment, as Git in a terminal does', async () => {
+    const test = await TestRepo.create();
+    Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'git-ui.test', GIT_CONFIG_VALUE_0: 'yes' });
+    try {
+      const { stdout } = await new GitRunner().run(test.root, ['config', 'git-ui.test'], { okCodes: [0, 1] });
+      expect(stdout.trim()).toBe(gitSupports(2, 31) ? 'yes' : '');
+    } finally {
+      for (const name of ['COUNT', 'KEY_0', 'VALUE_0']) delete process.env[`GIT_CONFIG_${name}`];
+    }
   });
 
   it('ignores variables that point at another repository', async () => {

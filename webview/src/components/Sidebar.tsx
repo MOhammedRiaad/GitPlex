@@ -243,7 +243,7 @@ function InProgress({ repo }: { repo: RepoState }) {
 function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
   const client = useClient();
   const { start, busy } = useOperations();
-  const [message, setMessage] = useState(() => client.loadDraft());
+  const [message, setMessage] = useState(() => client.loadDraft(repo.root));
   const [amend, setAmend] = useState(false);
   const [skipHooks, setSkipHooks] = useState(false);
   const skipping = skipHooks && !beginner;
@@ -256,7 +256,7 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
 
   const update = (text: string) => {
     setMessage(text);
-    client.saveDraft(text);
+    client.saveDraft(text, repo.root);
   };
   const commit = async () => {
     if (!ready || busy) return;
@@ -322,7 +322,9 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
         <p className="command-preview">
           <span className="visually-hidden">Git command: </span>
           {preview.map((line) => (
-            <code key={line}>{line}</code>
+            <code key={line} title={line}>
+              {line}
+            </code>
           ))}
         </p>
       )}

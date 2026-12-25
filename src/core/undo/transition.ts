@@ -1,8 +1,10 @@
 import { lstat, mkdir, realpath, rm, rmdir } from 'node:fs/promises';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import { sameBisect, writeBisectSnapshot } from '../git/bisect';
+import { ignoredOnDisk } from '../git/ignoredOnDisk';
 import type { TreeChange } from '../git/parsers';
-import type { Repository } from '../git/repository';
+import { isObjectId, type Repository } from '../git/repository';
+import { isPathInside, resolveContained } from '../git/safePath';
 import { ABSENT, diffTrees, SUBMODULE } from '../git/trees';
 import { type Moment, runInternal, type StashRef, withTemporaryIndex } from './moment';
 import { type PointTrees, type RestorePoint, sameStashes } from './restorePoints';
@@ -55,11 +57,16 @@ export async function prepareReversal(
 
   const hidden = staysHidden([...files, ...indexChanges], point, now);
   const visible = files.filter((file) => !hidden.has(file.path));
-  const edited = new Set([
-    ...overlapping(files, editedFiles),
-    ...overlapping(indexChanges, editedIndex),
-    ...(await blockedByHiddenFiles(repo, visible)),
-  ]);
+  const { replaced, deleted } = await blockedByHiddenFiles(repo, visible, now);
+  if (deleted.length > 0) {
+    const more = deleted.length > 3 ? ` and ${deleted.length - 3} more` : '';
+    return {
+      ok: false,
+      problem: `This would delete files that aren’t in any restore point: ${deleted.slice(0, 3).join(', ')}${more}.`,
+      suggestion: 'Move them somewhere else first.',
+    };
+  }
+  const edited = new Set([...overlapping(files, editedFiles), ...overlapping(indexChanges, editedIndex), ...replaced]);
   return { ok: true, reversal: { point, now, files, hidden, edited: [...edited].sort() } };
 }
 
@@ -85,7 +92,7 @@ export async function applyReversal(repo: Repository, reversal: Reversal): Promi
   await restoreRefs(repo, point);
   if (point.stashes) await restoreStashes(repo, point.stashes.after, point.stashes.before);
   if (point.bisect) await writeBisectSnapshot(repo, point.bisect.before);
-  await repo.run(['update-index', '-q', '--refresh'], { okCodes: [0, 1] });
+  await runInternal(repo, ['update-index', '-q', '--refresh'], { okCodes: [0, 1] });
 }
 
 /** Git can only add and remove stashes at the top, so replace everything above the part that stays. */
@@ -94,6 +101,7 @@ async function restoreStashes(repo: Repository, from: readonly StashRef[], to: r
   while (same < Math.min(from.length, to.length) && from.at(-1 - same)!.oid === to.at(-1 - same)!.oid) same++;
   for (let i = same; i < from.length; i++) await runInternal(repo, ['stash', 'drop', '--quiet', 'stash@{0}']);
   for (const { oid, message } of to.slice(0, to.length - same).reverse()) {
+    if (!isObjectId(oid)) throw new Error('Invalid stash object ID in restore point.');
     await runInternal(repo, ['stash', 'store', '--message', message, oid]);
   }
 }
@@ -112,8 +120,16 @@ function parentFolders(path: string): string[] {
   return parts.slice(1).map((_, index) => parts.slice(0, index + 1).join('/'));
 }
 
-/** Ignored files aren’t in any restore point, so check the disk before putting a file in their place. */
-async function blockedByHiddenFiles(repo: Repository, files: readonly TreeChange[]): Promise<string[]> {
+/**
+ * Ignored files and very large ones aren’t in any restore point, so check the disk before putting a file
+ * in their place. `deleted` are those that only stand in the way: in a folder that becomes a file, or as a
+ * file that becomes a folder.
+ */
+async function blockedByHiddenFiles(
+  repo: Repository,
+  files: readonly TreeChange[],
+  now: Moment,
+): Promise<{ replaced: string[]; deleted: string[] }> {
   const created = files.filter((file) => file.oldMode === ABSENT && file.mode !== SUBMODULE);
   const exists = await Promise.all(
     created.map((file) =>
@@ -123,15 +139,29 @@ async function blockedByHiddenFiles(repo: Repository, files: readonly TreeChange
       ),
     ),
   );
-  return created.filter((_, index) => exists[index]).map((file) => file.path);
+  const written = files.filter((file) => file.mode !== ABSENT && file.mode !== SUBMODULE);
+  const own = new Set(written.map((file) => file.path));
+  const skipped = overlapping(now.skipped.map((path) => ({ path: path.replace(/\/$/, '') })), written);
+  const lost = new Set([...(await ignoredOnDisk(repo, [...own])), ...skipped]);
+  return {
+    replaced: created.filter((_, index) => exists[index]).map((file) => file.path),
+    deleted: [...lost].filter((path) => !own.has(path)).sort(),
+  };
 }
 
 async function restoreFiles(repo: Repository, tree: string, { files, hidden }: Reversal): Promise<void> {
   const root = await realpath(repo.root);
   // An empty folder is how Git shows a submodule that isn’t downloaded. Without it, it looks deleted.
   for (const file of files) {
-    if (file.mode === SUBMODULE && file.oldMode === ABSENT) await mkdir(join(root, file.path), { recursive: true });
-    if (file.mode === ABSENT && file.oldMode === SUBMODULE) await rmdir(join(root, file.path)).catch(() => undefined);
+    if (file.mode === SUBMODULE && file.oldMode === ABSENT) {
+      const check = await resolveContained(root, file.path, { noFollowLeaf: true });
+      if (!check.inside) throw new Error(`“${file.path}” is behind a link that leads outside the repository.`);
+      await mkdir(check.path, { recursive: true });
+    }
+    if (file.mode === ABSENT && file.oldMode === SUBMODULE) {
+      const check = await resolveContained(root, file.path, { noFollowLeaf: true });
+      if (check.inside) await rmdir(check.path).catch(() => undefined);
+    }
   }
   const relevant = files.filter((file) => file.mode !== SUBMODULE && file.oldMode !== SUBMODULE);
   for (const file of relevant) {
@@ -158,12 +188,16 @@ async function removeFile(root: string, path: string): Promise<void> {
   const target = join(root, path);
   const folder = await realpath(dirname(target)).catch(() => null);
   if (folder === null) return;
-  if (folder !== root && !folder.startsWith(root + sep)) {
+  if (!isPathInside(root, folder)) {
     throw new Error(`“${path}” is behind a link that leads outside the repository.`);
   }
+  // When a folder took its place, the file is gone already.
+  if ((await lstat(target).catch(() => null))?.isDirectory()) return;
   await rm(target, { force: true });
   // Git doesn’t track folders, so remove the ones this leaves empty.
   for (let parent = dirname(target); parent !== root; parent = dirname(parent)) {
+    const next = dirname(parent);
+    if (next === parent) return;
     try {
       await rmdir(parent);
     } catch {
@@ -235,7 +269,7 @@ async function restoreRefs(repo: Repository, point: RestorePoint): Promise<void>
   for (const { ref } of deleted) {
     if (!ref.startsWith('refs/heads/')) continue;
     // Fails when the branch had no settings, which is fine.
-    await runInternal(repo, ['config', '--local', '--remove-section', `branch.${ref.slice(11)}`], {
+    await runInternal(repo, ['config', '--local', '--remove-section', '--', `branch.${ref.slice(11)}`], {
       okCodes: [0, 1, 5, 128],
     });
   }
@@ -244,7 +278,7 @@ async function restoreRefs(repo: Repository, point: RestorePoint): Promise<void>
   );
   for (const [branch, key, value] of point.settings) {
     if (recreated.has(branch)) {
-      await runInternal(repo, ['config', '--local', '--add', `branch.${branch}.${key}`, value]);
+      await runInternal(repo, ['config', '--local', '--add', '--', `branch.${branch}.${key}`, value]);
     }
   }
 }

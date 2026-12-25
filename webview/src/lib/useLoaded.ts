@@ -7,7 +7,7 @@ export function useLoaded<T>(request: () => Promise<T>, ...reasons: unknown[]): 
     let current = true;
     request().then(
       (value) => current && setLoaded({ value, error: null }),
-      (reason: Error) => current && setLoaded({ value: null, error: reason.message }),
+      (reason: unknown) => current && setLoaded({ value: null, error: reason instanceof Error ? reason.message : String(reason) }),
     );
     return () => {
       current = false;

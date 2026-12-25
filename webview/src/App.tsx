@@ -1,3 +1,4 @@
+import { Component, type ReactNode } from 'react';
 import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, ViewState } from '../../src/shared/protocol';
 import { Blame } from './components/Blame';
 import { Compare } from './components/Compare';
@@ -13,6 +14,29 @@ import { OperationsProvider } from './lib/operations';
 export type ViewKind = 'sidebar' | 'graph' | 'setup' | 'lines' | 'blame' | 'conflict' | 'compare';
 export type Target = LinesTarget | BlameTarget | ConflictTarget | CompareTarget;
 
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
+  override state = { error: null as string | null };
+
+  static getDerivedStateFromError(error: unknown) {
+    return { error: error instanceof Error ? error.message : 'Something went wrong.' };
+  }
+
+  override render() {
+    if (this.state.error) {
+      return (
+        <main className="empty">
+          <Icon name="code:error" />
+          <p>{this.state.error}</p>
+          <button type="button" className="secondary" onClick={() => this.setState({ error: null })}>
+            Try again
+          </button>
+        </main>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 /** `target` says what the last four views are about. */
 export function App({ view, target = null }: { view: ViewKind; target?: Target | null }) {
   const state = useViewState();
@@ -20,23 +44,25 @@ export function App({ view, target = null }: { view: ViewKind; target?: Target |
   const { repo, mode, repositoryCount } = state;
   // The key starts over when another repository is chosen, so nothing carries across.
   return (
-    <OperationsProvider key={repo.root} expert={mode === 'expert'}>
-      {view === 'conflict' && target ? (
-        <ConflictEditor repo={repo} target={target as ConflictTarget} />
-      ) : view === 'compare' && target ? (
-        <Compare repo={repo} target={target as CompareTarget} />
-      ) : view === 'lines' && target && 'side' in target ? (
-        <Lines repo={repo} mode={mode} target={target} />
-      ) : view === 'blame' && target ? (
-        <Blame repo={repo} target={target as BlameTarget} />
-      ) : view === 'graph' ? (
-        <Graph repo={repo} mode={mode} />
-      ) : view === 'setup' ? (
-        <Setup repo={repo} mode={mode} />
-      ) : (
-        <Sidebar repo={repo} mode={mode} repositoryCount={repositoryCount} />
-      )}
-    </OperationsProvider>
+    <ErrorBoundary>
+      <OperationsProvider key={repo.root} expert={mode === 'expert'}>
+        {view === 'conflict' && target ? (
+          <ConflictEditor repo={repo} target={target as ConflictTarget} />
+        ) : view === 'compare' && target ? (
+          <Compare repo={repo} target={target as CompareTarget} />
+        ) : view === 'lines' && target && 'side' in target ? (
+          <Lines repo={repo} mode={mode} target={target} />
+        ) : view === 'blame' && target ? (
+          <Blame repo={repo} target={target as BlameTarget} />
+        ) : view === 'graph' ? (
+          <Graph repo={repo} mode={mode} />
+        ) : view === 'setup' ? (
+          <Setup repo={repo} mode={mode} />
+        ) : (
+          <Sidebar repo={repo} mode={mode} repositoryCount={repositoryCount} />
+        )}
+      </OperationsProvider>
+    </ErrorBoundary>
   );
 }
 

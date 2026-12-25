@@ -44,7 +44,7 @@ export function planStash(request: Request<'stash'>, context: PlanContext): Plan
       ? refuse('All your changes are in new files.', 'Include new files to stash them.')
       : refuse('There are no changes to stash.');
   }
-  const name = request.message.trim();
+  const name = request.message.replace(/[\r\n]+/g, ' ').trim();
   const push = (untracked: boolean) => [
     'stash',
     'push',

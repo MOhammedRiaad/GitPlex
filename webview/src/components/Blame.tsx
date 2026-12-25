@@ -1,4 +1,4 @@
-import { type CSSProperties, useState } from 'react';
+import { type CSSProperties, memo, useCallback, useMemo, useState } from 'react';
 import type { BlameTarget } from '../../../src/shared/protocol';
 import type { Blame as BlameResult, BlameBlock, CommitSummary, FileVersion, RepoState } from '../../../src/shared/types';
 import { fullDate, plural, shortVersion, splitPath, timeAgo } from '../lib/format';
@@ -69,15 +69,28 @@ function Version({
   const client = useClient();
   const { value: blame, error } = useLoaded<BlameResult>(() => client.request('getBlame', { path, commit }), reason);
   const [selected, setSelected] = useState<number | null>(null);
+  const toggleSelect = useCallback((first: number) => {
+    setSelected((prev) => (prev === first ? null : first));
+  }, []);
+  const dateRange = useMemo(() => {
+    if (!blame || blame.status !== 'lines') return { oldest: 0, newest: 0 };
+    let oldest = Infinity;
+    let newest = -Infinity;
+    for (const c of Object.values(blame.commits)) {
+      if (c.date < oldest) oldest = c.date;
+      if (c.date > newest) newest = c.date;
+    }
+    return oldest === Infinity ? { oldest: 0, newest: 0 } : { oldest, newest };
+  }, [blame]);
+
   if (error) return <p className="empty">{error}</p>;
   if (!blame) return <p className="empty">Loading…</p>;
   if (blame.status === 'unsupported') return <p className="empty">{blame.reason}</p>;
   const { blocks, commits } = blame;
   const block = blocks.find(({ first }) => first === selected) ?? null;
-  const dates = Object.values(commits).map(({ date }) => date);
-  const [oldest, newest] = [Math.min(...dates), Math.max(...dates)];
+  const { oldest, newest } = dateRange;
   // Between 0 for the oldest change in this file and 1 for the newest.
-  const freshness = ({ date }: { date: number }) => (newest === oldest ? 1 : (date - oldest) / (newest - oldest));
+  const freshness = (date: number) => (newest === oldest ? 1 : (date - oldest) / (newest - oldest));
   return (
     <>
       <Actions block={block} commit={block?.commit ? commits[block.commit]! : null} onStep={onStep} />
@@ -85,46 +98,73 @@ function Version({
         {blocks.map((item) => {
           const by = item.commit ? commits[item.commit]! : null;
           return (
-            <li
+            <BlameBlockRow
               key={item.first}
-              className={`blame-block${item === block ? ' selected' : ''}${block?.commit && item.commit === block.commit ? ' related' : ''}`}
-              style={
-                {
-                  '--fresh': `${Math.round(15 + 85 * (by ? freshness(by) : 1))}%`,
-                  containIntrinsicSize: `auto ${item.lines.length * 1.45}em`,
-                } as CSSProperties
-              }
-            >
-              <button
-                type="button"
-                className="blame-by"
-                aria-pressed={item === block}
-                title={by ? `${by.subject}\n${by.author}, ${fullDate(by.date)}` : 'Not committed yet'}
-                onClick={() => setSelected(item === block ? null : item.first)}
-              >
-                <span className="visually-hidden">{describeLines(item)}:</span>{' '}
-                <span className="ellipsis">{by ? by.subject || '(no message)' : 'Not committed yet'}</span>{' '}
-                {by && (
-                  <span className="hint ellipsis">
-                    {by.author}, {timeAgo(by.date)}
-                  </span>
-                )}
-              </button>
-              <ol className="blame-lines">
-                {item.lines.map((line, index) => (
-                  <li key={index}>
-                    <span className="line-number">{item.first + index}</span>
-                    <code>{line}</code>
-                  </li>
-                ))}
-              </ol>
-            </li>
+              item={item}
+              by={by}
+              isSelected={item === block}
+              isRelated={Boolean(block?.commit && item.commit === block.commit)}
+              freshPercent={Math.round(15 + 85 * (by ? freshness(by.date) : 1))}
+              onToggle={toggleSelect}
+            />
           );
         })}
       </ol>
     </>
   );
 }
+
+const BlameBlockRow = memo(function BlameBlockRow({
+  item,
+  by,
+  isSelected,
+  isRelated,
+  freshPercent,
+  onToggle,
+}: {
+  item: BlameBlock;
+  by: Omit<CommitSummary, 'parents'> | null;
+  isSelected: boolean;
+  isRelated: boolean;
+  freshPercent: number;
+  onToggle: (first: number) => void;
+}) {
+  return (
+    <li
+      className={`blame-block${isSelected ? ' selected' : ''}${isRelated ? ' related' : ''}`}
+      style={
+        {
+          '--fresh': `${freshPercent}%`,
+          containIntrinsicSize: `auto ${item.lines.length * 1.45}em`,
+        } as CSSProperties
+      }
+    >
+      <button
+        type="button"
+        className="blame-by"
+        aria-pressed={isSelected}
+        title={by ? `${by.subject}\n${by.author}, ${fullDate(by.date)}` : 'Not committed yet'}
+        onClick={() => onToggle(item.first)}
+      >
+        <span className="visually-hidden">{describeLines(item)}:</span>{' '}
+        <span className="ellipsis">{by ? by.subject || '(no message)' : 'Not committed yet'}</span>{' '}
+        {by && (
+          <span className="hint ellipsis">
+            {by.author}, {timeAgo(by.date)}
+          </span>
+        )}
+      </button>
+      <ol className="blame-lines">
+        {item.lines.map((line, index) => (
+          <li key={index}>
+            <span className="line-number">{item.first + index}</span>
+            <code>{line}</code>
+          </li>
+        ))}
+      </ol>
+    </li>
+  );
+});
 
 function describeLines({ first, lines }: BlameBlock): string {
   return lines.length === 1 ? `Line ${first}` : `Lines ${first} to ${first + lines.length - 1}`;

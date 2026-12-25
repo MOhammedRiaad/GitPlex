@@ -43,7 +43,10 @@ export function planSplit(request: Extract<OperationRequest, { type: 'splitCommi
   if (chosen.size === 0) return refuse(single ? 'Choose the lines for the first commit.' : 'Choose the files for the first commit.');
   if (first.length < chosen.size) return refuse('Some of these files aren’t in this commit.', 'Close this and choose again.');
   const left: { file: FileChange; patch: string }[] = [];
+  const seenLines = new Set<string>();
   for (const choice of request.lines ?? []) {
+    if (seenLines.has(choice.path)) return refuse('Each file’s lines can only be chosen once.', 'Close this and choose again.');
+    seenLines.add(choice.path);
     const file = first.find(({ path }) => path === choice.path);
     if (!file) return refuse('Some of these lines aren’t in the first commit.', 'Close this and choose again.');
     const rest = linesLeft(choice, context);

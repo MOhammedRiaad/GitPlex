@@ -66,7 +66,8 @@ export function parseStatus(output: string): ParsedStatus {
       case 'u': {
         const fields = record.split(' ');
         const conflict = CONFLICTS[fields[1]!] ?? 'both-changed';
-        conflicted.push({ path: fields.slice(10).join(' '), kind: 'conflicted', conflict });
+        const submodule = fields[2]!.startsWith('S');
+        conflicted.push({ path: fields.slice(10).join(' '), kind: 'conflicted', conflict, ...(submodule ? { submodule: true } : {}) });
         break;
       }
       case '?':
@@ -123,7 +124,7 @@ export const REF_FORMAT = [
 /** Parses `git for-each-ref --format=REF_FORMAT`. Leaves out refs that don’t point at a commit. */
 export function parseRefs(output: string): Ref[] {
   const refs: Ref[] = [];
-  for (const line of output.split('\n')) {
+  for (const line of output.split(/\r?\n/)) {
     if (line === '') continue;
     const [fullName, oid, peeled, type, peeledType, symref, upstream, track, headMark] = line.split(NUL) as [
       string,

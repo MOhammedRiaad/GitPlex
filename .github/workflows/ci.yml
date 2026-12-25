@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   check:
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -30,6 +31,7 @@ jobs:
 
   # The README promises that Git 2.25 is enough. Ubuntu 20.04 comes with it.
   oldest-git:
+    timeout-minutes: 60
     runs-on: ubuntu-latest
     container: ubuntu:20.04
     steps:

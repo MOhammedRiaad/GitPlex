@@ -1,4 +1,4 @@
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { hookFile, readHooks } from '../../src/core/git/hooks';
@@ -35,6 +35,44 @@ describe('checks', () => {
     await test.performOk({ type: 'toggleHook', name: 'pre-commit', enabled: true });
     await test.write('README.md', 'and again\n');
     expect(await test.perform(commit)).toMatchObject({ status: 'failed' });
+  });
+
+  it.skipIf(process.platform === 'win32')('that link to a script in the project count too', async () => {
+    const test = await TestRepo.create();
+    await test.write('scripts/check.sh', '#!/bin/sh\nexit 1\n');
+    await chmod(join(test.root, 'scripts/check.sh'), 0o755);
+    await mkdir(join(test.root, '.git/hooks'), { recursive: true });
+    await symlink('../../scripts/check.sh', join(test.root, '.git/hooks/pre-commit'));
+    expect(await readHooks(test.repo)).toMatchObject({ items: [{ name: 'pre-commit', enabled: true }] });
+    await test.performOk({ type: 'toggleHook', name: 'pre-commit', enabled: false });
+    await test.performOk(commit);
+    expect(await test.plan({ type: 'toggleHook', name: 'pre-commit', enabled: true })).toMatchObject({ plan: { content: expect.stringContaining('exit 1') } });
+    await test.performOk({ type: 'toggleHook', name: 'pre-commit', enabled: true });
+    await test.write('README.md', 'changed\n');
+    expect(await test.perform(commit)).toMatchObject({ status: 'failed' });
+  });
+
+  it('never replace one that was turned off before', async () => {
+    const test = await TestRepo.create();
+    await withHook(test, 'pre-commit', 'echo new');
+    await withHook(test, 'pre-commit.disabled', 'echo old');
+    expect(await test.perform({ type: 'toggleHook', name: 'pre-commit', enabled: false })).toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('already a file named “pre-commit.disabled”'),
+    });
+    expect(await test.read('.git/hooks/pre-commit.disabled')).toContain('echo old');
+    expect(await test.read('.git/hooks/pre-commit')).toContain('echo new');
+  });
+
+  it('show what they run before they’re turned on, but not all of a large file', async () => {
+    const test = await TestRepo.create();
+    const on = { type: 'toggleHook', name: 'pre-commit', enabled: true } as const;
+    await withHook(test, 'pre-commit.disabled', 'echo short');
+    expect(await test.plan(on)).toMatchObject({ needsConfirm: true, plan: { content: '#!/bin/sh\necho short\n' } });
+    await withHook(test, 'pre-commit.disabled', `echo long ${'x'.repeat(20_000)}`);
+    expect(await test.plan(on)).toMatchObject({ plan: { content: expect.stringContaining('too long to show') } });
+    await writeFile(join(test.root, '.git/hooks/pre-commit.disabled'), Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1]));
+    expect(await test.plan(on)).toMatchObject({ plan: { content: expect.stringContaining('is a program') } });
   });
 
   it('let a commit through when they pass', async () => {

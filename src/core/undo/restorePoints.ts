@@ -1,10 +1,10 @@
 import type { InProgressKind, UndoEntry } from '../../shared/types';
-import { type BisectSnapshot, sameBisect } from '../git/bisect';
-import type { Repository } from '../git/repository';
+import { BISECT_FILES, type BisectSnapshot, isValidBisectRef, sameBisect } from '../git/bisect';
+import { isObjectId, type Repository } from '../git/repository';
 import { diffTrees } from '../git/trees';
 import { type BranchSetting, type Moment, runInternal, type StashRef } from './moment';
 
-/** Kept per worktree and never pushed or fetched. */
+/** Kept per worktree. Only `--mirror` pushes, clones or fetches them, because that takes every ref. */
 export const RESTORE_REF_PREFIX = 'refs/worktree/git-ui/';
 /** Keeps the tags in restore points. A tag with a message is an object of its own, which Git would clean up. */
 const TAG_PREFIX = `${RESTORE_REF_PREFIX}tags/`;
@@ -163,7 +163,7 @@ export class RestorePointStore {
   }): Promise<RestorePoint> {
     const { before, after } = input;
     const refs = diffRefs(before.refs, after.refs);
-    const branches = new Set(refs.map((change) => change.ref.replace(/^refs\/heads\//, '')));
+    const branches = new Set(refs.filter((change) => change.ref.startsWith('refs/heads/')).map((change) => change.ref.slice(11)));
     const points = input.existing ?? (await this.list());
     const lastId = Number(points.at(-1)?.id ?? 0);
     const id = String(Math.max(this.now(), lastId + 1)).padStart(15, '0');
@@ -192,9 +192,11 @@ export class RestorePointStore {
       trees,
     };
     const surplus = Math.max(0, points.length + 1 - MAX_POINTS);
-    await this.keepTags(refs, points.slice(surplus));
+    const evicted = points.slice(0, surplus);
+    const evictedHadTags = evicted.some((point) => tagObjects(point.refs).size > 0);
+    await this.keepTags(refs, points.slice(surplus), evictedHadTags);
     const commit = await this.write(id, metadata);
-    await this.remove(points.slice(0, surplus).map((point) => point.id));
+    await this.remove(evicted.map((point) => point.id), { cleanTags: false });
     return { ...metadata, id, commit };
   }
 
@@ -231,18 +233,22 @@ export class RestorePointStore {
     return { before: paths.filter((path) => before.has(path)), after: paths.filter((path) => after.has(path)) };
   }
 
-  async remove(ids: readonly string[]): Promise<void> {
+  async remove(ids: readonly string[], options: { cleanTags?: boolean } = {}): Promise<void> {
     if (ids.length === 0) return;
     const stdin = ids.map((id) => `delete ${RESTORE_REF_PREFIX}${id}\n`).join('');
     await runInternal(this.repo, ['update-ref', '--stdin'], { stdin });
+    if (options.cleanTags !== false) {
+      await this.keepTags([], await this.list(), true);
+    }
   }
 
   /** Holds on to the tags that changed, and lets go of those that no other point needs. */
-  private async keepTags(changes: readonly RefChange[], others: readonly RestorePoint[]): Promise<void> {
+  private async keepTags(changes: readonly RefChange[], others: readonly RestorePoint[], prune = false): Promise<void> {
     const wanted = tagObjects(changes);
-    if (wanted.size === 0) return;
+    if (wanted.size === 0 && !prune) return;
     const { stdout } = await this.repo.read(['for-each-ref', '--format=%(refname)', TAG_PREFIX]);
-    const kept = new Set(stdout.split('\n').filter(Boolean).map((ref) => ref.slice(TAG_PREFIX.length)));
+    const kept = new Set(stdout.split(/\r?\n/).filter(Boolean).map((ref) => ref.slice(TAG_PREFIX.length)));
+    if (wanted.size === 0 && kept.size === 0) return;
     const needed = new Set([...wanted, ...others.flatMap((point) => [...tagObjects(point.refs)])]);
     const commands = [
       ...[...wanted].filter((oid) => !kept.has(oid)).map((oid) => `create ${TAG_PREFIX}${oid} ${oid}\n`),
@@ -293,10 +299,73 @@ function pickStored(moment: Moment): StoredMoment {
   return { headRef: moment.headRef, headOid: moment.headOid, inProgress: moment.inProgress };
 }
 
+const KINDS = new Set<RestorePointKind>(['operation', 'undo', 'snapshot']);
+const IN_PROGRESS = new Set<InProgressKind>(['merge', 'rebase', 'cherry-pick', 'revert']);
+const ALLOWED_BISECT_FILES = new Set<string>(BISECT_FILES);
+
+function isSafeRef(ref: unknown): ref is string {
+  return (
+    typeof ref === 'string' &&
+    (ref.startsWith('refs/heads/') || ref.startsWith('refs/tags/')) &&
+    !/[\s\0]/.test(ref)
+  );
+}
+
+function isValidMoment(value: unknown): value is StoredMoment {
+  if (!value || typeof value !== 'object') return false;
+  const m = value as Record<string, unknown>;
+  return (
+    (m['headRef'] === null || (typeof m['headRef'] === 'string' && m['headRef'].startsWith('refs/heads/') && !/[\s\0]/.test(m['headRef']))) &&
+    (m['headOid'] === null || (typeof m['headOid'] === 'string' && isObjectId(m['headOid']))) &&
+    (m['inProgress'] === null || (typeof m['inProgress'] === 'string' && IN_PROGRESS.has(m['inProgress'] as InProgressKind)))
+  );
+}
+
+function isValidBisectSnapshot(value: unknown): value is BisectSnapshot | null {
+  if (value === null) return true;
+  if (!value || typeof value !== 'object') return false;
+  const snap = value as Record<string, unknown>;
+  if (!snap['files'] || typeof snap['files'] !== 'object' || !snap['refs'] || typeof snap['refs'] !== 'object') return false;
+  for (const [k, v] of Object.entries(snap['files'] as Record<string, unknown>)) {
+    if (!ALLOWED_BISECT_FILES.has(k) || typeof v !== 'string') return false;
+  }
+  for (const [ref, oid] of Object.entries(snap['refs'] as Record<string, unknown>)) {
+    if (!isValidBisectRef(ref) || typeof oid !== 'string' || !isObjectId(oid)) return false;
+  }
+  return true;
+}
+
 function parseMetadata(json: string): Metadata | null {
   try {
-    const value = JSON.parse(json) as Metadata;
-    return value.version === 1 ? value : null;
+    const value = JSON.parse(json) as Partial<Metadata> | null;
+    if (!value || typeof value !== 'object' || value.version !== 1) return null;
+    if (!KINDS.has(value.kind as RestorePointKind) || typeof value.label !== 'string' || typeof value.time !== 'number') return null;
+    if (!isValidMoment(value.before) || !isValidMoment(value.after)) return null;
+    if (!value.trees || typeof value.trees !== 'object') return null;
+    const { beforeWorktree, beforeIndex, afterWorktree, afterIndex } = value.trees;
+    if (!isObjectId(beforeWorktree) || !isObjectId(afterWorktree)) return null;
+    if ((beforeIndex !== null && !isObjectId(beforeIndex)) || (afterIndex !== null && !isObjectId(afterIndex))) return null;
+    if (!Array.isArray(value.refs) || !Array.isArray(value.settings)) return null;
+    for (const change of value.refs) {
+      if (
+        !change ||
+        !isSafeRef(change.ref) ||
+        (change.before !== null && !isObjectId(change.before)) ||
+        (change.after !== null && !isObjectId(change.after))
+      ) {
+        return null;
+      }
+    }
+    if (value.stashes !== undefined) {
+      const validStashes = (list: unknown) =>
+        Array.isArray(list) &&
+        list.every((s) => s && typeof s === 'object' && typeof s.oid === 'string' && isObjectId(s.oid) && typeof s.message === 'string');
+      if (!validStashes(value.stashes.before) || !validStashes(value.stashes.after)) return null;
+    }
+    if (value.bisect !== undefined) {
+      if (!isValidBisectSnapshot(value.bisect.before) || !isValidBisectSnapshot(value.bisect.after)) return null;
+    }
+    return value as Metadata;
   } catch {
     return null;
   }

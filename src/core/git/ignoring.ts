@@ -1,6 +1,10 @@
-import { lstat, readFile } from 'node:fs/promises';
+import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Repository } from './repository';
+import { resolveContained } from './safePath';
+
+/** Cap ignore file reads so a huge or corrupt file can’t exhaust extension-host memory. */
+const MAX_IGNORE_BYTES = 5 * 1024 * 1024;
 
 /** What a plan to ignore a file depends on. */
 export interface IgnoreFacts {
@@ -9,7 +13,7 @@ export interface IgnoreFacts {
   /** Null when it doesn’t exist yet. */
   content: Buffer | null;
   /** Why the file can’t get another line. */
-  unusable: 'link' | 'encoding' | null;
+  unusable: 'link' | 'encoding' | 'too-large' | null;
   /** Whether a rule for it is already there. */
   hasRule: boolean;
   /** Of the file, or in the folder, what Git tracks. */
@@ -20,31 +24,60 @@ export interface IgnoreFacts {
   nested: boolean;
 }
 
-export async function readIgnoring(repo: Repository, path: string, shared: boolean): Promise<IgnoreFacts> {
+export async function readIgnoring(repo: Repository, rawPath: string, shared: boolean): Promise<IgnoreFacts> {
+  const path = rawPath.replaceAll('\\', '/');
   const file = shared ? '.gitignore' : join(repo.commonDir, 'info', 'exclude').replaceAll('\\', '/');
+  const base = shared ? repo.root : repo.commonDir;
   const onDisk = shared ? join(repo.root, file) : file;
-  const [info, rule, index] = await Promise.all([
+  const checkArgs = shared
+    ? ['-c', 'core.excludesFile=', 'check-ignore', '-v', '-z', '--no-index', '--stdin']
+    : ['check-ignore', '--quiet', '--no-index', '--', path];
+  const [contained, info, rule, index] = await Promise.all([
+    resolveContained(base, onDisk, { noFollowLeaf: true }),
     lstat(onDisk).catch(() => null),
     // Usually Git only says this about files that it doesn’t track.
-    repo.read(['check-ignore', '--quiet', '--no-index', '--', path], { okCodes: [0, 1, 128] }),
+    repo.read(checkArgs, { okCodes: [0, 1, 128], ...(shared ? { stdin: `${path}\0` } : {}) }),
     repo.read(['ls-files', '--stage', '-z']),
   ]);
-  const content = info?.isFile() ? await readFile(onDisk) : null;
+  const escaped = !contained.inside;
+  const tooLarge = !escaped && info?.isFile() && info.size > MAX_IGNORE_BYTES;
+  let content: Buffer | null = null;
+  if (!escaped && !tooLarge && info?.isFile()) {
+    let handle: Awaited<ReturnType<typeof open>> | null = null;
+    try {
+      handle = await open(onDisk, 'r');
+      const fdInfo = await handle.stat();
+      if (fdInfo.isFile() && fdInfo.size <= MAX_IGNORE_BYTES) content = await handle.readFile();
+    } catch {
+      content = null;
+    } finally {
+      await handle?.close().catch(() => undefined);
+    }
+  }
   const entries = index.stdout.split('\0').flatMap((entry) => {
     const tab = entry.indexOf('\t');
     return tab === -1 ? [] : [{ mode: entry.slice(0, 6), path: entry.slice(tab + 1) }];
   });
   const plain = path.replace(/\/$/, '');
   const files = [...new Set(entries.filter(({ mode }) => mode !== '160000').map((entry) => entry.path))];
+  const hasSharedRule =
+    rule.code === 0 &&
+    (() => {
+      // `-v -z` emits `<source>\0<linenum>\0<pattern>\0<pathname>\0`.
+      const [source = '', , pattern = ''] = rule.stdout.split('\0');
+      // Git also answers with a rule that takes a file out again, such as “!keep.log”.
+      return source !== '' && !source.replaceAll('\\', '/').endsWith('/info/exclude') && !pattern.startsWith('!');
+    })();
+  const untrackedNested = rule.code === 128 && /in submodule/i.test(rule.stderr);
   return {
     file,
     content,
     // Git doesn’t follow links here, and Windows tools like to write files in UTF-16.
-    unusable: info && !info.isFile() ? 'link' : content && isUtf16(content) ? 'encoding' : null,
-    hasRule: rule.code === 0,
+    unusable: escaped || (info && !info.isFile()) ? 'link' : tooLarge ? 'too-large' : content && isUtf16(content) ? 'encoding' : null,
+    hasRule: shared ? hasSharedRule : rule.code === 0,
     tracked: files.filter((candidate) => candidate === plain || candidate.startsWith(`${plain}/`)),
     all: files,
-    nested: entries.some((entry) => entry.mode === '160000' && (plain === entry.path || plain.startsWith(`${entry.path}/`))),
+    nested: untrackedNested || entries.some((entry) => entry.mode === '160000' && (plain === entry.path || plain.startsWith(`${entry.path}/`))),
   };
 }
 
@@ -54,7 +87,9 @@ function isUtf16(content: Buffer): boolean {
 
 /** Adds a line at the end, with the line breaks the file already has. */
 export function withLine(content: Buffer | null, line: string): Buffer {
+  if (/[\r\n\0]/.test(line)) throw new Error('Ignore patterns cannot contain line breaks.');
   const end = content?.includes('\r\n') ? '\r\n' : '\n';
+  // A lone carriage return doesn’t end a line for Git.
   const needsBreak = content !== null && content.length > 0 && content.at(-1) !== 0x0a;
   return Buffer.concat([content ?? Buffer.alloc(0), Buffer.from(`${needsBreak ? end : ''}${line}${end}`)]);
 }

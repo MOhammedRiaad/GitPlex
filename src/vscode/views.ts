@@ -11,7 +11,7 @@ type ViewKind = 'sidebar' | 'graph' | 'setup' | TargetKind;
 type Target = LinesTarget | BlameTarget | ConflictTarget | CompareTarget;
 
 /** Loads the web app into a sidebar view or an editor tab. */
-export class Views implements vscode.WebviewViewProvider {
+export class Views implements vscode.WebviewViewProvider, vscode.Disposable {
   static readonly sidebarId = 'gitUi.sidebar';
   private graph: vscode.WebviewPanel | undefined;
   private setup: vscode.WebviewPanel | undefined;
@@ -62,6 +62,12 @@ export class Views implements vscode.WebviewViewProvider {
     this.openTab('compare', 'Compare', target);
   }
 
+  dispose(): void {
+    this.graph?.dispose();
+    this.setup?.dispose();
+    for (const panel of Object.values(this.tabs)) panel?.dispose();
+  }
+
   private openTab(kind: TargetKind, title: string, target: Target): void {
     this.tabs[kind]?.dispose();
     const panel = this.createPanel(kind, title, target);
@@ -85,9 +91,15 @@ export class Views implements vscode.WebviewViewProvider {
   private attach(webview: vscode.Webview, kind: ViewKind, target?: Target): () => void {
     const dist = vscode.Uri.joinPath(this.extensionUri, 'dist');
     webview.options = { enableScripts: true, localResourceRoots: [dist] };
-    const post = (message: unknown) => void webview.postMessage(message);
-    const disconnect = this.controller.connect(post, { primary: kind === 'sidebar', graph: kind === 'graph' });
-    const subscription = webview.onDidReceiveMessage((message) => this.controller.receive(message, post));
+    const post = (message: unknown) => {
+      void webview.postMessage(message).then(undefined, () => undefined);
+    };
+    const disconnect = this.controller.connect(post, {
+      primary: kind === 'sidebar',
+      graph: kind === 'graph',
+      ...(target ? { root: target.root } : {}),
+    });
+    const subscription = webview.onDidReceiveMessage((message) => void this.controller.receive(message, post));
     webview.html = page(webview, dist, kind, target);
     return () => {
       disconnect();
@@ -102,6 +114,8 @@ function page(webview: vscode.Webview, dist: vscode.Uri, kind: ViewKind, target?
   // Inline style attributes position rows in the graph. Inline scripts stay blocked.
   const policy = [
     "default-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
     `style-src ${webview.cspSource} 'unsafe-inline'`,
     `font-src ${webview.cspSource}`,
     `script-src 'nonce-${nonce}'`,

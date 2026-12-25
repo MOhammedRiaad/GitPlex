@@ -24,6 +24,12 @@ describe('formatCommand', () => {
 describe('hidePassword', () => {
   it.each([
     ['https://ada:secret@example.com/a.git', 'https://ada:•••@example.com/a.git'],
+    ['https://ada:p@ssword@example.com/a.git', 'https://ada:•••@example.com/a.git'],
+    ['https://ghp_abc123XYZ@github.com/org/repo.git', 'https://•••@github.com/org/repo.git'],
+    ['https://glpat-abc_123@gitlab.com/org/repo.git', 'https://•••@gitlab.com/org/repo.git'],
+    ['https://0123456789abcdef0123456789abcdef01234567@example.com/a.git', 'https://•••@example.com/a.git'],
+    ['https://a-very-long-organization-name-here@example.com', 'https://a-very-long-organization-name-here@example.com'],
+    ['https://ada.lovelace%40example.com@example.com', 'https://ada.lovelace%40example.com@example.com'],
     ['https://:token@example.com', 'https://:•••@example.com'],
     ['git push https://a:b@x.y main', 'git push https://a:•••@x.y main'],
     ['https://ada@example.com/a.git', 'https://ada@example.com/a.git'],

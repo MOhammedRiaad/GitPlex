@@ -141,6 +141,9 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
     element.showModal();
     // React focuses elements before the dialog opens, when they can't take focus yet.
     element.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
+    return () => {
+      if (element.open && typeof element.close === 'function') element.close();
+    };
   }, []);
 
   // A new plan from outside means the repository changed while this was open.
@@ -175,8 +178,8 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, operation, initial]);
 
-  const change = (next: OperationRequest) => {
-    setEdited(true);
+  const change = (next: OperationRequest, silent = false) => {
+    if (!silent) setEdited(true);
     setOperation(next);
     setPlanning({ status: 'planning' });
   };
@@ -226,19 +229,25 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
                 {planning.problem} {planning.suggestion}
               </Message>
             )}
-            {shown && <Plan plan={shown} />}
           </div>
+          {shown && <Plan plan={shown} />}
         </div>
         <div className="dialog-actions">
           {/* In a risky dialog, pressing Enter by reflex should do nothing harmful. */}
-          <button type="button" className="secondary" onClick={onCancel} disabled={busy} data-initial-focus={(danger && !fields) || undefined}>
+          <button
+            type="button"
+            className="secondary"
+            onClick={onCancel}
+            disabled={busy}
+            data-initial-focus={(danger && (!fields || operation.type === 'applyStash')) || undefined}
+          >
             Cancel
           </button>
           <button
             type="submit"
             className={danger ? 'danger' : 'primary'}
             disabled={!shown || busy}
-            data-initial-focus={(!danger && (!fields || operation.type === 'applyStash')) || undefined}
+            data-initial-focus={(shown !== null && !danger && (!fields || operation.type === 'applyStash')) || undefined}
           >
             {busy ? 'Working…' : (shown?.confirmLabel ?? 'Continue')}
           </button>
@@ -299,8 +308,8 @@ function Plan({ plan }: { plan: OperationPlan }) {
   return (
     <>
       <p>{plan.summary}</p>
-      {plan.warnings.map((warning) => (
-        <Message key={warning} tone="warning">
+      {plan.warnings.map((warning, index) => (
+        <Message key={`${index}-${warning}`} tone="warning">
           {warning}
         </Message>
       ))}
@@ -335,9 +344,9 @@ function Plan({ plan }: { plan: OperationPlan }) {
         <section>
           <h2>{plan.steps.length === 1 ? 'Git command' : 'Git commands'}</h2>
           <ol className="plan-steps">
-            {plan.steps.map((step) => (
-              <li key={step.command}>
-                <code>{step.command}</code>
+            {plan.steps.map((step, index) => (
+              <li key={`${index}-${step.command}`}>
+                <code tabIndex={0}>{step.command}</code>
                 <p className="hint">{step.explanation}</p>
               </li>
             ))}
@@ -386,7 +395,7 @@ function renderFields(
   operation: OperationRequest,
   expert: boolean,
   { files = [] }: FormLists,
-  change: (operation: OperationRequest) => void,
+  change: (operation: OperationRequest, silent?: boolean) => void,
 ): ReactNode {
   switch (operation.type) {
     case 'createBranch':
@@ -530,12 +539,12 @@ function renderFields(
         </>
       );
     case 'addToCommit':
-      return <CommitChoice kind="add" commit={operation.commit} onChange={(commit) => change({ ...operation, commit })} />;
+      return <CommitChoice kind="add" commit={operation.commit} onChange={(commit, silent) => change({ ...operation, commit }, silent)} />;
     case 'moveCommits':
       return (
         <>
           <TextField label="Name for the new branch" value={operation.name} onChange={(name) => change({ ...operation, name })} />
-          <CommitChoice kind="move" commit={operation.commit} onChange={(commit) => change({ ...operation, commit })} />
+          <CommitChoice kind="move" commit={operation.commit} onChange={(commit, silent) => change({ ...operation, commit }, silent)} />
         </>
       );
     case 'applyPatch':

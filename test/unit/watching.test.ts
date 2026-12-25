@@ -14,14 +14,15 @@ describe('deciding which file changes matter', () => {
 
   it('watches everything the interface shows, in a pattern without nested groups', () => {
     expect(GIT_FILES).toMatch(/^\{[^{}]+\}$/);
-    for (const name of ['HEAD', 'MERGE_HEAD', 'BISECT_LOG', 'refs/**', 'logs/refs/stash', 'worktrees/*/HEAD', 'info/sparse-checkout', 'hooks/*']) {
+    for (const name of ['HEAD', 'MERGE_HEAD', 'BISECT_LOG', 'refs/**', 'reftable/**', 'logs/refs/stash', 'worktrees/*/HEAD', 'info/sparse-checkout', 'hooks/*']) {
       expect(GIT_FILES.slice(1, -1).split(',')).toContain(name);
     }
   });
 
-  it('ignores only locks and temporary indexes', () => {
+  it('ignores locks, temporary indexes and restore point refs', () => {
     expect(isOwnGitFile(join(root, '.git', 'index.lock'))).toBe(true);
     expect(isOwnGitFile(join(root, '.git', 'git-ui-index-123'))).toBe(true);
+    expect(isOwnGitFile(join(root, '.git', 'refs', 'worktree', 'git-ui', '000001700000000'))).toBe(true);
     expect(isOwnGitFile(join(root, '.git', 'refs', 'heads', 'git-ui'))).toBe(false);
     expect(isOwnGitFile(join(root, '.git', 'HEAD'))).toBe(false);
   });

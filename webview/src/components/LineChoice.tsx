@@ -1,4 +1,4 @@
-import { type ChangeEvent, useEffect, useRef } from 'react';
+import { type ChangeEvent, memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { DiffHunk, DiffLine } from '../../../src/shared/types';
 import { plural } from '../lib/format';
 
@@ -13,32 +13,52 @@ export function LineChoice({
   onChange: (chosen: ReadonlySet<number>) => void;
 }) {
   const last = useRef<number | null>(null);
-  const all = hunks.flatMap((hunk) => hunk.lines);
-  const windows = all.filter((line) => line.text.endsWith('\r')).length;
-  const mixedEndings = windows > 0 && windows < all.length;
+  const chosenRef = useRef(chosen);
+  chosenRef.current = chosen;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
-  const choose = (indexes: number[], yes: boolean) => {
-    const next = new Set(chosen);
+  const { all, mixedEndings, starts } = useMemo(() => {
+    const flat: DiffLine[] = [];
+    const offsets: number[] = [];
+    let windows = 0;
+    for (const hunk of hunks) {
+      offsets.push(flat.length);
+      for (const line of hunk.lines) {
+        flat.push(line);
+        if (line.text.endsWith('\r')) windows++;
+      }
+    }
+    return { all: flat, mixedEndings: windows > 0 && windows < flat.length, starts: offsets };
+  }, [hunks]);
+
+  const choose = useCallback((indexes: number[], yes: boolean) => {
+    const next = new Set(chosenRef.current);
     for (const index of indexes) {
       if (yes) next.add(index);
       else next.delete(index);
     }
-    onChange(next);
-  };
-  const toggle = (index: number, event: ChangeEvent<HTMLInputElement>) => {
-    const range = (event.nativeEvent as MouseEvent).shiftKey && last.current !== null;
-    const [from, to] = range ? [last.current!, index].sort((a, b) => a - b) : [index, index];
-    const between = all.flatMap((line, at) => (at >= from! && at <= to! && line.kind !== 'context' ? [at] : []));
-    choose(between, event.target.checked);
-    last.current = index;
-  };
+    onChangeRef.current(next);
+  }, []);
 
-  let first = 0;
+  const toggle = useCallback(
+    (index: number, event: ChangeEvent<HTMLInputElement>) => {
+      const range = (event.nativeEvent as MouseEvent).shiftKey && last.current !== null;
+      const [from, to] = range ? (last.current! <= index ? [last.current!, index] : [index, last.current!]) : [index, index];
+      const between: number[] = [];
+      for (let at = from; at <= to; at++) {
+        if (all[at]?.kind !== 'context') between.push(at);
+      }
+      choose(between, event.target.checked);
+      last.current = index;
+    },
+    [all, choose],
+  );
+
   return (
     <div className="hunks">
       {hunks.map((hunk, number) => {
-        const start = first;
-        first += hunk.lines.length;
+        const start = starts[number]!;
         return (
           <Hunk
             key={start}
@@ -74,7 +94,10 @@ function Hunk({
   onChoose: (indexes: number[], yes: boolean) => void;
 }) {
   const box = useRef<HTMLInputElement>(null);
-  const changed = hunk.lines.flatMap((line, index) => (line.kind === 'context' ? [] : [first + index]));
+  const changed = useMemo(
+    () => hunk.lines.flatMap((line, index) => (line.kind === 'context' ? [] : [first + index])),
+    [hunk.lines, first],
+  );
   const picked = changed.filter((index) => chosen.has(index)).length;
   useEffect(() => {
     box.current!.indeterminate = picked > 0 && picked < changed.length;
@@ -95,26 +118,29 @@ function Hunk({
       {hunk.lines.map((line, index) => (
         <Line
           key={first + index}
+          index={first + index}
           line={line}
           chosen={chosen.has(first + index)}
           showEnding={mixedEndings}
-          onToggle={(event) => onToggle(first + index, event)}
+          onToggle={onToggle}
         />
       ))}
     </section>
   );
 }
 
-function Line({
+const Line = memo(function Line({
+  index,
   line,
   chosen,
   showEnding,
   onToggle,
 }: {
+  index: number;
   line: DiffLine;
   chosen: boolean;
   showEnding: boolean;
-  onToggle: (event: ChangeEvent<HTMLInputElement>) => void;
+  onToggle: (index: number, event: ChangeEvent<HTMLInputElement>) => void;
 }) {
   const { kind, oldLine, newLine } = line;
   const windows = line.text.endsWith('\r');
@@ -145,8 +171,8 @@ function Line({
   const label = `${kind === 'added' ? 'Added' : 'Deleted'} line ${newLine ?? oldLine}: ${text}`;
   return (
     <label className={`diff-line diff-${kind}${chosen ? ' chosen' : ''}`}>
-      <input type="checkbox" checked={chosen} onChange={onToggle} aria-label={label} />
+      <input type="checkbox" checked={chosen} onChange={(event) => onToggle(index, event)} aria-label={label} />
       {content}
     </label>
   );
-}
+});

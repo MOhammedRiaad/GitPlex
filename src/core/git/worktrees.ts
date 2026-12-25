@@ -9,8 +9,9 @@ export interface ListedWorktree extends Omit<Worktree, 'name' | 'current'> {
 
 /** Parses `git worktree list --porcelain`, with NUL characters or line breaks between the lines. */
 export function parseWorktrees(output: string): ListedWorktree[] {
-  const separator = output.includes('\0') ? '\0' : '\n';
-  return output
+  const normalized = output.includes('\0') ? output : output.replaceAll('\r\n', '\n');
+  const separator = normalized.includes('\0') ? '\0' : '\n';
+  return normalized
     .split(separator + separator)
     .map((entry) => entry.split(separator).filter(Boolean))
     .filter((lines) => lines.length > 0)
@@ -55,7 +56,8 @@ export async function readWorktrees(repo: Repository): Promise<Worktree[]> {
 }
 
 async function realPath(path: string): Promise<string> {
-  return realpath(path).catch(() => path);
+  const resolved = await realpath(path).catch(() => path);
+  return process.platform === 'win32' ? resolved.replaceAll('\\', '/').toLowerCase() : resolved;
 }
 
 export function exists(path: string): Promise<boolean> {

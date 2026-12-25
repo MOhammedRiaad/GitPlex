@@ -1,6 +1,6 @@
 import { access, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Repository } from '../git/repository';
+import { isObjectId, type Repository } from '../git/repository';
 
 /** Instructions for an interactive rebase, prepared so that Git never has to open an editor. */
 export interface RebaseScript {
@@ -17,11 +17,14 @@ const ACTIVE = 'rebase-merge/git-ui';
 /** Saves the instructions where the commands from `scriptEnvironment` find them. */
 export async function prepareScript(repo: Repository, script: RebaseScript): Promise<void> {
   const folder = join(repo.gitDir, PREPARED);
-  const head = script.todo.some((line) => line.endsWith(' HEAD')) ? await repo.resolve('HEAD') : null;
+  const needsHead = script.todo.some((line) => line.endsWith(' HEAD'));
+  const head = needsHead ? await repo.resolve('HEAD') : null;
+  if (needsHead && !head) throw new Error('HEAD commit was not found while preparing rebase.');
   await discardScript(repo);
   await mkdir(folder);
   await writeFile(join(folder, 'todo'), script.todo.map((line) => line.replace(/ HEAD$/, ` ${head}`)).join('\n') + '\n');
   for (const [oid, message] of Object.entries(script.messages)) {
+    if (!isObjectId(oid)) throw new Error('Invalid commit ID in rebase messages.');
     await writeFile(join(folder, oid), message.trim() + '\n');
   }
 }
@@ -49,10 +52,10 @@ export function scriptEnvironment(repo: Repository): Record<string, string> {
   const active = shellQuote(`${git}/${ACTIVE}`);
   const done = shellQuote(`${git}/rebase-merge/done`);
   return {
-    GIT_SEQUENCE_EDITOR: `f() { cp ${prepared}/todo "$1" && mv ${prepared} ${active}; }; f`,
-    // The last line that’s done says which commit Git wants a message for. Without a new one, the
-    // message stays as Git suggests it.
-    GIT_EDITOR: `f() { while read -r _ oid _; do last=$oid; done < ${done}; if [ -f ${active}/"$last" ]; then cat ${active}/"$last" > "$1"; fi; }; f`,
+    GIT_SEQUENCE_EDITOR: `f() { rm -rf ${active} && cp ${prepared}/todo "$1" && mv ${prepared} ${active}; }; f`,
+    // The last line that’s done says which commit Git wants a message for. Restrict `$last` strictly
+    // to hex commit IDs so a crafted `done` file can never traverse out of `active`.
+    GIT_EDITOR: `f() { last=; while read -r _ oid _; do last=$oid; done < ${done}; case "$last" in ''|*[!0-9a-fA-F]*) exit 0 ;; esac; if [ -f ${active}/"$last" ]; then cat ${active}/"$last" > "$1"; fi; }; f`,
     // Git removes lines that start with the comment character, and “#12” is a fine way to start one.
     // This one can’t be typed.
     ...(repo.supports(2, 31)

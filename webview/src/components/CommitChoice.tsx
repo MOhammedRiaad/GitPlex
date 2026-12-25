@@ -19,14 +19,22 @@ const KINDS = {
   },
 };
 
-export function CommitChoice({ kind, commit, onChange }: { kind: keyof typeof KINDS; commit: string; onChange: (commit: string) => void }) {
+export function CommitChoice({
+  kind,
+  commit,
+  onChange,
+}: {
+  kind: keyof typeof KINDS;
+  commit: string;
+  onChange: (commit: string, silent?: boolean) => void;
+}) {
   const { label, suggest, hint } = KINDS[kind];
   const client = useClient();
   const id = useId();
   const { value, error } = useLoaded<OlderCommits>(() => client.request('getOlderCommits', {}));
   const suggested = value ? suggest(value) : null;
   useEffect(() => {
-    if (suggested && commit === '') onChange(suggested);
+    if (suggested && commit === '') onChange(suggested, true);
     // Only when the answer arrives. Later, an empty choice is one the user made.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggested]);

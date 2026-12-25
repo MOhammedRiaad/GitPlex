@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
-import type { OperationRequest, OperationResult } from '../../src/shared/types';
+import type { OperationRequest, OperationResult, PlanResult } from '../../src/shared/types';
 import { OperationsProvider, useOperations } from '../../webview/src/lib/operations';
 import { commit } from '../helpers/state';
 import { agreeable, FakeHost, plan, show } from './fakeHost';
@@ -93,6 +93,26 @@ describe('running an action', () => {
     expect(button('Start')).toBeEnabled();
   });
 
+  it('is busy while it works out the plan, so a second click does nothing', async () => {
+    let answer: (result: PlanResult) => void = () => undefined;
+    const { host, begin } = setup({ type: 'uncommit' }, { ...agreeable, plan: () => new Promise((resolve) => (answer = resolve)) });
+    await begin();
+    expect(button('Start')).toBeDisabled();
+    act(() => answer({ ok: true, plan: plan(), needsConfirm: false }));
+    await screen.findByText('Done.');
+    expect(host.executed()).toHaveLength(1);
+  });
+
+  it('never replaces a question that’s already open', async () => {
+    const { host, user, begin } = setup({ type: 'uncommit' }, { ...agreeable, plan: preview() });
+    await begin();
+    await screen.findByRole('dialog', { name: 'Do it' });
+    act(() => host.send({ kind: 'openOperation', operation: { type: 'stash', message: '', untracked: true } }));
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
+    await user.click(await screen.findByRole('button', { name: 'Do it now' }));
+    expect(host.executed()).toEqual([{ type: 'uncommit' }]);
+  });
+
   it('starts actions that the host asks for', async () => {
     const { host } = setup({ type: 'uncommit' }, agreeable);
     act(() => host.send({ kind: 'openOperation', operation: { type: 'undo' } }));
@@ -101,6 +121,14 @@ describe('running an action', () => {
 });
 
 describe('the preview', () => {
+  it('marks lines that start with dashes or pluses themselves', async () => {
+    const patch = 'diff --git a/a.sql b/a.sql\n--- a/a.sql\n+++ b/a.sql\n@@ -1 +1 @@\n--- old note\n+++ count;\n';
+    const { begin } = setup({ type: 'uncommit' }, { ...agreeable, plan: preview({ patch }) });
+    await begin();
+    expect(await screen.findByText('--- old note')).toHaveClass('diff-deleted');
+    expect(screen.getByText('+++ count;')).toHaveClass('diff-added');
+  });
+
   it('shows everything the plan says, then runs it', async () => {
     const { host, user, begin } = setup({ type: 'uncommit' }, {
       ...agreeable,

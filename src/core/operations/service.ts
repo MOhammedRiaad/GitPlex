@@ -1,5 +1,5 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute } from 'node:path';
 import type {
   Blame,
   CommitSummary,
@@ -34,7 +34,8 @@ import { changeHook, readHooks } from '../git/hooks';
 import { missingSubmodules } from '../git/submodules';
 import { ABSENT, diffTrees, SUBMODULE } from '../git/trees';
 import { readWorktrees } from '../git/worktrees';
-import { type PatchFile, readPatchFile, writePatch } from '../git/patchFiles';
+import { hasPatchCommits, type PatchFile, readPatchFile, writePatch } from '../git/patchFiles';
+import { resolveContained } from '../git/safePath';
 import { captureMoment, type Moment } from '../undo/moment';
 import {
   nextRedo,
@@ -197,8 +198,12 @@ export class OperationService {
   /** The action that adds a patch, as commits if it has any. */
   async patchRequest(file: string): Promise<OperationRequest> {
     this.picked.add(file);
-    const { commits } = await readPatchFile(this.repo, file);
-    return { type: 'applyPatch', file, as: commits.length > 0 ? 'commits' : 'changes' };
+    if (this.picked.size > 50) {
+      const oldest = this.picked.values().next().value;
+      if (oldest !== undefined) this.picked.delete(oldest);
+    }
+    const hasCommits = await hasPatchCommits(file);
+    return { type: 'applyPatch', file, as: hasCommits ? 'commits' : 'changes' };
   }
 
   setup(): Promise<ProjectSetup> {
@@ -294,14 +299,17 @@ export class OperationService {
     operation: PlannedOperation,
     signal?: AbortSignal,
   ): Promise<OperationResult> {
-    const before = operation.restorePoint ? await this.capture({ also: operation.alsoCapture ?? [] }) : null;
+    const skip = operation.skipCapture ?? [];
+    const before = operation.restorePoint ? await this.capture({ also: operation.alsoCapture ?? [], skip }) : null;
     let failure: unknown = null;
     try {
       const { writes } = operation;
       if (writes) {
-        const target = resolve(this.repo.root, writes.path);
-        await mkdir(dirname(target), { recursive: true });
-        await writeFile(target, writes.content);
+        const base = isAbsolute(writes.path) ? this.repo.commonDir : this.repo.root;
+        const check = await resolveContained(base, writes.path, { noFollowLeaf: true });
+        if (!check.inside) throw new Error('Refusing to write through a link outside the repository.');
+        await mkdir(dirname(check.path), { recursive: true });
+        await writeFile(check.path, writes.content);
       }
       const env = await this.environment(request, operation);
       const { okCodes } = operation;
@@ -312,24 +320,42 @@ export class OperationService {
         await this.repo.run(args, { signal, env: { ...env, ...literal }, stdin, okCodes });
       }
       // “force” only means that a missing file is fine. Folders are never in this list.
-      for (const path of operation.deletes ?? []) await rm(resolve(this.repo.root, path), { force: true });
-      if (operation.hook) await changeHook((await readHooks(this.repo)).folder, operation.hook);
+      for (const path of operation.deletes ?? []) {
+        const check = await resolveContained(this.repo.root, path);
+        if (!check.inside) throw new Error(`Refusing to delete “${path}” outside the repository.`);
+        await rm(check.path, { force: true });
+      }
+      if (operation.hook) {
+        const hooks = await readHooks(this.repo);
+        if (hooks.shared) throw new Error('This project keeps its checks in a shared folder.');
+        await changeHook(hooks.folder, operation.hook);
+      }
     } catch (error) {
       failure = error;
     } finally {
       if (operation.script) await discardScript(this.repo);
     }
 
-    if (failure !== null && before) await this.cleanUp(request, operation, before);
+    if (failure !== null && before) {
+      await this.cleanUp(request, operation, before).catch(() => undefined);
+    }
     let undoable = false;
+    let unchanged = false;
+    let message = operation.doneMessage;
     if (before) {
-      const after = await this.capture({ before, stays: operation.staysOnDisk ?? [] });
-      undoable = await this.record(request, operation.label, before, after);
-      if (failure === null && request.type === 'applyPatch' && sameMoment(before, after)) {
-        return { status: 'done', message: 'You already have these changes, so nothing is different.', undoable };
+      try {
+        const after = await this.capture({ before, stays: operation.staysOnDisk ?? [], skip });
+        undoable = await this.record(request, operation.label, before, after);
+        unchanged = failure === null && request.type === 'applyPatch' && sameMoment(before, after);
+      } catch {
+        // The action already ran, so don’t report it as failed. But say that undo doesn’t cover it.
+        message += ' Git UI couldn’t save a restore point for it, so you can’t undo this.';
       }
     }
-    if (failure === null) return { status: 'done', message: operation.doneMessage, undoable };
+    if (unchanged) {
+      return { status: 'done', message: 'You already have these changes, so nothing is different.', undoable };
+    }
+    if (failure === null) return { status: 'done', message, undoable };
 
     const [{ conflicted }, inProgress] = await Promise.all([this.repo.status(), this.repo.inProgress()]);
     // Squash merges and stashes can conflict too, but Git doesn’t count them as in progress.
@@ -487,11 +513,13 @@ export class OperationService {
 
   /** Whether undoing drops commits that a remote branch already has. */
   private async removesPublished(point: RestorePoint): Promise<boolean> {
-    for (const { ref, before, after } of point.refs) {
-      if (!ref.startsWith('refs/heads/') || before === null || after === null) continue;
-      if ((await this.repo.isPublished(after)) && !(await this.repo.isAncestor(after, before))) return true;
-    }
-    return false;
+    const candidates = point.refs.filter(
+      ({ ref, before, after }) => ref.startsWith('refs/heads/') && before !== null && after !== null,
+    );
+    const results = await Promise.all(
+      candidates.map(async ({ before, after }) => (await this.repo.isPublished(after!)) && !(await this.repo.isAncestor(after!, before!))),
+    );
+    return results.includes(true);
   }
 
   private async undo(reversal: Reversal): Promise<OperationResult> {

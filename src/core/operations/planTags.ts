@@ -50,9 +50,11 @@ export function planCreateTag(request: Request<'createTag'>, { state, target, si
 }
 
 export function planDeleteTag({ tag, onRemote = false }: Request<'deleteTag'>, { state, orphans }: PlanContext): Planned {
+  if (tag.startsWith('-')) return refuse(`The tag name “${tag}” starts with a dash.`);
   if (!findRef(state, 'tag', tag)) return refuse(`There’s no tag named “${tag}”.`);
   const remote = defaultRemote(state);
   if (onRemote && !remote) return refuse(NO_REMOTE.problem, NO_REMOTE.suggestion);
+  if (onRemote && remote!.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t push to it.`);
   const losesCommits = orphans.total > 0;
   return accept({
     title: 'Delete a tag',
@@ -83,6 +85,7 @@ export function planPushAllTags({ state }: PlanContext): Planned {
   if (tags.length === 0) return refuse('There are no tags yet.');
   const remote = defaultRemote(state);
   if (!remote) return refuse(NO_REMOTE.problem, NO_REMOTE.suggestion);
+  if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t push to it.`);
   return accept({
     title: 'Push all tags',
     summary: `Uploads every tag that “${remote}” doesn’t have yet, together with the commits they need. Tags that are already there stay as they are.`,
@@ -103,9 +106,11 @@ export function rejectedTags(output: string): string[] {
 }
 
 export function planPushTag({ tag }: Request<'pushTag'>, { state }: PlanContext): Planned {
+  if (tag.startsWith('-')) return refuse(`The tag name “${tag}” starts with a dash.`);
   if (!findRef(state, 'tag', tag)) return refuse(`There’s no tag named “${tag}”.`);
   const remote = defaultRemote(state);
   if (!remote) return refuse(NO_REMOTE.problem, NO_REMOTE.suggestion);
+  if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t push to it.`);
   return accept({
     title: 'Push a tag',
     summary: `Uploads “${tag}” to “${remote}”, together with the commits it needs.`,

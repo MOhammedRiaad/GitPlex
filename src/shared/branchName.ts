@@ -7,6 +7,7 @@ export type Named = 'branch' | 'tag' | 'remote';
 export function branchNameProblem(name: string, kind: Named = 'branch'): string | null {
   const names = `${kind[0]!.toUpperCase()}${kind.slice(1)} names`;
   if (name === '') return `Enter a ${kind} name.`;
+  if (name.length > 250) return `${names} are too long.`;
   if (/\s/.test(name)) return `${names} can’t contain spaces. Use a dash instead.`;
   // eslint-disable-next-line no-control-regex
   const forbidden = /[\x00-\x20\x7f~^:?*[\\]/.exec(name);

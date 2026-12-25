@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { memo, useCallback, useId, useMemo, useState } from 'react';
 import type { ConflictTarget } from '../../../src/shared/protocol';
 import type { ConflictFile, ConflictPlace, FileChange, PlaceChoice, RepoState } from '../../../src/shared/types';
 import { plural, splitPath } from '../lib/format';
@@ -116,28 +116,46 @@ function Settled({ repo }: { repo: RepoState }) {
   );
 }
 
-/** Names places by what’s in them, so choices stay when someone edits another part of the file. */
+/** Compact deterministic hash (FNV-1a 32-bit pair) so React/Map keys stay small even for huge conflicts. */
+function hashContent(text: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ (code + i), 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(36)}-${(h2 >>> 0).toString(36)}-${text.length}`;
+}
+
+/** Names places by what’s in them in O(P) time, so choices stay when someone edits another part of the file. */
 function keysOf(places: readonly ConflictPlace[]): string[] {
-  const contents = places.map(({ ours, theirs }) => JSON.stringify([ours, theirs]));
-  return contents.map((content, index) => {
-    const same = contents.flatMap((other, at) => (other === content ? [at] : []));
-    return `${same.indexOf(index)}/${same.length} ${content}`;
+  const hashes = places.map(({ ours, theirs }) => hashContent(JSON.stringify([ours, theirs])));
+  const totals = new Map<string, number>();
+  for (const hash of hashes) totals.set(hash, (totals.get(hash) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return hashes.map((hash) => {
+    const ordinal = seen.get(hash) ?? 0;
+    seen.set(hash, ordinal + 1);
+    return `${ordinal}/${totals.get(hash)!}:${hash}`;
   });
 }
 
 function Places({ path, id, places, names }: { path: string; id: string; places: ConflictPlace[]; names: Names }) {
   const { start, busy } = useOperations();
   const [choices, setChoices] = useState<ReadonlyMap<string, PlaceChoice>>(new Map());
-  const keys = keysOf(places);
+  const keys = useMemo(() => keysOf(places), [places]);
   const list = keys.map((key) => choices.get(key) ?? null);
   const decided = list.filter((choice) => choice !== null).length;
 
-  const choose = (key: string, choice: PlaceChoice | null) => {
-    const next = new Map(choices);
-    if (choice) next.set(key, choice);
-    else next.delete(key);
-    setChoices(next);
-  };
+  const choose = useCallback((key: string, choice: PlaceChoice | null) => {
+    setChoices((prev) => {
+      const next = new Map(prev);
+      if (choice) next.set(key, choice);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
   const save = async () => {
     const result = await start({ type: 'resolvePlaces', path, conflict: id, choices: list });
     // Those places are gone now, and what’s left has no choice yet.
@@ -172,11 +190,12 @@ function Places({ path, id, places, names }: { path: string; id: string; places:
         {places.map((place, index) => (
           <Place
             key={keys[index]}
+            placeKey={keys[index]!}
             place={place}
             title={`Place ${index + 1} of ${places.length}`}
             names={names}
             choice={list[index]!}
-            onChoose={(choice) => choose(keys[index]!, choice)}
+            onChoose={choose}
           />
         ))}
       </div>
@@ -184,23 +203,25 @@ function Places({ path, id, places, names }: { path: string; id: string; places:
   );
 }
 
-function Place({
+const Place = memo(function Place({
+  placeKey,
   place,
   title,
   names,
   choice,
   onChoose,
 }: {
+  placeKey: string;
   place: ConflictPlace;
   title: string;
   names: Names;
   choice: PlaceChoice | null;
-  onChoose: (choice: PlaceChoice | null) => void;
+  onChoose: (key: string, choice: PlaceChoice | null) => void;
 }) {
   const group = useId();
   const kept = (choice?.split('-') ?? []) as Side[];
   const radio = (value: PlaceChoice) => (
-    <input type="radio" name={group} checked={choice === value} onChange={() => onChoose(value)} />
+    <input type="radio" name={group} checked={choice === value} onChange={() => onChoose(placeKey, value)} />
   );
   return (
     <fieldset className="place">
@@ -237,7 +258,7 @@ function Place({
           <span>Use both, {names.theirs} first</span>
         </label>
         {choice && (
-          <button type="button" className="link" onClick={() => onChoose(null)}>
+          <button type="button" className="link" onClick={() => onChoose(placeKey, null)}>
             Decide later
           </button>
         )}
@@ -257,7 +278,7 @@ function Place({
       <Surroundings lines={place.after} />
     </fieldset>
   );
-}
+});
 
 function Surroundings({ lines }: { lines: string[] }) {
   if (lines.length === 0) return null;

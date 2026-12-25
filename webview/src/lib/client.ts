@@ -50,19 +50,34 @@ export class HostClient {
   private readonly operationListener = new Inbox<OperationRequest>();
   private readonly actedListeners = new Set<() => void>();
   private readonly stateListeners = new Set<(state: ViewState) => void>();
+  private readonly onMessage: (event: Event) => void;
+  private readonly events: Pick<Window, 'addEventListener'> & Partial<Pick<Window, 'removeEventListener'>>;
 
   constructor(
     private readonly api: HostApi,
-    events: Pick<Window, 'addEventListener'>,
+    events: Pick<Window, 'addEventListener'> & Partial<Pick<Window, 'removeEventListener'>>,
   ) {
-    events.addEventListener('message', (event) => this.receive((event as MessageEvent<HostMessage>).data));
+    this.events = events;
+    this.onMessage = (event) => this.receive((event as MessageEvent<unknown>).data);
+    events.addEventListener('message', this.onMessage);
+  }
+
+  dispose(): void {
+    this.events.removeEventListener?.('message', this.onMessage);
+    for (const waiting of this.waiting.values()) waiting.reject(new HostError('Connection closed.'));
+    this.waiting.clear();
   }
 
   request<M extends MethodName>(method: M, params: Params<M>): Promise<Result<M>> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.waiting.set(id, { resolve: resolve as Waiting['resolve'], reject });
-      this.api.postMessage({ kind: 'request', id, method, params } as WebviewMessage);
+      try {
+        this.api.postMessage({ kind: 'request', id, method, params } as WebviewMessage);
+      } catch (error) {
+        this.waiting.delete(id);
+        reject(error instanceof Error ? error : new HostError('Could not reach the extension host.'));
+      }
     });
   }
 
@@ -86,35 +101,82 @@ export class HostClient {
     return this.showListener.listen(listener);
   }
 
-  /** A value that survives the view being hidden and shown again. */
-  loadDraft(): string {
+  /** A value that survives the view being hidden and shown again, scoped by repository root when provided. */
+  loadDraft(root?: string): string {
     const saved = this.api.getState();
-    return typeof saved === 'object' && saved !== null && 'draft' in saved ? String(saved.draft) : '';
+    if (typeof saved !== 'object' || saved === null) return '';
+    const record = saved as Record<string, unknown>;
+    const drafts = Object.hasOwn(record, 'drafts') && typeof record['drafts'] === 'object' && record['drafts'] !== null
+      ? (record['drafts'] as Record<string, unknown>)
+      : null;
+    if (root !== undefined) {
+      if (drafts) {
+        const value = Object.hasOwn(drafts, root) ? drafts[root] : undefined;
+        return typeof value === 'string' ? value : '';
+      }
+      // Fall back to legacy unscoped draft only when no per-repo map exists yet.
+      return Object.hasOwn(record, 'draft') && typeof record['draft'] === 'string' ? record['draft'] : '';
+    }
+    if (drafts) {
+      const lastRoot = Object.hasOwn(record, 'lastRoot') && typeof record['lastRoot'] === 'string' ? record['lastRoot'] : '';
+      const value = lastRoot && Object.hasOwn(drafts, lastRoot) ? drafts[lastRoot] : undefined;
+      return typeof value === 'string' ? value : '';
+    }
+    return Object.hasOwn(record, 'draft') && typeof record['draft'] === 'string' ? record['draft'] : '';
   }
 
-  saveDraft(draft: string): void {
-    this.api.setState({ draft });
+  saveDraft(draft: string, root?: string): void {
+    if (root === undefined) {
+      this.api.setState({ draft });
+      return;
+    }
+    const saved = this.api.getState();
+    const existing =
+      typeof saved === 'object' && saved !== null && Object.hasOwn(saved, 'drafts') && typeof (saved as Record<string, unknown>)['drafts'] === 'object' && (saved as Record<string, unknown>)['drafts'] !== null
+        ? { ...((saved as Record<string, unknown>)['drafts'] as Record<string, string>) }
+        : {};
+    if (draft === '') delete existing[root];
+    else existing[root] = draft.slice(0, 100_000);
+    this.api.setState({ drafts: existing, lastRoot: root });
   }
 
-  private receive(message: HostMessage): void {
-    switch (message?.kind) {
+  private receive(raw: unknown): void {
+    if (typeof raw !== 'object' || raw === null || !('kind' in raw)) return;
+    const message = raw as HostMessage;
+    switch (message.kind) {
       case 'state':
-        for (const listener of this.stateListeners) listener(message.state);
+        if (typeof message.state === 'object' && message.state !== null && 'status' in message.state) {
+          for (const listener of this.stateListeners) listener(message.state);
+        }
         break;
       case 'openOperation':
-        this.operationListener.deliver(message.operation);
+        if (typeof message.operation === 'object' && message.operation !== null) {
+          this.operationListener.deliver(message.operation);
+        }
         break;
       case 'acted':
         for (const listener of this.actedListeners) listener();
         break;
       case 'show':
-        this.showListener.deliver(message.target);
+        if (typeof message.target === 'object' && message.target !== null) {
+          this.showListener.deliver(message.target);
+        }
         break;
       case 'response': {
         const waiting = this.waiting.get(message.id);
+        if (!waiting) break;
         this.waiting.delete(message.id);
-        if (message.ok) waiting?.resolve(message.result);
-        else waiting?.reject(new HostError(message.error.message, message.error.suggestion));
+        if (message.ok) {
+          waiting.resolve(message.result);
+        } else {
+          const err = message.error as { message?: unknown; suggestion?: unknown } | null | undefined;
+          waiting.reject(
+            new HostError(
+              typeof err?.message === 'string' ? err.message : 'Something went wrong.',
+              typeof err?.suggestion === 'string' ? err.suggestion : undefined,
+            ),
+          );
+        }
         break;
       }
     }

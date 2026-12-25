@@ -3,16 +3,26 @@ import type { WebviewMessage } from '../shared/protocol';
 
 /** Messages come from a web page, so check their shape before acting on them. */
 
-const text = z.string().max(100_000);
+const text = z
+  .string()
+  .max(100_000)
+  .refine((value) => !value.includes('\0'));
 const path = z
   .string()
   .min(1)
   .max(10_000)
-  .refine((value) => !value.includes('\0') && !value.split(/[\\/]/).includes('..') && !/^([a-zA-Z]:|[\\/])/.test(value));
+  .refine(
+    (value) =>
+      value !== '.' &&
+      !value.includes('\0') &&
+      !value.split(/[\\/]/).includes('..') &&
+      !/^([a-zA-Z]:|[\\/])/.test(value),
+  );
 const paths = z.array(path).min(1);
 /** For forms, where nothing is chosen at first. The planner asks for a choice. */
 const anyPaths = z.array(path);
-const revision = z.string().min(1).max(1000).refine((value) => !value.startsWith('-') && !value.includes('\0'));
+// eslint-disable-next-line no-control-regex
+const revision = z.string().min(1).max(1000).refine((value) => !value.startsWith('-') && !/[\x00-\x1f\x7f]/.test(value));
 const oid = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
 /** Says which content something was chosen from. */
@@ -23,8 +33,12 @@ const lines = z.strictObject({
   lines: z.array(z.number().int().min(0).max(10_000_000)).min(1).max(100_000),
 });
 const side = z.enum(['staged', 'unstaged']);
-// Only compared with the folders Git lists, never used as it is.
-const folderPath = z.string().min(1).max(10_000);
+// Only compared with the folders Git lists or picked patch files, never used as-is.
+const folderPath = z
+  .string()
+  .min(1)
+  .max(10_000)
+  .refine((value) => !value.includes('\0'));
 
 const hookName = z.string().regex(/^[a-z-]{1,50}$/);
 
@@ -125,7 +139,11 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('startSigning'),
     format: z.enum(['openpgp', 'ssh']),
-    key: z.string().min(1).max(10_000),
+    key: z
+      .string()
+      .min(1)
+      .max(10_000)
+      .refine((value) => !value.includes('\0')),
     everywhere: z.boolean(),
   }),
   z.strictObject({ type: z.literal('stopSigning') }),

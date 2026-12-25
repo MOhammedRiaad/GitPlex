@@ -12,13 +12,14 @@ import { readSubmodules } from './submodules';
 /** Everything on the setup page. It’s only read while that page is open. */
 export async function readSetup(repo: Repository): Promise<ProjectSetup> {
   const settings = readSettings(repo);
+  const hooksPromise = readHooks(repo);
   const [identity, remotes, submodules, folders, largeFiles, hooks, signing, preferences, space] = await Promise.all([
     section(settings.then(identityFrom)),
     section(readRemotes(repo)),
     section(readSubmodules(repo).then((all) => all.map(toSubmodule))),
     section(readFolders(repo)),
-    section(readLargeFiles(repo)),
-    section(readHooks(repo)),
+    section(readLargeFiles(repo, hooksPromise)),
+    section(hooksPromise),
     section(readSigning(repo)),
     section(settings.then((all) => preferencesFrom(all))),
     section(readSpace(repo)),

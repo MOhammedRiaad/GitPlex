@@ -476,6 +476,7 @@ function planCreateBranch(
 
 function planSwitch(branch: string, context: PlanContext): Planned {
   const { state } = context;
+  if (branch.startsWith('-')) return refuse(`The branch name “${branch}” starts with a dash.`);
   if (!findRef(state, 'local', branch)) return refuse(`There’s no branch named “${branch}”.`);
   if (state.head.branch === branch) return refuse(`You’re already on “${branch}”.`);
   const other = openElsewhere(state, branch);
@@ -500,9 +501,12 @@ function planSwitch(branch: string, context: PlanContext): Planned {
 
 function planTrack(remoteBranch: string, context: PlanContext): Planned {
   const { state } = context;
+  if (remoteBranch.startsWith('-')) return refuse(`The branch name “${remoteBranch}” starts with a dash.`);
   if (!findRef(state, 'remote', remoteBranch)) return refuse(`There’s no remote branch named “${remoteBranch}”.`);
   const parts = splitRemoteBranch(state, remoteBranch);
   if (!parts) return refuse(`The remote for “${remoteBranch}” no longer exists.`);
+  const nameProblem = branchNameProblem(parts.branch);
+  if (nameProblem) return refuse(nameProblem);
   const conflict = branchNameConflict(parts.branch, localNames(state));
   if (conflict) return refuse(conflict, `Switch to your local “${parts.branch}” instead.`);
   return accept({
@@ -542,6 +546,7 @@ function planCheckoutCommit(commit: string, context: PlanContext): Planned {
 }
 
 function planRename(from: string, to: string, { state }: PlanContext): Planned {
+  if (from.startsWith('-')) return refuse(`The branch name “${from}” starts with a dash.`);
   const ref = findRef(state, 'local', from);
   if (!ref) return refuse(`There’s no branch named “${from}”.`);
   const problem =
@@ -562,6 +567,7 @@ function planRename(from: string, to: string, { state }: PlanContext): Planned {
 }
 
 function planDelete(branch: string, { state, orphans }: PlanContext): Planned {
+  if (branch.startsWith('-')) return refuse(`The branch name “${branch}” starts with a dash.`);
   const ref = findRef(state, 'local', branch);
   if (!ref) return refuse(`There’s no branch named “${branch}”.`);
   if (state.head.branch === branch) {
@@ -752,6 +758,7 @@ function planPush(request: { force: boolean; remote?: string }, context: PlanCon
     const previous = upstream ? splitRemoteBranch(state, upstream) : null;
     const remote = request.remote ?? previous?.remote ?? defaultRemote(state)!;
     if (!state.remotes.includes(remote)) return refuse(`There’s no remote named “${remote}”.`);
+    if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t push to it.`);
     return accept({
       title: 'Publish branch',
       summary: `Uploads “${branch}” to “${remote}” for the first time and links the two.`,
@@ -768,6 +775,7 @@ function planPush(request: { force: boolean; remote?: string }, context: PlanCon
 
   const destination = splitRemoteBranch(state, upstream);
   if (!destination) return refuse(`The remote for “${upstream}” no longer exists.`);
+  if (destination.remote.startsWith('-')) return refuse(`The remote name “${destination.remote}” starts with a dash, so Git UI won’t push to it.`);
   if (outgoing.total === 0 && incoming.total === 0) return refuse('Everything is already pushed.');
   if (incoming.total > 0 && !request.force) {
     return outgoing.total === 0

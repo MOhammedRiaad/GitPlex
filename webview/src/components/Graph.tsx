@@ -43,7 +43,10 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   const newest = useRef(0);
 
   // Load again only when a branch, a tag or HEAD moved, not after every edited file.
-  const tips = JSON.stringify([repo.root, repo.head.oid, repo.refs.map((ref) => [ref.fullName, ref.oid])]);
+  const tips = useMemo(
+    () => JSON.stringify([repo.root, repo.head.oid, repo.refs.map((ref) => [ref.fullName, ref.oid])]),
+    [repo.root, repo.head.oid, repo.refs],
+  );
   useEffect(() => {
     let current = true;
     client.request('getLog', { limit }).then(
@@ -67,6 +70,8 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
     () => (query && commits ? commits.filter((commit) => matchesQuery(commit, query)).map((commit) => commit.oid) : null),
     [commits, query],
   );
+  const matchSet = useMemo(() => (matches ? new Set(matches) : null), [matches]);
+  const indexByOid = useMemo(() => new Map((commits ?? []).map((commit, index) => [commit.oid, index])), [commits]);
   const listed = found ? (found.page?.commits ?? []) : commits;
   const selectedCommit = listed?.some((commit) => commit.oid === selected) ? selected : null;
 
@@ -131,7 +136,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   }, [target, commits, showFile, showLines, searchAll, closeResults]);
 
   const editable = useMemo(
-    () => (commits && selectedCommit ? lineBetween(commits, repo.head.oid, selectedCommit) : null),
+    () => (commits && selectedCommit ? lineBetween(commits, repo.head.oid, selectedCommit, MAX_EDITABLE + 1) : null),
     [commits, repo.head.oid, selectedCommit],
   );
 
@@ -230,7 +235,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             refs={refs}
             repo={repo}
             selected={selectedCommit}
-            matches={matches && new Set(matches)}
+            matches={matchSet}
             onSelect={setSelected}
             onReachEnd={() => page!.hasMore && commits.length === limit && setLimit(limit + PAGE)}
           />
@@ -242,7 +247,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             repo={repo}
             refs={refs.get(selectedCommit) ?? []}
             expert={mode === 'expert'}
-            lane={layout.rows[commits.findIndex((commit) => commit.oid === selectedCommit)]?.color ?? 0}
+            lane={layout.rows[indexByOid.get(selectedCommit) ?? -1]?.color ?? 0}
             editable={editable && editable.length <= MAX_EDITABLE ? editable : null}
             onClose={() => setSelected(null)}
             onFileHistory={showFile}
@@ -293,17 +298,27 @@ function CommitList({
   onReachEnd: () => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const [view, setView] = useState({ top: 0, height: 600 });
-  const selectedIndex = commits.findIndex((commit) => commit.oid === selected);
+  const [windowRange, setWindowRange] = useState({ first: 0, last: 30, height: 600 });
+  const indexMap = useMemo(() => new Map(commits.map((commit, index) => [commit.oid, index])), [commits]);
+  const selectedIndex = selected ? (indexMap.get(selected) ?? -1) : -1;
+
+  const updateWindow = useCallback((scrollTop: number, clientHeight: number) => {
+    const height = clientHeight || 600;
+    const nextFirst = Math.max(0, Math.floor(scrollTop / ROW) - OVERSCAN);
+    const nextLast = Math.ceil((scrollTop + height) / ROW) + OVERSCAN;
+    setWindowRange((prev) =>
+      prev.first === nextFirst && prev.last === nextLast && prev.height === height ? prev : { first: nextFirst, last: nextLast, height },
+    );
+  }, []);
 
   useLayoutEffect(() => {
     const element = scroller.current!;
-    const measure = () => setView({ top: element.scrollTop, height: element.clientHeight || 600 });
+    const measure = () => updateWindow(element.scrollTop, element.clientHeight);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [updateWindow]);
 
   useEffect(() => {
     const element = scroller.current!;
@@ -313,12 +328,13 @@ function CommitList({
     else if (top + ROW > element.scrollTop + element.clientHeight) element.scrollTop = top + ROW - element.clientHeight;
   }, [selectedIndex]);
 
-  const first = Math.max(0, Math.floor(view.top / ROW) - OVERSCAN);
-  const last = Math.min(commits.length, Math.ceil((view.top + view.height) / ROW) + OVERSCAN);
+  const first = Math.min(commits.length, windowRange.first);
+  const last = Math.min(commits.length, windowRange.last);
   const width = laneX(Math.min(laneCount - 1, MAX_LANES)) + LANE / 2 + 3;
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const pageSize = Math.max(1, Math.floor(view.height / ROW) - 1);
+    if (commits.length === 0) return;
+    const pageSize = Math.max(1, Math.floor(windowRange.height / ROW) - 1);
     const moves: Record<string, number> = {
       ArrowDown: selectedIndex + 1,
       ArrowUp: selectedIndex - 1,
@@ -340,11 +356,11 @@ function CommitList({
       role="listbox"
       aria-label={label}
       tabIndex={0}
-      aria-activedescendant={selected ? `commit-${selected}` : undefined}
+      aria-activedescendant={selected && selectedIndex >= first && selectedIndex < last ? `commit-${selected}` : undefined}
       onKeyDown={onKeyDown}
       onScroll={(event) => {
         const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
-        setView({ top: scrollTop, height: clientHeight });
+        updateWindow(scrollTop, clientHeight);
         if (scrollTop + clientHeight > scrollHeight - ROW * 20) onReachEnd();
       }}
     >
@@ -390,7 +406,11 @@ function CommitList({
                 <Avatar name={commit.author} email={commit.email} />
                 <span className="ellipsis">{commit.author}</span>
               </span>
-              <time className="commit-date" dateTime={new Date(commit.date * 1000).toISOString()} title={fullDate(commit.date)}>
+              <time
+                className="commit-date"
+                dateTime={Number.isFinite(commit.date) ? new Date(commit.date * 1000).toISOString() : undefined}
+                title={fullDate(commit.date)}
+              >
                 {timeAgo(commit.date)}
               </time>
             </div>
@@ -468,7 +488,14 @@ function Lanes({
 
 function refsByCommit(refs: Ref[]): Map<string, Ref[]> {
   const map = new Map<string, Ref[]>();
-  for (const ref of refs) map.set(ref.oid, [...(map.get(ref.oid) ?? []), ref]);
+  for (const ref of refs) {
+    let list = map.get(ref.oid);
+    if (!list) {
+      list = [];
+      map.set(ref.oid, list);
+    }
+    list.push(ref);
+  }
   return map;
 }
 

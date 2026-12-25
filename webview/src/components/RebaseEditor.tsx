@@ -32,11 +32,19 @@ export function RebaseEditor({
   // Messages arrive later, so the request they belong to may have changed by then.
   const latest = useRef(operation);
   latest.current = operation;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   // Moving a row takes the focus off its button, and the button may be off now at the end of the list.
   useEffect(() => {
     if (!moved) return;
-    const row = list.current?.querySelector(`[data-commit="${moved.commit}"]`);
+    const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(moved.commit) : moved.commit.replace(/["\\]/g, '\\$&');
+    const row = list.current?.querySelector(`[data-commit="${escaped}"]`);
     const buttons = row?.querySelectorAll<HTMLButtonElement>('.rebase-move button');
     const [preferred, other] = moved.button === 'up' ? [buttons?.[0], buttons?.[1]] : [buttons?.[1], buttons?.[0]];
     (preferred?.disabled ? other : preferred)?.focus();
@@ -52,6 +60,7 @@ export function RebaseEditor({
     update(commit, { action, message: subject(commit) });
     void client.request('getCommit', { oid: commit }).then(
       ({ subject: title, body }) => {
+        if (!mounted.current) return;
         // Don't replace what was typed in the meantime.
         const now = latest.current.items.find((candidate) => candidate.commit === commit);
         if (body && now?.message === title) update(commit, { message: `${title}\n\n${body}` });

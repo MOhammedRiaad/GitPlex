@@ -1,6 +1,8 @@
 import type { Blame, BlameBlock, CommitSummary, LineRange, LogPage } from '../../shared/types';
+import { GitError } from './errors';
 import { LOG_FORMAT, parseLog } from './parsers';
 import type { Repository } from './repository';
+import { assertSafeRef } from './safePath';
 
 /** Who changed each line of a file, and when. Git calls this blame. */
 
@@ -8,13 +10,27 @@ import type { Repository } from './repository';
 const TIMEOUT = 60_000;
 /** More than that is generated, and slow to show. */
 const MAX_LINES = 20_000;
+const MAX_BLAME_BYTES = 25 * 1024 * 1024;
 
 /** As the file is on disk, or as it was in `commit`. */
 export async function readBlame(repo: Repository, path: string, commit: string | null): Promise<Blame> {
-  const { stdout, stderr, code } = await repo.read(['blame', '--porcelain', ...(commit ? [commit] : []), '--', path], {
-    okCodes: [0, 128],
-    timeoutMs: TIMEOUT,
-  });
+  if (commit !== null) assertSafeRef(commit, 'commit');
+  const normalized = path.replaceAll('\\', '/');
+  let stdout: string;
+  let stderr: string;
+  let code: number;
+  try {
+    ({ stdout, stderr, code } = await repo.read(['blame', '--porcelain', ...(commit ? [commit] : []), '--', normalized], {
+      okCodes: [0, 128],
+      timeoutMs: TIMEOUT,
+      maxBuffer: MAX_BLAME_BYTES,
+    }));
+  } catch (error) {
+    if (error instanceof GitError && error.kind === 'too-large') {
+      return unsupported('This file is too large to show.');
+    }
+    throw error;
+  }
   if (code !== 0) {
     if (/no such path/i.test(stderr)) return unsupported('This file isn’t in any commit yet, so there’s nobody to show.');
     if (/cannot l?stat/i.test(stderr)) return unsupported('This file isn’t on your disk anymore.');
@@ -45,10 +61,11 @@ export function parseBlame(output: string): { blocks: BlameBlock[]; commits: Rec
   let block: BlameBlock | null = null;
   for (const line of output.split('\n')) {
     if (line.startsWith('\t')) {
-      const version = versions.get(oid)!;
-      block!.original.path = version.path;
-      block!.previous = version.previous;
-      block!.lines.push(line.slice(1).replace(/\r$/, ''));
+      const version = versions.get(oid);
+      if (!block || !version) continue;
+      block.original.path = version.path;
+      block.previous = version.previous;
+      block.lines.push(line.slice(1).replace(/\r$/, ''));
       continue;
     }
     const start = /^([0-9a-f]{40,64}) (\d+) (\d+)( \d+)?$/.exec(line);
@@ -97,8 +114,10 @@ export function unquote(name: string): string {
 /** Commits that changed some lines, newest first. Follows the lines when they move or the file gets another name. */
 export async function readLineHistory(repo: Repository, range: LineRange, limit: number): Promise<LogPage> {
   const { path, commit, from, to } = range;
+  assertSafeRef(commit, 'commit');
+  const normalized = path.replaceAll('\\', '/');
   const { stdout } = await repo.read(
-    ['log', '--no-patch', '-z', `--format=${LOG_FORMAT}`, `--max-count=${limit + 1}`, `-L${from},${to}:${path}`, commit, '--'],
+    ['log', '--no-patch', '-z', `--format=${LOG_FORMAT}`, `--max-count=${limit + 1}`, `-L${from},${to}:${normalized}`, commit, '--'],
     { timeoutMs: TIMEOUT },
   );
   const commits = parseLog(stdout);
