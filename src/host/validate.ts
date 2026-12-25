@@ -10,6 +10,8 @@ const path = z
   .max(10_000)
   .refine((value) => !value.includes('\0') && !value.split(/[\\/]/).includes('..') && !/^([a-zA-Z]:|[\\/])/.test(value));
 const paths = z.array(path).min(1);
+/** For forms, where nothing is chosen at first. The planner asks for a choice. */
+const anyPaths = z.array(path);
 const revision = z.string().min(1).max(1000).refine((value) => !value.startsWith('-') && !value.includes('\0'));
 const oid = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
@@ -78,7 +80,8 @@ export const operationSchema = z.discriminatedUnion('type', [
       .min(1)
       .max(200),
   }),
-  z.strictObject({ type: z.literal('stash'), message: text, untracked: z.boolean() }),
+  z.strictObject({ type: z.literal('splitCommit'), commit: oid, paths: anyPaths, first: text, second: text }),
+  z.strictObject({ type: z.literal('stash'), message: text, untracked: z.boolean(), paths: anyPaths.optional() }),
   z.strictObject({ type: z.literal('applyStash'), stash: oid, keep: z.boolean() }),
   z.strictObject({ type: z.literal('dropStash'), stash: oid }),
   z.strictObject({ type: z.literal('resolve'), paths, side: z.enum(['ours', 'theirs']) }),
@@ -108,6 +111,7 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('createTag'), name: text, commit: oid, message: text }),
   z.strictObject({ type: z.literal('deleteTag'), tag: revision, onRemote: z.boolean().optional() }),
   z.strictObject({ type: z.literal('pushTag'), tag: revision }),
+  z.strictObject({ type: z.literal('pushAllTags') }),
   z.strictObject({ type: z.literal('addRemote'), name: text, url: text }),
   z.strictObject({ type: z.literal('editRemote'), remote: revision, name: text, url: text }),
   z.strictObject({ type: z.literal('removeRemote'), remote: revision }),

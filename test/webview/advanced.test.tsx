@@ -43,7 +43,7 @@ describe('stashes', () => {
     await user.click(button('Stash changes'));
     const dialog = within(await screen.findByRole('dialog'));
     await user.type(dialog.getByRole('textbox', { name: 'Name (optional)' }), 'Later');
-    await user.click(dialog.getByRole('checkbox', { name: 'Include new files' }));
+    await user.selectOptions(dialog.getByRole('combobox', { name: 'What to put aside' }), 'All changes, but not new files');
     await user.click(await dialog.findByRole('button', { name: 'Do it now' }));
     expect(host.executed()).toEqual([{ type: 'stash', message: 'Later', untracked: false }]);
   });

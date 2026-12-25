@@ -14,10 +14,10 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **See who changed each line.** Right-click a file and choose who changed it. Go back to the file before a change, or follow the history of just those lines.
 - **Work on two branches at once.** Open a branch in its own folder and window, without stashing first.
 - **Get through conflicts.** Git UI explains what happened to each file and names both sides. Use one side for the whole file, or open it and choose line by line. A whole merge or rebase can be undone as one action.
-- **Put changes aside.** Stash them, bring them back later, and undo either step, even after deleting a stash.
-- **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones, or to copy a commit from another branch.
+- **Put changes aside.** Stash everything or only the files you choose, bring them back later, and undo either step, even after deleting a stash.
+- **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones. Split a commit that has too much in it, or copy one from another branch.
 - **Move your work onto another branch.** Put your commits on top of a branch (rebase), or move a branch to an earlier commit and choose what happens to the changes (reset).
-- **Tag versions.** Tag any commit, with or without a message, then push or delete the tag.
+- **Tag versions.** Tag any commit, with or without a message, then push one tag or all of them, or delete a tag.
 - **Recover lost work.** Bring back single files from before any recorded action, and find commits that no branch holds anymore.
 - **Set up a project.** The setup page covers what you do once per project:
   - Tell Git your name and email, for all your projects or only for this one.

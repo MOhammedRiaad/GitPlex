@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import type { CommitSummary, KeepChanges, OperationPlan, OperationRequest } from '../../../src/shared/types';
+import type { KeepChanges, OperationPlan, OperationRequest } from '../../../src/shared/types';
 import { timeAgo } from '../lib/format';
 import { useClient } from '../lib/host';
+import type { FormLists } from '../lib/operations';
+import { FileChoice } from './FileChoice';
 import { Icon, type IconName } from './Icon';
 import { RebaseEditor } from './RebaseEditor';
 
@@ -11,8 +13,8 @@ interface Props {
   form: boolean;
   /** Null for actions with a form, which are planned as the user fills it in. */
   plan: OperationPlan | null;
-  /** Details of the commits in a form that lists them. */
-  commits: readonly CommitSummary[];
+  /** What the form lists to choose from. */
+  lists: FormLists;
   outdated: boolean;
   expert: boolean;
   busy: boolean;
@@ -33,6 +35,7 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   stash: 'Stash your changes',
   applyStash: 'Bring back stashed changes',
   rebase: 'Edit commits',
+  splitCommit: 'Split a commit',
   bisectStart: 'Find the commit that broke something',
   addWorktree: 'Open a branch in its own folder',
   addSubmodule: 'Add a repository inside this one',
@@ -54,6 +57,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   discardLines: 'discard-changes',
   commit: 'commit',
   uncommit: 'undo',
+  splitCommit: 'split-commit',
   createBranch: 'branch',
   switchBranch: 'branch',
   trackBranch: 'branch',
@@ -90,6 +94,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   createTag: 'code:tag',
   deleteTag: 'code:trash',
   pushTag: 'push',
+  pushAllTags: 'push',
   addRemote: 'remote',
   editRemote: 'remote',
   removeRemote: 'code:debug-disconnect',
@@ -109,7 +114,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
 };
 
 /** Shows what an action will do, lets the user adjust it, and asks for a yes. */
-export function OperationDialog({ operation: initial, form, plan, commits, outdated, expert, busy, onConfirm, onCancel }: Props) {
+export function OperationDialog({ operation: initial, form, plan, lists, outdated, expert, busy, onConfirm, onCancel }: Props) {
   const client = useClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -166,12 +171,12 @@ export function OperationDialog({ operation: initial, form, plan, commits, outda
   const danger = shown?.risk === 'danger';
   const fields =
     operation.type === 'rebase' ? (
-      <RebaseEditor operation={operation} commits={commits} onChange={change} />
+      <RebaseEditor operation={operation} commits={lists.commits ?? []} onChange={change} />
     ) : form ? (
-      renderFields(operation, expert, change)
+      renderFields(operation, expert, lists, change)
     ) : null;
   // Don't complain about an empty name before anything was typed.
-  const showProblem = planning.status === 'refused' && (edited || !startsEmpty(initial));
+  const showProblem = planning.status === 'refused' && !needsChoice(operation) && (edited || !startsEmpty(initial));
 
   return (
     <dialog
@@ -227,6 +232,11 @@ export function OperationDialog({ operation: initial, form, plan, commits, outda
       </form>
     </dialog>
   );
+}
+
+/** Whether the next step is obviously to tick a file. */
+function needsChoice(operation: OperationRequest): boolean {
+  return (operation.type === 'stash' || operation.type === 'splitCommit') && operation.paths?.length === 0;
 }
 
 function startsEmpty(operation: OperationRequest): boolean {
@@ -358,6 +368,7 @@ const KEEP: readonly (readonly [KeepChanges, string])[] = [
 function renderFields(
   operation: OperationRequest,
   expert: boolean,
+  { files = [] }: FormLists,
   change: (operation: OperationRequest) => void,
 ): ReactNode {
   switch (operation.type) {
@@ -489,6 +500,23 @@ function renderFields(
           <TextField label="Name" value={operation.name} onChange={(name) => change({ ...operation, name })} />
         </>
       );
+    case 'splitCommit':
+      return (
+        <>
+          <FileChoice
+            label="Files for the first commit"
+            files={files}
+            chosen={operation.paths}
+            onChange={(paths) => change({ ...operation, paths })}
+          />
+          <TextArea label="Message for the first commit" value={operation.first} onChange={(first) => change({ ...operation, first })} />
+          <TextArea
+            label="Message for the second commit, with the other files"
+            value={operation.second}
+            onChange={(second) => change({ ...operation, second })}
+          />
+        </>
+      );
     case 'stash':
       return (
         <>
@@ -497,11 +525,26 @@ function renderFields(
             value={operation.message}
             onChange={(message) => change({ ...operation, message })}
           />
-          <Checkbox
-            label="Include new files"
-            checked={operation.untracked}
-            onChange={(untracked) => change({ ...operation, untracked })}
+          <Choice
+            label="What to put aside"
+            value={operation.paths ? 'chosen' : operation.untracked ? 'everything' : 'tracked'}
+            onChange={(what) =>
+              change({
+                type: 'stash',
+                message: operation.message,
+                untracked: what !== 'tracked',
+                ...(what === 'chosen' ? { paths: [] } : {}),
+              })
+            }
+            options={[
+              ['everything', 'All changes'],
+              ['tracked', 'All changes, but not new files'],
+              ...(files.length > 1 ? ([['chosen', 'Only files I choose']] as const) : []),
+            ]}
           />
+          {operation.paths && (
+            <FileChoice label="Files to put aside" files={files} chosen={operation.paths} onChange={(paths) => change({ ...operation, paths })} />
+          )}
         </>
       );
     case 'applyStash':
@@ -559,6 +602,16 @@ function TextField({ label, value, onChange }: { label: string; value: string; o
         autoComplete="off"
         spellCheck={false}
       />
+    </div>
+  );
+}
+
+function TextArea({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <textarea id={id} rows={2} value={value} onChange={(event) => onChange(event.target.value)} />
     </div>
   );
 }

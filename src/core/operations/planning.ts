@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { formatCommand } from '../../shared/quote';
-import type { OperationPlan, PlanStep, Ref, RepoState, Risk } from '../../shared/types';
+import type { FileChange, OperationPlan, PlanStep, Ref, RepoState, Risk } from '../../shared/types';
 import type { HookChange } from '../git/hooks';
 import { type CommitList, findMergeable, type PlanContext } from './context';
 import type { RebaseScript } from './rebaseScript';
@@ -24,6 +24,8 @@ export interface PlannedOperation {
   okCodes?: readonly number[];
   /** A change to a hook, which is a file and has no Git command. */
   hook?: HookChange;
+  /** Commands that leave the operation the steps started, in case one of them fails. */
+  rollback?: string[][];
 }
 
 export type Planned = { ok: true; operation: PlannedOperation } | { ok: false; problem: string; suggestion?: string };
@@ -46,11 +48,12 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
   input?: Buffer;
   okCodes?: readonly number[];
   hook?: HookChange;
+  rollback?: string[][];
   state: RepoState;
 }
 
 export function accept(draft: Draft): Planned {
-  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, state, warnings = [], ...rest } = draft;
+  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, rollback, state, warnings = [], ...rest } = draft;
   const plan = { ...rest, warnings };
   return {
     ok: true,
@@ -63,6 +66,7 @@ export function accept(draft: Draft): Planned {
       ...(input ? { input } : {}),
       ...(okCodes ? { okCodes } : {}),
       ...(hook ? { hook } : {}),
+      ...(rollback ? { rollback } : {}),
     },
   };
 }
@@ -94,6 +98,46 @@ export function withPaths(command: string[], paths: string[], explanation: strin
   }
   if (batch.length > 0) steps.push(step([...command, ...batch], explanation));
   return steps;
+}
+
+export function fitsOneCommand(paths: Iterable<string>): boolean {
+  return [...paths].reduce((size, path) => size + path.length + 3, 0) <= MAX_PATH_CHARACTERS;
+}
+
+/** Every path these changes touch. A renamed file has two. */
+export function touchedPaths(files: readonly FileChange[]): string[] {
+  return [
+    ...new Set(files.flatMap(({ path, origPath, kind }) => (origPath && kind === 'renamed' ? [origPath, path] : [path]))),
+  ];
+}
+
+/** A file on one side and a folder of the same name on the other. Git can only handle these together. */
+export function replacement(left: Iterable<string>, right: Iterable<string>): [string, string] | null {
+  const [ours, theirs] = [new Set(left), new Set(right)];
+  const inside = (paths: ReadonlySet<string>, folders: ReadonlySet<string>): [string, string] | null => {
+    for (const path of paths) {
+      for (let end = path.indexOf('/'); end !== -1; end = path.indexOf('/', end + 1)) {
+        if (folders.has(path.slice(0, end))) return [path.slice(0, end), path];
+      }
+    }
+    return null;
+  };
+  return inside(ours, theirs) ?? inside(theirs, ours);
+}
+
+export function hasTrackedChanges(state: RepoState): boolean {
+  return [...state.staged, ...state.unstaged, ...state.conflicted].some((file) => file.kind !== 'untracked');
+}
+
+/** A warning about other branches and tags, which stay on commits that get rewritten. */
+export function leftBehind(state: RepoState, rewritten: { has(oid: string): boolean }): string[] {
+  const names = state.refs
+    .filter((ref) => ref.kind !== 'remote' && !(ref.kind === 'local' && ref.name === state.head.branch) && rewritten.has(ref.oid))
+    .map((ref) => `“${ref.name}”`);
+  if (names.length === 0) return [];
+  if (names.length === 1) return [`${names[0]} keeps the old commits.`];
+  const listed = names.length > 5 ? [...names.slice(0, 4), `${names.length - 4} others`] : names;
+  return [`${listed.slice(0, -1).join(', ')} and ${listed.at(-1)} keep the old commits.`];
 }
 
 export function localNames(state: RepoState): string[] {

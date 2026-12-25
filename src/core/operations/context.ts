@@ -1,4 +1,4 @@
-import type { CommitSummary, FileChange, Hooks, Identity, LargeFiles, OperationRequest, Ref, Remote, RepoState } from '../../shared/types';
+import type { CommitDetails, CommitSummary, FileChange, Hooks, Identity, LargeFiles, OperationRequest, Ref, Remote, RepoState } from '../../shared/types';
 import { type PatchResult, readPatch } from '../git/filePatch';
 import { isObjectId, type Repository } from '../git/repository';
 import { exists, listWorktrees } from '../git/worktrees';
@@ -43,6 +43,8 @@ export interface PlanContext {
   stashFiles: string[];
   /** Commits a rebase would rewrite, oldest first. */
   range: CommitSummary[];
+  /** The commit to split. Then `range` only has the newer ones. */
+  split: CommitDetails | null;
   /** Whether a remote branch has any of the commits that get rewritten. */
   rewritesPublished: boolean;
   /** The recorded action to bring files back from. */
@@ -89,6 +91,7 @@ export function emptyContext(state: RepoState): PlanContext {
     pick: null,
     stashFiles: [],
     range: [],
+    split: null,
     rewritesPublished: false,
     recovery: null,
     markers: [],
@@ -243,6 +246,17 @@ export async function buildContext(
       context.rewritesPublished = oldest !== undefined && (await repo.isPublished(oldest.oid));
       break;
     }
+    case 'splitCommit': {
+      if (!head || !summary || !context.target!.inHead) break;
+      const [details, newer] = await Promise.all([
+        repo.commit(summary.oid),
+        repo.commits([head, `^${summary.oid}`], MAX_REBASE + 1),
+      ]);
+      context.split = details;
+      context.range = newer.items.reverse();
+      context.rewritesPublished = details.published;
+      break;
+    }
     case 'stash':
     case 'discard':
       context.unrecoverable = (await splitBySize(repo, untrackedPaths(state.unstaged), maxFileSize)).skipped;
@@ -303,6 +317,7 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
     case 'cherryPick':
     case 'checkoutCommit':
     case 'moveBranch':
+    case 'splitCommit':
     case 'createTag':
       return request.commit;
     case 'bisectStart':

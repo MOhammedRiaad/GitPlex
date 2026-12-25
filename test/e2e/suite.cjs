@@ -158,6 +158,25 @@ const tests = {
     assert.ok(!states.at(-1).repo.refs.some((ref) => ref.name === 'v1'));
   },
 
+  async 'splits a commit, and undoes that'({ ask, states }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    // Rewriting needs files without changes, and an earlier test left one.
+    await performWith(ask, { type: 'stash', message: '', untracked: true, paths: ['README.md'] });
+    writeFileSync(join(root, 'one.txt'), 'one\n');
+    writeFileSync(join(root, 'two.txt'), 'two\n');
+    git('add', 'one.txt', 'two.txt');
+    git('commit', '--quiet', '--message', 'Both');
+    const both = git('rev-parse', 'HEAD');
+    await until('the commit is noticed', () => states.at(-1)?.repo?.head.oid === both);
+    await performWith(ask, { type: 'splitCommit', commit: both, paths: ['two.txt'], first: '#2 Two', second: 'One' });
+    assert.equal(git('log', '--format=%s', '--name-only', `${start}..HEAD`), 'One\n\none.txt\n#2 Two\n\ntwo.txt');
+    await performWith(ask, { type: 'undo' });
+    assert.equal(git('rev-parse', 'HEAD'), both);
+    git('reset', '--quiet', '--keep', start);
+    git('stash', 'pop', '--quiet');
+  },
+
   async 'notices folders made and removed elsewhere'({ states }) {
     const folder = join(vscode.workspace.workspaceFolders[0].uri.fsPath, '..', 'second');
     git('worktree', 'add', '--quiet', '-b', 'second', folder);

@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { PlanContext } from '../../src/core/operations/context';
-import { describeStash } from '../../src/core/operations/planHistory';
+import { describeStash } from '../../src/core/operations/planStash';
 import { type PlannableRequest, planOperation } from '../../src/core/operations/planner';
 import { firstRewritten } from '../../src/core/operations/rebaseRange';
 import type { ConflictKind, RebaseAction, RebaseItem, RepoState } from '../../src/shared/types';

@@ -415,7 +415,10 @@ export type OperationRequest =
   | { type: 'cherryPick'; commit: string }
   /** Rewrites every commit after `base`, or the whole branch when it’s null. Oldest first. */
   | { type: 'rebase'; base: string | null; items: RebaseItem[] }
-  | { type: 'stash'; message: string; untracked: boolean }
+  /** Puts `paths` into a commit of their own, before the rest. */
+  | { type: 'splitCommit'; commit: string; paths: string[]; first: string; second: string }
+  /** `untracked` includes new files. With `paths`, only those files, whether they’re new or not. */
+  | { type: 'stash'; message: string; untracked: boolean; paths?: string[] }
   | { type: 'applyStash'; stash: string; keep: boolean }
   | { type: 'dropStash'; stash: string }
   /**
@@ -451,6 +454,7 @@ export type OperationRequest =
   /** `onRemote` is only there when the repository has a remote. */
   | { type: 'deleteTag'; tag: string; onRemote?: boolean }
   | { type: 'pushTag'; tag: string }
+  | { type: 'pushAllTags' }
   | { type: 'addRemote'; name: string; url: string }
   /** Changes the name, the address or both. */
   | { type: 'editRemote'; remote: string; name: string; url: string }

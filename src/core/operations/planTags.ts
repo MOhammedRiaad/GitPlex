@@ -8,6 +8,11 @@ import { accept, countCommits, defaultRemote, NO_REMOTE, type Planned, refuse, s
 
 type Request<T extends OperationRequest['type']> = Extract<OperationRequest, { type: T }>;
 
+const UNDO_NO_PUSH = {
+  available: false,
+  note: 'Undo can’t take back a push, because other people may already have it. You can delete tags on the remote.',
+};
+
 const tagNames = (state: RepoState) => state.refs.filter((ref) => ref.kind === 'tag').map((ref) => ref.name);
 
 export function planCreateTag(request: Request<'createTag'>, { state, target, signsTags }: PlanContext): Planned {
@@ -73,6 +78,30 @@ export function planDeleteTag({ tag, onRemote = false }: Request<'deleteTag'>, {
   });
 }
 
+export function planPushAllTags({ state }: PlanContext): Planned {
+  const tags = tagNames(state);
+  if (tags.length === 0) return refuse('There are no tags yet.');
+  const remote = defaultRemote(state);
+  if (!remote) return refuse(NO_REMOTE.problem, NO_REMOTE.suggestion);
+  return accept({
+    title: 'Push all tags',
+    summary: `Uploads every tag that “${remote}” doesn’t have yet, together with the commits they need. Tags that are already there stay as they are.`,
+    steps: [step(['push', remote, '--tags'], 'Uploads the tags. Your branches stay as they are.')],
+    risk: 'safe',
+    files: { heading: 'Your tags', paths: tags },
+    undo: UNDO_NO_PUSH,
+    confirmLabel: tags.length === 1 ? 'Push 1 tag' : `Push ${tags.length} tags`,
+    doneMessage: `All your tags are on ${remote} now.`,
+    restorePoint: false,
+    state,
+  });
+}
+
+/** Tag names that a push couldn’t replace on the remote, from what Git printed. */
+export function rejectedTags(output: string): string[] {
+  return [...output.matchAll(/^ ! \[rejected\]\s+(\S+) -> /gm)].map((match) => match[1]!);
+}
+
 export function planPushTag({ tag }: Request<'pushTag'>, { state }: PlanContext): Planned {
   if (!findRef(state, 'tag', tag)) return refuse(`There’s no tag named “${tag}”.`);
   const remote = defaultRemote(state);
@@ -83,10 +112,7 @@ export function planPushTag({ tag }: Request<'pushTag'>, { state }: PlanContext)
     // The full name, because a branch can have the same short one.
     steps: [step(['push', remote, `refs/tags/${tag}`], 'Uploads the tag. Your branches stay as they are.')],
     risk: 'safe',
-    undo: {
-      available: false,
-      note: 'Undo can’t take back a push, because other people may already have it. You can delete the tag on the remote.',
-    },
+    undo: UNDO_NO_PUSH,
     confirmLabel: 'Push tag',
     doneMessage: `Pushed ${tag} to ${remote}.`,
     restorePoint: false,

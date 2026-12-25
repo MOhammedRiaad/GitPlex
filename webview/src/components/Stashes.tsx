@@ -7,7 +7,10 @@ import { Icon, IconButton } from './Icon';
 export function Stashes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
   const { start, busy } = useOperations();
   const { stashes } = repo;
-  const hasChanges = repo.staged.length + repo.unstaged.length > 0;
+  // A file can be in both lists. A slash at the end marks a repository inside this one, which stays out.
+  const changed = new Map([...repo.unstaged, ...repo.staged].map((file) => [file.path, file]));
+  const files = [...changed.values()].filter(({ path }) => !path.endsWith('/')).sort((a, b) => a.path.localeCompare(b.path));
+  const hasChanges = changed.size > 0;
   if (stashes.length === 0 && !hasChanges) return null;
   return (
     <section aria-label="Stashes">
@@ -20,7 +23,7 @@ export function Stashes({ repo, beginner }: { repo: RepoState; beginner: boolean
           type="button"
           className="link"
           disabled={busy || !hasChanges || !repo.head.oid}
-          onClick={() => void start({ type: 'stash', message: '', untracked: true })}
+          onClick={() => void start({ type: 'stash', message: '', untracked: true }, { files })}
         >
           <Icon name="stash" />
           Stash changes

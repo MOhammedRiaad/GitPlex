@@ -30,6 +30,12 @@ export function Tags({ repo }: { repo: RepoState }) {
             <Count value={all.length} />
           </h2>
         </summary>
+        {hasRemote && all.length > 1 && (
+          <button type="button" className="link" disabled={busy} onClick={() => void start({ type: 'pushAllTags' })}>
+            <Icon name="push" />
+            Push all tags
+          </button>
+        )}
         {all.length > FILTER_FROM && (
           <input
             type="search"

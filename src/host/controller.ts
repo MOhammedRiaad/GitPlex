@@ -58,6 +58,7 @@ const SLOW_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   addSubmodule: 'Downloading the repository…',
   downloadLargeFiles: 'Downloading large files…',
   pushTag: 'Pushing the tag…',
+  pushAllTags: 'Pushing your tags…',
   deleteRemoteBranch: 'Deleting the branch on the remote…',
   optimize: 'Tidying up the history…',
 };

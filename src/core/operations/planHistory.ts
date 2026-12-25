@@ -1,12 +1,14 @@
-import type { ConflictKind, FileChange, OperationRequest, RebaseItem, RepoState } from '../../shared/types';
+import type { ConflictKind, FileChange, OperationRequest, RebaseItem } from '../../shared/types';
 import { versionAtLeast } from '../git/parsers';
 import { isObjectId } from '../git/repository';
 import type { PlanContext } from './context';
 import {
   accept,
+  leftBehind,
   conflictNotice,
   countCommits,
   countFiles,
+  hasTrackedChanges,
   type Planned,
   PUBLISHED_WARNING,
   refuse,
@@ -20,100 +22,7 @@ import { firstRewritten } from './rebaseRange';
 
 type Request<T extends OperationRequest['type']> = Extract<OperationRequest, { type: T }>;
 
-/** Plans for stashes, copying and rewriting commits, conflicts, and recovery. */
-
-// Stashes
-
-export function planStash(request: Request<'stash'>, { state, unrecoverable }: PlanContext): Planned {
-  if (!state.head.oid) return refuse('Make your first commit before stashing.');
-  if (state.conflicted.length > 0) return refuse('Some files still have conflicts.', 'Resolve and stage them first.');
-  const isNew = (file: FileChange) => file.kind === 'untracked';
-  const tracked = [...state.staged, ...state.unstaged.filter((file) => !isNew(file))];
-  // A trailing slash marks a repository inside this one, which Git leaves out.
-  const created = state.unstaged.filter((file) => isNew(file) && !file.path.endsWith('/'));
-  if (tracked.length === 0 && (!request.untracked || created.length === 0)) {
-    return created.length > 0
-      ? refuse('All your changes are in new files.', 'Include new files to stash them.')
-      : refuse('There are no changes to stash.');
-  }
-  const name = request.message.trim();
-  const paths = [...new Set([...tracked, ...(request.untracked ? created : [])].map((file) => file.path))];
-  const large = request.untracked ? unrecoverable.filter((path) => !path.endsWith('/')) : [];
-  return accept({
-    title: 'Stash your changes',
-    summary: 'Puts your changes aside, so your files match the last commit. Bring them back whenever you’re ready.',
-    steps: [
-      step(
-        ['stash', 'push', ...(request.untracked ? ['--include-untracked'] : []), ...(name ? ['--message', name] : [])],
-        'Saves the changes in the stash and takes them out of your files.',
-      ),
-    ],
-    risk: 'safe',
-    warnings:
-      !request.untracked && created.length > 0 ? [`${countFiles(created)} Git isn’t tracking yet will stay where they are.`] : [],
-    files: { heading: 'Changes to put aside', paths },
-    undo:
-      large.length > 0
-        ? { available: false, note: `${large.join(', ')} is too large for undo. Bring the stash back instead.` }
-        : UNDO_YES,
-    confirmLabel: 'Stash changes',
-    label: name ? `Stash “${shorten(name)}”` : `Stash ${countFiles(paths)}`,
-    doneMessage: 'Your changes are in the stash.',
-    state,
-  });
-}
-
-export function describeStash(stash: { name: string | null; branch: string | null }): string {
-  return stash.name ?? (stash.branch ? `Changes from ${stash.branch}` : 'Unnamed changes');
-}
-
-function findStash(state: RepoState, oid: string) {
-  const index = state.stashes.findIndex((stash) => stash.oid === oid);
-  return index === -1 ? null : { position: `stash@{${index}}`, name: shorten(describeStash(state.stashes[index]!)) };
-}
-
-export function planApplyStash(request: Request<'applyStash'>, context: PlanContext): Planned {
-  const { state, stashFiles, pick } = context;
-  const stash = findStash(state, request.stash);
-  if (!stash) return refuse('That stash no longer exists.');
-  if (state.conflicted.length > 0) return refuse('Some files still have conflicts.', 'Resolve and stage them first.');
-  const notice = conflictNotice(pick?.conflicts ?? null);
-  return accept({
-    title: 'Bring back stashed changes',
-    summary: `Puts the changes from “${stash.name}” back into your files${request.keep ? ' and keeps the stash' : ' and removes the stash'}.`,
-    steps: [
-      step(
-        ['stash', request.keep ? 'apply' : 'pop', stash.position],
-        request.keep ? 'Applies the changes.' : 'Applies the changes, then removes the stash if that worked.',
-      ),
-    ],
-    files: { heading: 'Files in this stash', paths: stashFiles },
-    ...notice,
-    warnings: notice.risk === 'caution' ? [...notice.warnings, 'With conflicts, the stash stays in the list.'] : [],
-    undo: UNDO_YES,
-    confirmLabel: 'Bring back',
-    label: `Bring back “${stash.name}”`,
-    doneMessage: `Brought back “${stash.name}”.`,
-    state,
-  });
-}
-
-export function planDropStash(request: Request<'dropStash'>, { state, stashFiles }: PlanContext): Planned {
-  const stash = findStash(state, request.stash);
-  if (!stash) return refuse('That stash no longer exists.');
-  return accept({
-    title: 'Delete a stash',
-    summary: `Deletes “${stash.name}” and the changes in it.`,
-    steps: [step(['stash', 'drop', stash.position], 'Removes the stash from the list.')],
-    risk: 'danger',
-    files: { heading: 'Files in this stash', paths: stashFiles },
-    undo: UNDO_YES,
-    confirmLabel: 'Delete stash',
-    label: `Delete stash “${stash.name}”`,
-    doneMessage: `Deleted “${stash.name}”.`,
-    state,
-  });
-}
+/** Plans for copying and rewriting commits, conflicts, and recovery. */
 
 // Copying a commit
 
@@ -156,10 +65,11 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
   if (range.some((commit) => commit.parents.length > 1)) {
     return refuse('These commits include a merge, which can’t be edited this way.', 'Choose a commit after the merge.');
   }
-  if ([...state.staged, ...state.unstaged, ...state.conflicted].some((file) => file.kind !== 'untracked')) {
+  if (hasTrackedChanges(state)) {
     return refuse('You have changes that aren’t committed.', 'Commit or stash them first.');
   }
-  if (firstRewritten(items, range) === -1) {
+  const rewrittenFrom = firstRewritten(items, range);
+  if (rewrittenFrom === -1) {
     return refuse('Nothing to change yet.', 'Move, combine, rename or remove a commit.');
   }
   const subject = (oid: string) => shorten(commits.get(oid)!.subject || '(no message)');
@@ -182,9 +92,6 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
     moved && 'changes the order',
   ].filter((effect): effect is string => effect !== false);
   const removed = items.filter((item) => item.action === 'drop').map((item) => commits.get(item.commit)!);
-  const left = state.refs.filter(
-    (ref) => ref.kind === 'local' && ref.name !== state.head.branch && commits.has(ref.oid),
-  );
   return accept({
     title: 'Edit commits',
     summary: `Rewrites your latest commits: ${joinWords(effects)}. If changes overlap, Git stops and asks you.`,
@@ -204,7 +111,7 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
     risk: 'caution',
     warnings: [
       ...(rewritesPublished ? [PUBLISHED_WARNING] : []),
-      ...left.map((ref) => `“${ref.name}” keeps the old commits.`),
+      ...leftBehind(state, new Set(range.slice(rewrittenFrom).map((commit) => commit.oid))),
     ],
     ...(removed.length > 0 ? { commits: { heading: 'Commits to remove', items: removed, total: removed.length } } : {}),
     undo: UNDO_YES,

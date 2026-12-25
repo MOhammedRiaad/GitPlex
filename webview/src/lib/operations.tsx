@@ -1,16 +1,19 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { CommitSummary, OperationPlan, OperationRequest, OperationResult } from '../../../src/shared/types';
+import type { CommitSummary, FileChange, OperationPlan, OperationRequest, OperationResult } from '../../../src/shared/types';
 import { OperationDialog } from '../components/OperationDialog';
 import { type Notice, Notices } from '../components/Notices';
 import { HostError } from './client';
 import { useClient } from './host';
 
+/** What a form lists to choose from. */
+export interface FormLists {
+  commits?: readonly CommitSummary[];
+  files?: readonly FileChange[];
+}
+
 interface Operations {
-  /**
-   * Starts an action: shows its form or preview when it needs one, otherwise runs it. A form that
-   * lists commits needs their details in `commits`.
-   */
-  start(operation: OperationRequest, commits?: readonly CommitSummary[]): Promise<OperationResult | null>;
+  /** Starts an action: shows its form or preview when it needs one, otherwise runs it. */
+  start(operation: OperationRequest, lists?: FormLists): Promise<OperationResult | null>;
   busy: boolean;
   /** Tells the user what went wrong. */
   report(error: unknown): void;
@@ -32,6 +35,7 @@ const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
   'stash',
   'applyStash',
   'rebase',
+  'splitCommit',
   'addWorktree',
   'addSubmodule',
   'trackLargeFiles',
@@ -52,7 +56,7 @@ export function hasForm(operation: OperationRequest): boolean {
 interface OpenDialog {
   operation: OperationRequest;
   plan: OperationPlan | null;
-  commits: readonly CommitSummary[];
+  lists: FormLists;
   /** Set when the repository changed while the user was reading. */
   outdated: boolean;
   finish(result: OperationResult | null): void;
@@ -117,15 +121,15 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
     (
       operation: OperationRequest,
       plan: OperationPlan | null,
-      { outdated = false, commits = [] }: { outdated?: boolean; commits?: readonly CommitSummary[] } = {},
+      { outdated = false, lists = {} }: { outdated?: boolean; lists?: FormLists } = {},
     ) =>
-      new Promise<OperationResult | null>((finish) => setDialog({ operation, plan, commits, outdated, finish })),
+      new Promise<OperationResult | null>((finish) => setDialog({ operation, plan, lists, outdated, finish })),
     [],
   );
 
   const start = useCallback(
-    async (operation: OperationRequest, commits?: readonly CommitSummary[]): Promise<OperationResult | null> => {
-      if (hasForm(operation)) return open(operation, null, commits ? { commits } : {});
+    async (operation: OperationRequest, lists: FormLists = {}): Promise<OperationResult | null> => {
+      if (hasForm(operation)) return open(operation, null, { lists });
       try {
         const planned = await client.request('plan', { operation });
         if (!planned.ok) {
@@ -174,7 +178,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
           operation={dialog.operation}
           form={hasForm(dialog.operation)}
           plan={dialog.plan}
-          commits={dialog.commits}
+          lists={dialog.lists}
           outdated={dialog.outdated}
           expert={expert}
           busy={running > 0}

@@ -11,7 +11,7 @@ First version.
 - Preview with the exact Git command before an action runs
 - Undo and redo for actions on your computer
 - Help with conflicts in merges, rebases, cherry-picks and reverts
-- Stash changes, bring them back and delete them, with undo for each
+- Stash all changes or only some files, bring them back and delete them, with undo for each
 - Copy a commit to the current branch (cherry-pick)
 - Edit recent commits: move, combine, rename or remove them (interactive rebase)
 - Conflict guide that names both sides, explains each file and can use one side as a whole
@@ -25,6 +25,7 @@ First version.
 - Store large files with Git LFS, and get a warning before committing one without it
 - Run checks before each commit or push (hooks), and see what a check said when it stops one
 - Sign commits with an SSH or GPG key, and see whether a commit is signed
+- Split a commit into two
 - Tag commits, and push or delete tags
 - Connect to remotes, change or remove them, and delete branches on them
 - Put your commits on top of another branch (rebase)

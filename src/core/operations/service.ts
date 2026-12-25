@@ -43,6 +43,7 @@ import { applyReversal, prepareReversal, resetIndex, type Reversal } from '../un
 import { buildContext, type PlanContext } from './context';
 import { planOperation } from './planner';
 import { fingerprint, type PlannedOperation, shorten } from './planning';
+import { rejectedTags } from './planTags';
 import { discardScript, hasActiveScript, prepareScript, scriptEnvironment } from './rebaseScript';
 
 export type PreviewSetting = 'auto' | 'always' | 'risky';
@@ -66,6 +67,8 @@ const FILE_ACTIONS = new Set<OperationRequest['type']>([
  * because hooks inherit it and may use patterns of their own.
  */
 const LITERAL_PATHS = { GIT_LITERAL_PATHSPECS: '1' };
+/** The same, but only for those of their commands that name files. */
+const PARTLY_FILE_ACTIONS = new Set<OperationRequest['type']>(['stash', 'splitCommit']);
 
 type Prepared =
   | { ok: true; plan: OperationPlan; run: (signal?: AbortSignal) => Promise<OperationResult> }
@@ -261,7 +264,10 @@ export class OperationService {
       if (operation.script) await prepareScript(this.repo, operation.script);
       const env = await this.environment(request, operation);
       const { input: stdin, okCodes } = operation;
-      for (const { args } of operation.plan.steps) await this.repo.run(args, { signal, env, stdin, okCodes });
+      for (const { args } of operation.plan.steps) {
+        const literal = PARTLY_FILE_ACTIONS.has(request.type) && args.includes('--') ? LITERAL_PATHS : {};
+        await this.repo.run(args, { signal, env: { ...env, ...literal }, stdin, okCodes });
+      }
       if (operation.hook) await changeHook((await readHooks(this.repo)).folder, operation.hook);
     } catch (error) {
       failure = error;
@@ -269,10 +275,7 @@ export class OperationService {
       if (operation.script) await discardScript(this.repo);
     }
 
-    if (failure !== null && request.type === 'commit' && request.all && before?.indexTree) {
-      // Otherwise everything stays staged, and the next commit would leave out what gets fixed in the meantime.
-      await resetIndex(this.repo, before.indexTree);
-    }
+    if (failure !== null && before) await this.cleanUp(request, operation, before);
     let undoable = false;
     if (before) {
       const after = await this.capture();
@@ -289,12 +292,25 @@ export class OperationService {
         files: conflicted.map((file) => file.path),
       };
     }
-    return (await this.stoppedByHook(request, failure)) ?? describeFailure(failure);
+    return (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeFailure(failure);
+  }
+
+  /** Takes back what the first steps of a failed action did, where they’d leave the user in a strange place. */
+  private async cleanUp(request: OperationRequest, operation: PlannedOperation, before: Moment): Promise<void> {
+    if (operation.rollback && before.inProgress === null && (await this.repo.inProgress()) !== null) {
+      for (const args of operation.rollback) await this.repo.run(args);
+    }
+    if (before.indexTree === null) return;
+    // Otherwise everything stays staged, and the next commit would leave out what gets fixed in the meantime.
+    const stagedAll = request.type === 'commit' && request.all;
+    // Stashing some files unstages the others for a moment.
+    const unstaged = request.type === 'stash' && (await this.repo.stashes())[0]?.oid === before.stashes[0]?.oid;
+    if (stagedAll || unstaged) await resetIndex(this.repo, before.indexTree);
   }
 
   /** What a check said when it stopped an action. Git only passes on its output, without a reason. */
   private async stoppedByHook(request: OperationRequest, error: unknown): Promise<OperationResult | null> {
-    const pushes = ['push', 'pushTag', 'deleteTag', 'deleteRemoteBranch'].includes(request.type);
+    const pushes = ['push', 'pushTag', 'pushAllTags', 'deleteTag', 'deleteRemoteBranch'].includes(request.type);
     if (request.type !== 'commit' && !pushes) return null;
     const names = pushes ? ['pre-push'] : ['pre-commit', 'prepare-commit-msg', 'commit-msg'];
     if (!(error instanceof GitError) || !['unknown', 'hook'].includes(error.kind)) return null;
@@ -448,6 +464,19 @@ function newestOfEachLine(commits: CommitSummary[]): CommitSummary[] {
 
 function failed(message: string, suggestion?: string, details?: string): OperationResult {
   return { status: 'failed', message, ...(suggestion ? { suggestion } : {}), ...(details ? { details } : {}) };
+}
+
+/** Git uploads the other tags even when some can’t be, so say which ones those are. */
+function describeTags(request: OperationRequest, error: unknown): OperationResult | null {
+  if (request.type !== 'pushAllTags' || !(error instanceof GitError) || error.kind !== 'tag-exists') return null;
+  const names = rejectedTags(error.stderr);
+  if (names.length === 0) return null;
+  const listed = names.slice(0, 5).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '');
+  return failed(
+    `Pushed your tags, except ${listed}. The remote uses ${names.length === 1 ? 'that name for another commit' : 'those names for other commits'}.`,
+    'Tag your commits under other names, because others may already use the ones on the remote.',
+    error.stderr,
+  );
 }
 
 function describeFailure(error: unknown): OperationResult {

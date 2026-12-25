@@ -28,6 +28,7 @@ const ALLOWED: readonly OperationRequest['type'][] = [
   'startSigning',
   'stopSigning',
   'createTag',
+  'pushAllTags',
   'deleteTag',
   'pushTag',
   'addRemote',

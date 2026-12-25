@@ -84,6 +84,14 @@ export const GIT_ICONS = {
       <path d="M12.5 5v8.5" />
     </>
   ),
+  // A cut between two commits in a row.
+  'split-commit': (
+    <>
+      <path d="M8 5.5v1M8 9.5v1M1.5 8H4M6.75 8h2.5M12 8h2.5" />
+      {dot(8, 3.5, true)}
+      {dot(8, 12.5, true)}
+    </>
+  ),
   'edit-commits': (
     <>
       <path d="M4 5v1.2M4 9.8V11" />

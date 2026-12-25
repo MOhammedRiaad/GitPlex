@@ -53,7 +53,7 @@ export function CommitPanel({
         base: line.at(-1)!.parents[0] ?? null,
         items: line.map((item) => ({ commit: item.oid, action: 'pick' as const })).reverse(),
       },
-      line,
+      { commits: line },
     );
   const isHead = oid === repo.head.oid;
   const branches = refs.filter((ref) => ref.kind !== 'tag' && !(ref.kind === 'local' && ref.name === repo.head.branch));
@@ -132,6 +132,28 @@ export function CommitPanel({
                 <Icon name="code:tag" />
                 Tag this commit
               </button>
+              {editable && commit.files.length > 1 && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void start(
+                      {
+                        type: 'splitCommit',
+                        commit: oid,
+                        paths: [],
+                        first: '',
+                        second: [commit.subject, commit.body].filter(Boolean).join('\n\n'),
+                      },
+                      { files: commit.files },
+                    )
+                  }
+                >
+                  <Icon name="split-commit" />
+                  Split this commit
+                </button>
+              )}
               {repo.head.branch && !isHead && (
                 <button
                   type="button"

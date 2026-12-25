@@ -12,23 +12,24 @@ import { planMoveBranch } from './planMoveBranch';
 import { planAddRemote, planDeleteRemoteBranch, planEditRemote, planRemoveRemote } from './planRemotes';
 import { planStartSigning, planStopSigning } from './planSigning';
 import { planAddSubmodule, planRemoveSubmodule, planUpdateSubmodules } from './planSubmodules';
-import { planCreateTag, planDeleteTag, planPushTag } from './planTags';
+import { planCreateTag, planDeleteTag, planPushAllTags, planPushTag } from './planTags';
 import { openElsewhere, planAddWorktree, planRemoveWorktree } from './planWorktrees';
 import {
-  planApplyStash,
   planCherryPick,
-  planDropStash,
   planRebase,
   planResolve,
   planRestoreFiles,
   planSkip,
-  planStash,
 } from './planHistory';
+import { planSplit } from './planSplit';
+import { planApplyStash, planDropStash, planStash } from './planStash';
 import {
   accept,
   carriesChanges,
   conflictNotice,
   countCommits,
+  hasTrackedChanges,
+  leftBehind,
   countFiles,
   defaultRemote,
   localNames,
@@ -92,6 +93,8 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
       return planCherryPick(request.commit, context);
     case 'rebase':
       return planRebase(request, context);
+    case 'splitCommit':
+      return planSplit(request, context);
     case 'stash':
       return planStash(request, context);
     case 'applyStash':
@@ -142,6 +145,8 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
       return planDeleteTag(request, context);
     case 'pushTag':
       return planPushTag(request, context);
+    case 'pushAllTags':
+      return planPushAllTags(context);
     case 'addRemote':
       return planAddRemote(request, context);
     case 'editRemote':
@@ -176,6 +181,7 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
 /** These don’t touch files, commits or branches on this computer. */
 export const SETTINGS_ONLY = [
   'pushTag',
+  'pushAllTags',
   'addRemote',
   'editRemote',
   'removeRemote',
@@ -611,9 +617,7 @@ function planMerge(
 function planRebaseOnto(source: Ref, context: PlanContext): Planned {
   const { state, target, incoming, outgoing, predictedConflicts, rewritesPublished, hasMerges } = context;
   if (!state.head.branch) return refuse('You’re not on a branch.', 'Switch to a branch first.');
-  if ([...state.staged, ...state.unstaged, ...state.conflicted].some((file) => file.kind !== 'untracked')) {
-    return refuse('You have changes that aren’t committed.', 'Commit or stash them first.');
-  }
+  if (hasTrackedChanges(state)) return refuse('You have changes that aren’t committed.', 'Commit or stash them first.');
   const notice = conflictNotice(predictedConflicts);
   const isOwn = !target!.containsHead;
   return accept({
@@ -635,6 +639,7 @@ function planRebaseOnto(source: Ref, context: PlanContext): Planned {
       ...(rewritesPublished
         ? ['Some of your commits are already on a remote. They get new IDs, so you’d have to force push, which affects anyone who has them.']
         : []),
+      ...(isOwn ? leftBehind(state, new Set(outgoing.items.map((commit) => commit.oid))) : []),
       ...notice.warnings,
     ],
     ...(isOwn ? { commits: { heading: 'Your commits, which get new IDs', ...outgoing } } : {}),

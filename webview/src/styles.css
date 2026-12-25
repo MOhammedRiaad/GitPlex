@@ -955,6 +955,31 @@ summary {
   border-radius: var(--radius);
 }
 
+.file-choice {
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.file-choice legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.file-choice .folder-list {
+  max-height: 190px;
+}
+
+.file-choice .checkbox {
+  min-height: 24px;
+}
+
+.file-choice-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .folder,
 .folder-children .checkbox {
   display: flex;
