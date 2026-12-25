@@ -7,8 +7,11 @@ import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { Branches } from './Branches';
 import { type FileAction, FileList } from './FileList';
+import { Conflicts } from './Conflicts';
 import { Count } from './Count';
 import { Icon, IconButton } from './Icon';
+import { Recover } from './Recover';
+import { Stashes } from './Stashes';
 import { SyncTrack } from './SyncTrack';
 
 export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode: Mode; repositoryCount: number }) {
@@ -17,9 +20,13 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
     <main className="sidebar">
       <Header repo={repo} repositoryCount={repositoryCount} beginner={beginner} />
       {repo.inProgress && <InProgress repo={repo} />}
-      <CommitBox repo={repo} beginner={beginner} />
+      {/* Only a merge ends with a commit of your own. The others have their own button to finish. */}
+      {(repo.inProgress === null || repo.inProgress === 'merge') && <CommitBox repo={repo} beginner={beginner} />}
+      <Conflicts repo={repo} beginner={beginner} />
       <Changes repo={repo} beginner={beginner} />
+      <Stashes repo={repo} beginner={beginner} />
       <Branches repo={repo} />
+      <Recover repo={repo} />
       <footer>
         <ModeSwitch mode={mode} />
       </footer>
@@ -122,15 +129,19 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
 function InProgress({ repo }: { repo: RepoState }) {
   const { start, busy } = useOperations();
   const left = repo.conflicted.length;
+  const { inProgress, sides } = repo;
+  const step = sides?.step;
+  const more = step !== undefined && step.current < step.total;
   return (
     <section className="banner" aria-label={`${repo.inProgress} in progress`}>
       <p>
         <strong>
           <Icon name="code:warning" /> A {repo.inProgress} is in progress.
         </strong>{' '}
+        {step && `It’s at commit ${step.current} of ${step.total}, ${sides!.theirs}. `}
         {left > 0
-          ? `${plural(left, 'file')} ${left === 1 ? 'needs' : 'need'} your decision. Open each one, choose what to keep, then stage it.`
-          : 'All conflicts are resolved. Finish when you’re ready.'}
+          ? `${plural(left, 'file')} ${left === 1 ? 'needs' : 'need'} your decision below.`
+          : `All conflicts are resolved. ${more ? 'Continue' : 'Finish'} when you’re ready.`}
       </p>
       <div className="button-row">
         <button
@@ -139,8 +150,13 @@ function InProgress({ repo }: { repo: RepoState }) {
           disabled={busy || left > 0}
           onClick={() => void start({ type: 'continue' })}
         >
-          Finish {repo.inProgress}
+          {more ? 'Continue' : 'Finish'} {inProgress}
         </button>
+        {inProgress !== 'merge' && (
+          <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'skip' })}>
+            Skip this commit
+          </button>
+        )}
         <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'abort' })}>
           Abort {repo.inProgress}
         </button>
@@ -239,7 +255,8 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
     run: (f) => void start({ type: 'discard', paths: [f.path] }),
   };
 
-  if (staged.length + unstaged.length + conflicted.length === 0) {
+  if (staged.length + unstaged.length === 0) {
+    if (conflicted.length > 0) return null;
     return (
       <section aria-label="Changes">
         <h2>Changes</h2>
@@ -252,17 +269,6 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
   }
   return (
     <>
-      {conflicted.length > 0 && (
-        <Group title="Conflicts" count={conflicted.length} hint={beginner && 'Changed in both places. Choose what to keep.'}>
-          <FileList
-            label="Files with conflicts"
-            files={conflicted}
-            onOpen={openFrom('conflicted')}
-            actions={[{ ...stage, icon: 'code:check', verb: 'Mark as resolved:' }]}
-            disabled={busy}
-          />
-        </Group>
-      )}
       {staged.length > 0 && (
         <Group
           title="Staged"

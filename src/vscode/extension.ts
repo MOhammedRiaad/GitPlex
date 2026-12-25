@@ -7,6 +7,7 @@ import { debounce } from '../host/debounce';
 import { isOwnGitFile, isInsideGitFolder } from '../host/watching';
 import { BlobProvider } from './blobs';
 import { VsCodeEditor } from './editor';
+import type { OperationRequest } from '../shared/types';
 import { Views } from './views';
 
 /** Returns internals only to the end-to-end tests. */
@@ -32,9 +33,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
   });
 
   const command = (name: string, run: () => unknown) => vscode.commands.registerCommand(`gitUi.${name}`, run);
-  const startInSidebar = async (type: 'undo' | 'redo') => {
+  const startInSidebar = async (operation: OperationRequest) => {
     await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
-    controller.requestOperation({ type });
+    controller.requestOperation(operation);
   };
   context.subscriptions.push(
     log,
@@ -44,8 +45,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     vscode.window.registerWebviewViewProvider(Views.sidebarId, views),
     command('openGraph', () => views.openGraph()),
     command('refresh', () => controller.discover()),
-    command('undo', () => startInSidebar('undo')),
-    command('redo', () => startInSidebar('redo')),
+    command('undo', () => startInSidebar({ type: 'undo' })),
+    command('redo', () => startInSidebar({ type: 'redo' })),
+    command('stash', () => startInSidebar({ type: 'stash', message: '', untracked: true })),
     command('selectRepository', () => controller.selectRepository()),
     command('toggleMode', () => editor.setMode(editor.settings().mode === 'beginner' ? 'expert' : 'beginner')),
     command('showLog', () => log.show()),
@@ -82,7 +84,7 @@ function watchRepository(repository: Repository, onChange: () => void): vscode.D
     watcher.onDidDelete(handle);
     return watcher;
   };
-  const gitFiles = '{HEAD,index,packed-refs,config,MERGE_HEAD,CHERRY_PICK_HEAD,REVERT_HEAD,rebase-merge,rebase-apply,refs/**}';
+  const gitFiles = '{HEAD,index,packed-refs,config,MERGE_HEAD,CHERRY_PICK_HEAD,REVERT_HEAD,rebase-merge,rebase-apply,refs/**,logs/refs/stash}';
   return [
     watch(repository.root, '**', (path) => isInsideGitFolder(repository.root, path)),
     watch(repository.gitDir, gitFiles, isOwnGitFile),

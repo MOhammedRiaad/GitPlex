@@ -2,11 +2,11 @@ import { lstat, realpath, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
 import { parseRawDiff, type TreeChange } from '../git/parsers';
 import type { Repository } from '../git/repository';
-import { type Moment, runInternal, withTemporaryIndex } from './moment';
-import type { PointTrees, RestorePoint } from './restorePoints';
+import { type Moment, runInternal, type StashRef, withTemporaryIndex } from './moment';
+import { type PointTrees, type RestorePoint, sameStashes } from './restorePoints';
 
-const ABSENT = '000000';
-const SUBMODULE = '160000';
+export const ABSENT = '000000';
+export const SUBMODULE = '160000';
 
 export interface Reversal {
   point: RestorePoint;
@@ -35,11 +35,12 @@ export async function prepareReversal(
   }
   const movedRef = point.refs.find((change) => (now.refs.get(change.ref) ?? null) !== change.after);
   const headMoved = now.headRef !== point.after.headRef || now.headOid !== point.after.headOid;
-  if (movedRef || headMoved || now.inProgress !== point.after.inProgress) {
+  const stashesChanged = point.stashes !== undefined && !sameStashes(now.stashes, point.stashes.after);
+  if (movedRef || headMoved || stashesChanged || now.inProgress !== point.after.inProgress) {
     return {
       ok: false,
       problem: 'The repository changed after this action, so it can’t be undone safely.',
-      suggestion: 'Something outside Git UI, such as a terminal command, moved a branch.',
+      suggestion: 'Something outside Git UI, such as a terminal command, moved a branch or changed the stashes.',
     };
   }
 
@@ -66,7 +67,18 @@ export async function applyReversal(repo: Repository, reversal: Reversal): Promi
   await restoreIndex(repo, trees, now);
   if (now.inProgress) await runInternal(repo, [now.inProgress, '--quit']);
   await restoreRefs(repo, point);
+  if (point.stashes) await restoreStashes(repo, point.stashes.after, point.stashes.before);
   await repo.run(['update-index', '-q', '--refresh'], { okCodes: [0, 1] });
+}
+
+/** Git can only add and remove stashes at the top, so replace everything above the part that stays. */
+async function restoreStashes(repo: Repository, from: readonly StashRef[], to: readonly StashRef[]): Promise<void> {
+  let same = 0;
+  while (same < Math.min(from.length, to.length) && from.at(-1 - same)!.oid === to.at(-1 - same)!.oid) same++;
+  for (let i = same; i < from.length; i++) await runInternal(repo, ['stash', 'drop', '--quiet', 'stash@{0}']);
+  for (const { oid, message } of to.slice(0, to.length - same).reverse()) {
+    await runInternal(repo, ['stash', 'store', '--message', message, oid]);
+  }
 }
 
 export async function diffTrees(repo: Repository, from: string, to: string): Promise<TreeChange[]> {

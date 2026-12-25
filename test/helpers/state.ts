@@ -46,6 +46,8 @@ export function repoState(overrides: Partial<RepoState> = {}): RepoState {
     refs: [local('main', { isHead: true, upstream: 'origin/main' }), local('feature'), remote('origin/main')],
     remotes: ['origin'],
     inProgress: null,
+    sides: null,
+    stashes: [],
     undo: null,
     redo: null,
     ...overrides,

@@ -1,4 +1,7 @@
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const { writeFileSync } = require('node:fs');
+const { join } = require('node:path');
 const vscode = require('vscode');
 
 async function until(description, check) {
@@ -63,6 +66,33 @@ const tests = {
     assert.equal(states.at(-1).repo.head.branch, 'topic');
     assert.equal((await perform({ type: 'undo' })).status, 'done');
     assert.equal(states.at(-1).repo.head.branch, 'main');
+  },
+
+  async 'edits a commit message and stashes, without opening an editor'({ ask }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+    const plan = async (operation) => {
+      const result = await ask('plan', { operation });
+      assert.ok(result.ok, result.problem);
+      return result.plan.fingerprint;
+    };
+    const perform = async (operation) => {
+      const result = await ask('execute', { operation, fingerprint: await plan(operation) });
+      assert.equal(result.status, 'done', JSON.stringify(result));
+    };
+    const start = git('rev-parse', 'HEAD');
+    writeFileSync(join(root, 'story.txt'), 'story\n');
+    await perform({ type: 'commit', message: 'Frist draft', amend: false, all: true });
+    const items = [{ commit: git('rev-parse', 'HEAD'), action: 'reword', message: '#1 First draft' }];
+    await perform({ type: 'rebase', base: start, items });
+    assert.equal(git('log', '-1', '--format=%s'), '#1 First draft');
+
+    writeFileSync(join(root, 'story.txt'), 'changed\n');
+    await perform({ type: 'stash', message: 'Later', untracked: true });
+    assert.equal(git('status', '--porcelain'), '');
+    for (let i = 0; i < 3; i++) await perform({ type: 'undo' });
+    assert.equal(git('rev-parse', 'HEAD'), start);
+    assert.equal(git('stash', 'list'), '');
   },
 
   async 'opens the sidebar for undo from the command palette'({ requests }) {

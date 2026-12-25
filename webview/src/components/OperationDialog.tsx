@@ -1,13 +1,16 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import type { OperationPlan, OperationRequest } from '../../../src/shared/types';
+import type { CommitSummary, OperationPlan, OperationRequest } from '../../../src/shared/types';
 import { timeAgo } from '../lib/format';
 import { useClient } from '../lib/host';
 import { Icon, type IconName } from './Icon';
+import { RebaseEditor } from './RebaseEditor';
 
 interface Props {
   operation: OperationRequest;
   /** Null for actions with a form, which are planned as the user fills it in. */
   plan: OperationPlan | null;
+  /** Details of the commits in a form that lists them. */
+  commits: readonly CommitSummary[];
   outdated: boolean;
   expert: boolean;
   busy: boolean;
@@ -25,6 +28,9 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   renameBranch: 'Rename a branch',
   merge: 'Merge a branch',
   pull: 'Pull',
+  stash: 'Stash your changes',
+  applyStash: 'Bring back stashed changes',
+  rebase: 'Edit commits',
 };
 
 const ICONS: Record<OperationRequest['type'], IconName> = {
@@ -41,17 +47,25 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   deleteBranch: 'code:trash',
   merge: 'merge',
   revert: 'revert',
+  cherryPick: 'copy-commit',
+  rebase: 'edit-commits',
+  stash: 'stash',
+  applyStash: 'stash',
+  dropStash: 'code:trash',
+  resolve: 'code:check',
+  restoreFiles: 'code:history',
   fetch: 'fetch',
   pull: 'pull',
   push: 'push',
   continue: 'code:check',
+  skip: 'code:debug-step-over',
   abort: 'code:circle-slash',
   undo: 'undo',
   redo: 'redo',
 };
 
 /** Shows what an action will do, lets the user adjust it, and asks for a yes. */
-export function OperationDialog({ operation: initial, plan, outdated, expert, busy, onConfirm, onCancel }: Props) {
+export function OperationDialog({ operation: initial, plan, commits, outdated, expert, busy, onConfirm, onCancel }: Props) {
   const client = useClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -106,7 +120,12 @@ export function OperationDialog({ operation: initial, plan, outdated, expert, bu
 
   const shown = planning.status === 'planned' ? planning.plan : null;
   const danger = shown?.risk === 'danger';
-  const fields = renderFields(operation, expert, change);
+  const fields =
+    operation.type === 'rebase' ? (
+      <RebaseEditor operation={operation} commits={commits} onChange={change} />
+    ) : (
+      renderFields(operation, expert, change)
+    );
   // Don't complain about an empty name before anything was typed.
   const showProblem = planning.status === 'refused' && (edited || !('name' in operation || 'to' in operation));
 
@@ -140,7 +159,7 @@ export function OperationDialog({ operation: initial, plan, outdated, expert, bu
           {fields}
           <div aria-live="polite">
             {showProblem && planning.status === 'refused' && (
-              <Message tone="error">
+              <Message tone={edited || operation.type !== 'rebase' ? 'error' : 'info'}>
                 {planning.problem} {planning.suggestion}
               </Message>
             )}
@@ -156,7 +175,7 @@ export function OperationDialog({ operation: initial, plan, outdated, expert, bu
             type="submit"
             className={danger ? 'danger' : 'primary'}
             disabled={!shown || busy}
-            data-initial-focus={(!danger && !fields) || undefined}
+            data-initial-focus={(!danger && (!fields || operation.type === 'applyStash')) || undefined}
           >
             {busy ? 'Working…' : (shown?.confirmLabel ?? 'Continue')}
           </button>
@@ -166,7 +185,7 @@ export function OperationDialog({ operation: initial, plan, outdated, expert, bu
   );
 }
 
-function Message({ tone, children }: { tone: 'warning' | 'error'; children: ReactNode }) {
+function Message({ tone, children }: { tone: 'info' | 'warning' | 'error'; children: ReactNode }) {
   return (
     <p className={`message message-${tone}`}>
       <Icon name={`code:${tone}`} />
@@ -228,6 +247,12 @@ function Plan({ plan }: { plan: OperationPlan }) {
           </ol>
         </section>
       )}
+      {plan.todo && (
+        <section>
+          <h2>Instructions for Git, oldest commit first</h2>
+          <pre className="plan-todo">{plan.todo.join('\n')}</pre>
+        </section>
+      )}
       <p className={plan.undo.available ? 'undo-note available' : 'undo-note'}>
         <Icon name={plan.undo.available ? 'undo' : 'code:circle-slash'} />
         <span>{plan.undo.note}</span>
@@ -264,6 +289,29 @@ function renderFields(
           label={`New name for ${operation.from}`}
           value={operation.to}
           onChange={(to) => change({ ...operation, to })}
+        />
+      );
+    case 'stash':
+      return (
+        <>
+          <TextField
+            label="Name (optional)"
+            value={operation.message}
+            onChange={(message) => change({ ...operation, message })}
+          />
+          <Checkbox
+            label="Include new files"
+            checked={operation.untracked}
+            onChange={(untracked) => change({ ...operation, untracked })}
+          />
+        </>
+      );
+    case 'applyStash':
+      return (
+        <Checkbox
+          label="Keep the stash too"
+          checked={operation.keep}
+          onChange={(keep) => change({ ...operation, keep })}
         />
       );
     case 'merge':

@@ -1,10 +1,12 @@
 import type {
   CommitDetails,
+  FileChange,
   LogPage,
   Mode,
   OperationRequest,
   OperationResult,
   PlanResult,
+  Recovery,
   RepoState,
 } from './types';
 
@@ -22,6 +24,9 @@ export interface Methods {
   getState: [Record<string, never>, ViewState];
   getLog: [{ limit: number }, LogPage];
   getCommit: [{ oid: string }, CommitDetails];
+  getRecovery: [Record<string, never>, Recovery];
+  /** Files that can be brought back to how they were before a recorded action. */
+  getRecoveryFiles: [{ entry: string }, FileChange[]];
   plan: [{ operation: OperationRequest }, PlanResult];
   execute: [{ operation: OperationRequest; fingerprint: string }, OperationResult];
   openDiff: [{ path: string; origPath?: string; side?: DiffSide; commit?: string }, null];

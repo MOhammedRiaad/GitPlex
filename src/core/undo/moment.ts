@@ -8,6 +8,12 @@ import type { RunOptions } from '../git/runner';
 /** One `branch.<name>.<key>` setting. */
 export type BranchSetting = [branch: string, key: string, value: string];
 
+/** A stash, with the text Git shows for it. */
+export interface StashRef {
+  oid: string;
+  message: string;
+}
+
 /** Everything needed to return a repository to how it was at one point in time. */
 export interface Moment {
   /** Full name of the checked-out branch, or null when HEAD is detached. */
@@ -17,6 +23,8 @@ export interface Moment {
   refs: Map<string, string>;
   settings: BranchSetting[];
   inProgress: InProgressKind | null;
+  /** Newest first. */
+  stashes: StashRef[];
   /** Staged content, or null while there are unresolved conflicts. */
   indexTree: string | null;
   /** Content of the files on disk, including untracked ones but not ignored ones. */
@@ -43,11 +51,12 @@ export function runInternal(repo: Repository, args: readonly string[], options?:
 
 /** Records the current state without changing any file, the index or any branch. */
 export async function captureMoment(repo: Repository, maxFileSize: number): Promise<Moment> {
-  const [status, refs, settings, inProgress] = await Promise.all([
+  const [status, refs, settings, inProgress, stashes] = await Promise.all([
     repo.status(),
     readRefs(repo),
     readSettings(repo),
     repo.inProgress(),
+    repo.stashes(),
   ]);
   const { head, unstaged, conflicted } = status;
   const { include, skipped } = await splitBySize(repo, untrackedPaths(unstaged), maxFileSize);
@@ -63,6 +72,7 @@ export async function captureMoment(repo: Repository, maxFileSize: number): Prom
     refs,
     settings,
     inProgress,
+    stashes: stashes.map(({ oid, message }) => ({ oid, message })),
     indexTree,
     // With no edits, the files on disk are what the index says.
     worktreeTree: editedTree ?? indexTree!,

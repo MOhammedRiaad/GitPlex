@@ -8,5 +8,5 @@ export function isInsideGitFolder(root: string, path: string): boolean {
 /** Files that change while Git or Git UI works, and say nothing about the result. */
 export function isOwnGitFile(path: string): boolean {
   const name = basename(path);
-  return name.endsWith('.lock') || name.startsWith('git-ui-index-');
+  return name.endsWith('.lock') || name.startsWith('git-ui-');
 }

@@ -1,9 +1,15 @@
 import type {
+  CommitSummary,
+  ConflictSides,
+  FileChange,
+  InProgressKind,
   Mode,
   OperationPlan,
   OperationRequest,
   OperationResult,
   PlanResult,
+  Recovery,
+  Ref,
   RepoState,
   Risk,
 } from '../../shared/types';
@@ -13,14 +19,17 @@ import { captureMoment, type Moment } from '../undo/moment';
 import {
   nextRedo,
   nextUndo,
+  notUndone,
   type RestorePoint,
   RestorePointStore,
   sameMoment,
   toUndoEntry,
 } from '../undo/restorePoints';
-import { applyReversal, prepareReversal, type Reversal } from '../undo/transition';
-import { buildContext } from './context';
-import { fingerprint, planOperation, type PlannedOperation } from './planner';
+import { ABSENT, applyReversal, diffTrees, prepareReversal, type Reversal, SUBMODULE } from '../undo/transition';
+import { buildContext, type PlanContext } from './context';
+import { planOperation } from './planner';
+import { fingerprint, type PlannedOperation, shorten } from './planning';
+import { discardScript, hasActiveScript, prepareScript, scriptEnvironment } from './rebaseScript';
 
 export type PreviewSetting = 'auto' | 'always' | 'risky';
 
@@ -30,7 +39,13 @@ export interface ServiceOptions {
   now?: () => number;
 }
 
-const FILE_ACTIONS = new Set<OperationRequest['type']>(['stage', 'unstage', 'discard']);
+const FILE_ACTIONS = new Set<OperationRequest['type']>([
+  'stage',
+  'unstage',
+  'discard',
+  'resolve',
+  'restoreFiles',
+]);
 /**
  * Makes a name such as “[a].txt” mean that file and not a pattern. Only for actions that name files,
  * because hooks inherit it and may use patterns of their own.
@@ -61,11 +76,12 @@ export class OperationService {
   }
 
   async state(): Promise<RepoState> {
-    const [status, refs, remotes, inProgress, points] = await Promise.all([
+    const [status, refs, remotes, inProgress, stashes, points] = await Promise.all([
       this.repo.status(),
       this.repo.refs(),
       this.repo.remotes(),
       this.repo.inProgress(),
+      this.repo.stashes(),
       this.points.list(),
     ]);
     return {
@@ -75,9 +91,69 @@ export class OperationService {
       refs,
       remotes,
       inProgress,
+      sides: inProgress || status.conflicted.length > 0 ? await this.sides(inProgress, status.head.branch, refs) : null,
+      stashes: stashes.map(({ oid, name, branch, date }) => ({ oid, name, branch, date })),
       undo: toUndoEntry(nextUndo(points)),
       redo: toUndoEntry(nextRedo(points)),
     };
+  }
+
+  /** Names for the two versions of a conflicted file. */
+  private async sides(kind: InProgressKind | null, branch: string | null, refs: Ref[]): Promise<ConflictSides> {
+    const here = branch ?? 'your version';
+    if (kind === null) return { ours: here, theirs: 'the incoming changes' };
+    const heads = { merge: 'MERGE_HEAD', rebase: 'REBASE_HEAD', 'cherry-pick': 'CHERRY_PICK_HEAD', revert: 'REVERT_HEAD' };
+    const [commit, step] = await Promise.all([
+      this.repo.find(heads[kind]),
+      kind === 'rebase' ? this.repo.rebaseStep() : null,
+    ]);
+    const name = commit ? `“${shorten(commit.subject)}”` : 'the other version';
+    switch (kind) {
+      case 'merge':
+        return { ours: here, theirs: refs.find((ref) => ref.kind !== 'tag' && ref.oid === commit?.oid)?.name ?? name };
+      case 'rebase':
+        // Git builds on top of the new base, so “ours” isn’t the user’s own commit here.
+        return { ours: 'the earlier commits', theirs: name, ...(step ? { step } : {}) };
+      case 'cherry-pick':
+        return { ours: here, theirs: name };
+      case 'revert':
+        return { ours: here, theirs: `the version before ${name}` };
+    }
+  }
+
+  /** Everything that can still be brought back. */
+  async recovery(): Promise<Recovery> {
+    const [points, stashes] = await Promise.all([this.points.list(), this.repo.stashes()]);
+    const active = new Set(notUndone(points));
+    const lost = await this.repo.lostCommits(stashes.map((stash) => stash.oid));
+    return {
+      entries: points
+        .map((point) => ({
+          ...toUndoEntry(point)!,
+          label: point.kind === 'undo' ? `Undo ${point.label}` : point.label,
+          undone: !active.has(point),
+          branch: point.before.headRef?.replace(/^refs\/heads\//, '') ?? null,
+          commit: point.before.headOid,
+        }))
+        .reverse(),
+      lost: newestOfEachLine(lost),
+    };
+  }
+
+  /** Files that differ from how they were before a recorded action, because of that action. */
+  async recoveryFiles(entry: string): Promise<FileChange[]> {
+    return (await this.findRecovery(entry))?.files ?? [];
+  }
+
+  private async findRecovery(entry: string): Promise<PlanContext['recovery']> {
+    const point = (await this.points.list()).find(({ id }) => id === entry);
+    if (!point) return null;
+    const { beforeWorktree: tree, afterWorktree } = point.trees;
+    const changes = await diffTrees(this.repo, afterWorktree, tree);
+    const files = changes
+      .filter(({ mode }) => mode !== ABSENT && mode !== SUBMODULE)
+      .map(({ path, oldMode }): FileChange => ({ path, kind: oldMode === ABSENT ? 'deleted' : 'modified' }));
+    return { label: point.label, tree, files };
   }
 
   async plan(request: OperationRequest, confirm: { mode: Mode; preview: PreviewSetting }): Promise<PlanResult> {
@@ -117,6 +193,7 @@ export class OperationService {
     if (request.type === 'undo' || request.type === 'redo') return this.prepareReversal(request.type);
     const state = await this.state();
     const context = await buildContext(this.repo, state, request, this.options.maxFileSize());
+    if (request.type === 'restoreFiles') context.recovery = await this.findRecovery(request.entry);
     const planned = planOperation(request, context);
     if (!planned.ok) return planned;
     const { operation } = planned;
@@ -135,11 +212,13 @@ export class OperationService {
     const before = operation.restorePoint ? await this.capture() : null;
     let failure: unknown = null;
     try {
-      for (const { args } of operation.plan.steps) {
-        await this.repo.run(args, { signal, ...(FILE_ACTIONS.has(request.type) ? { env: LITERAL_PATHS } : {}) });
-      }
+      if (operation.script) await prepareScript(this.repo, operation.script);
+      const env = await this.environment(request, operation);
+      for (const { args } of operation.plan.steps) await this.repo.run(args, { signal, env });
     } catch (error) {
       failure = error;
+    } finally {
+      if (operation.script) await discardScript(this.repo);
     }
 
     let undoable = false;
@@ -150,8 +229,8 @@ export class OperationService {
     if (failure === null) return { status: 'done', message: operation.doneMessage, undoable };
 
     const [{ conflicted }, inProgress] = await Promise.all([this.repo.status(), this.repo.inProgress()]);
-    // A squash merge can conflict too, but Git doesn’t count it as in progress.
-    if (conflicted.length > 0 && (inProgress !== null || request.type === 'merge')) {
+    // Squash merges and stashes can conflict too, but Git doesn’t count them as in progress.
+    if (conflicted.length > 0 && (inProgress !== null || ['merge', 'applyStash'].includes(request.type))) {
       return {
         status: 'conflicts',
         message: 'Some files changed in both places. Choose what to keep in each one, then stage it.',
@@ -159,6 +238,13 @@ export class OperationService {
       };
     }
     return describeFailure(failure);
+  }
+
+  private async environment(request: OperationRequest, operation: PlannedOperation): Promise<Record<string, string>> {
+    if (FILE_ACTIONS.has(request.type)) return LITERAL_PATHS;
+    const continues = request.type === 'continue' || request.type === 'skip';
+    if (operation.script || (continues && (await hasActiveScript(this.repo)))) return scriptEnvironment(this.repo);
+    return {};
   }
 
   private capture(): Promise<Moment> {
@@ -177,19 +263,27 @@ export class OperationService {
         started.after.inProgress === before.inProgress &&
         started.after.headOid === before.headOid &&
         started.after.headRef === before.headRef;
-      if (isOurs && request.type === 'abort') {
+      const wentBack =
+        request.type === 'abort' ||
+        (request.type === 'skip' &&
+          after.inProgress === null &&
+          after.headOid === started?.before.headOid &&
+          after.headRef === started.before.headRef);
+      if (isOurs && wentBack) {
         // Back to the start, so the action that began this has nothing left to undo.
         await this.points.save({ kind: 'snapshot', label, before, after, reverses: started.id, existing });
         return false;
       }
-      if (isOurs && (request.type === 'continue' || request.type === 'commit')) {
+      if (isOurs && ['continue', 'skip', 'commit'].includes(request.type)) {
         // Undo should reverse the whole merge or rebase, not only its last step.
         await this.points.extend(started, before.refs, after);
         return after.inProgress === null;
       }
     }
 
-    const reversible = before.inProgress === null && before.indexTree !== null;
+    // A file that’s too large for restore points is safe in the stash, but undo would delete that.
+    const hidesFiles = request.type === 'stash' && before.skipped.some((path) => !after.skipped.includes(path));
+    const reversible = before.inProgress === null && before.indexTree !== null && !hidesFiles;
     await this.points.save({ kind: reversible ? 'operation' : 'snapshot', label, before, after, existing });
     return reversible;
   }
@@ -254,13 +348,15 @@ export class OperationService {
     const { point, now } = reversal;
     await applyReversal(this.repo, reversal);
     await this.points.save({
-      kind: now.inProgress === null ? 'undo' : 'snapshot',
-      label: point.label,
+      // Redo can’t bring back a merge or rebase that stopped halfway.
+      ...(now.inProgress === null
+        ? { kind: 'undo', label: point.label }
+        : { kind: 'snapshot', label: `Undo ${point.label}` }),
       before: now,
       after: await this.capture(),
       reverses: point.id,
     });
-    return { status: 'done', message: `Undid “${point.label}”.`, undoable: false };
+    return { status: 'done', message: `Undid: ${point.label}`, undoable: false };
   }
 
   private async redo(reversal: Reversal): Promise<OperationResult> {
@@ -268,8 +364,14 @@ export class OperationService {
     await applyReversal(this.repo, reversal);
     // Without the undo, the action it reversed counts as done again.
     await this.points.remove([point.id]);
-    return { status: 'done', message: `Redid “${point.label}”.`, undoable: true };
+    return { status: 'done', message: `Redid: ${point.label}`, undoable: true };
   }
+}
+
+/** Leaves out commits that another one in the list builds on. */
+function newestOfEachLine(commits: CommitSummary[]): CommitSummary[] {
+  const parents = new Set(commits.flatMap((commit) => commit.parents));
+  return commits.filter((commit) => !parents.has(commit.oid));
 }
 
 function failed(message: string, suggestion?: string, details?: string): OperationResult {

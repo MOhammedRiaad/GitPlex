@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlanContext } from '../../src/core/operations/context';
-import { type PlannableRequest, planOperation, refArgument, splitRemoteBranch } from '../../src/core/operations/planner';
+import { type PlannableRequest, planOperation } from '../../src/core/operations/planner';
+import { refArgument, splitRemoteBranch } from '../../src/core/operations/planning';
 import type { InProgressKind } from '../../src/shared/types';
 import { commit, context, local, OID, remote, repoState, tag } from '../helpers/state';
 
@@ -393,7 +394,7 @@ describe('when an action stopped halfway', () => {
     ['cherry-pick', 'git cherry-pick --continue', 'git cherry-pick --abort'],
     ['revert', 'git revert --continue', 'git revert --abort'],
   ] as const)('continues or aborts a %s', (inProgress, next, stop) => {
-    expect(commands({ type: 'continue' }, context({ inProgress }))).toEqual([next]);
+    expect(commands({ type: 'continue' }, context({ inProgress, staged: edited }))).toEqual([next]);
     expect(commands({ type: 'abort' }, context({ inProgress }))).toEqual([stop]);
   });
 

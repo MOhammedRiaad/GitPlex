@@ -14,10 +14,13 @@ import {
   parseLog,
   parseNameStatus,
   parseRefs,
+  parseStashes,
   parseStatus,
   type ParsedStatus,
   REF_FORMAT,
+  STASH_FORMAT,
   STATUS_ARGS,
+  type StoredStash,
   versionAtLeast,
 } from './parsers';
 import type { GitRunner, RunOptions, RunResult } from './runner';
@@ -99,11 +102,7 @@ export class Repository {
   }
 
   async inProgress(): Promise<InProgressKind | null> {
-    const has = (name: string) =>
-      access(join(this.gitDir, name)).then(
-        () => true,
-        () => false,
-      );
+    const has = (name: string) => exists(join(this.gitDir, name));
     // A rebase can also leave CHERRY_PICK_HEAD behind, so look for it first.
     if (await has('rebase-merge')) return 'rebase';
     if ((await has('rebase-apply')) && !(await has('rebase-apply/applying'))) return 'rebase';
@@ -111,6 +110,44 @@ export class Repository {
     if (await has('CHERRY_PICK_HEAD')) return 'cherry-pick';
     if (await has('REVERT_HEAD')) return 'revert';
     return null;
+  }
+
+  /** Newest first. */
+  async stashes(): Promise<StoredStash[]> {
+    // Most repositories have none, and looking for the file is much cheaper than starting Git.
+    const [log, reftable] = await Promise.all(['logs/refs/stash', 'reftable'].map((name) => exists(join(this.commonDir, name))));
+    if (!log && !reftable) return [];
+    const { stdout } = await this.read(['log', '-g', '-z', `--format=${STASH_FORMAT}`, 'refs/stash', '--'], {
+      okCodes: [0, 128],
+    });
+    return parseStashes(stdout);
+  }
+
+  /** Paths in a stash, including files Git wasn’t tracking yet. */
+  async stashFiles(oid: string): Promise<string[]> {
+    const parents = (await this.find(oid))?.parents ?? [];
+    const [changed, untracked] = await Promise.all([
+      this.read(['diff-tree', '-r', '-z', '--name-only', '--no-renames', `${oid}^1`, oid]),
+      parents[2] ? this.read(['ls-tree', '-r', '-z', '--name-only', parents[2]]) : null,
+    ]);
+    return [...changed.stdout.split('\0'), ...(untracked?.stdout.split('\0') ?? [])].filter(Boolean);
+  }
+
+  /** How far a rebase is, or null when Git doesn’t say. */
+  async rebaseStep(): Promise<{ current: number; total: number } | null> {
+    const read = (name: string) => readFile(join(this.gitDir, name), 'utf8').then(Number, () => 0);
+    const [current, total] = await Promise.all([read('rebase-merge/msgnum'), read('rebase-merge/end')]);
+    return current > 0 && total > 0 ? { current, total } : null;
+  }
+
+  /** Commits that only Git’s log of past positions still knows, newest first. */
+  async lostCommits(stashes: readonly string[], limit = 200): Promise<CommitSummary[]> {
+    const reachable = ['--branches', '--tags', '--remotes', 'HEAD', ...stashes];
+    const { stdout, code } = await this.read(
+      ['log', '-z', `--format=${LOG_FORMAT}`, `--max-count=${limit}`, '--reflog', '--not', ...reachable, '--'],
+      { okCodes: [0, 128] },
+    );
+    return code === 0 ? parseLog(stdout) : [];
   }
 
   /** History of every branch, tag and HEAD, children before parents. */
@@ -213,6 +250,29 @@ export class Repository {
     return code === 0 ? [] : [...new Set(stdout.split('\0').slice(1).filter(Boolean))];
   }
 
+  /**
+   * What happens when the change from `base` to `theirs` is applied on top of `ours`, or null when
+   * this Git version can’t tell.
+   */
+  async predictPick(
+    ours: string,
+    theirs: string,
+    base: string,
+  ): Promise<{ conflicts: string[]; changesNothing: boolean } | null> {
+    if (!this.supports(2, 40)) return null;
+    const args = ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', `--merge-base=${base}`, ours, theirs];
+    const [merged, tree] = await Promise.all([
+      this.read(args, { okCodes: [0, 1, 128] }),
+      this.read(['rev-parse', `${ours}^{tree}`]),
+    ]);
+    if (merged.code === 128) return null;
+    const [result, ...conflicts] = merged.stdout.split('\0').filter(Boolean);
+    return {
+      conflicts: merged.code === 0 ? [] : [...new Set(conflicts)],
+      changesNothing: merged.code === 0 && result === tree.stdout.trim(),
+    };
+  }
+
   /** Of these files, the ones that still contain conflict markers. */
   async withConflictMarkers(paths: readonly string[]): Promise<string[]> {
     const checks = await Promise.all(
@@ -231,4 +291,11 @@ export class Repository {
     });
     return stdout;
   }
+}
+
+function exists(path: string): Promise<boolean> {
+  return access(path).then(
+    () => true,
+    () => false,
+  );
 }

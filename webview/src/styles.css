@@ -601,6 +601,73 @@ summary {
   font-weight: normal;
 }
 
+/* Conflicts: one block per file, because each needs a decision. */
+
+.conflict-list {
+  display: grid;
+  gap: 8px;
+}
+
+.conflict {
+  display: grid;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  border: 1px solid var(--vscode-contrastBorder, color-mix(in srgb, var(--vscode-charts-red) 40%, transparent));
+  border-radius: var(--radius);
+}
+
+.conflict-file,
+.recover-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.conflict-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 6px;
+}
+
+.conflict-choices button {
+  min-width: 0;
+}
+
+/* Recover */
+
+.summary-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+.recover,
+.recover-entry {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.recover-entry {
+  padding: 4px 0 8px 14px;
+}
+
+.recover-list summary {
+  overflow: hidden;
+  padding-block: 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recover-list summary .row-detail {
+  padding-inline-start: 8px;
+}
+
+.recover-file {
+  min-height: 24px;
+}
+
 /* Out of sight but still reachable with the keyboard and by screen readers. */
 .row-actions {
   position: absolute;
@@ -826,6 +893,10 @@ summary {
   --message-tone: var(--vscode-charts-yellow);
 }
 
+.message-info {
+  --message-tone: var(--accent);
+}
+
 .message-error {
   --message-tone: var(--vscode-charts-red);
 }
@@ -850,6 +921,77 @@ summary {
 
 .plan-commit .git-icon {
   margin-top: 1px;
+}
+
+.plan-todo {
+  margin: 0;
+  max-height: 12em;
+  overflow: auto;
+  padding: 6px 8px;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.95em;
+  background: var(--vscode-textCodeBlock-background);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+}
+
+.rebase-list {
+  display: grid;
+  gap: 4px;
+  max-height: 45vh;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.rebase-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 235px);
+  align-items: center;
+  gap: 4px 8px;
+  padding: 3px 6px 3px 2px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+}
+
+.rebase-row textarea {
+  grid-column: 2 / -1;
+}
+
+.rebase-move {
+  display: flex;
+}
+
+.rebase-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Combined commits move closer to the one below, which they become part of. */
+:is(.action-fixup, .action-squash) {
+  margin: 0 0 -4px 20px;
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.action-drop {
+  background: none;
+}
+
+.action-drop .rebase-subject {
+  color: var(--vscode-descriptionForeground);
+  text-decoration: line-through;
+}
+
+@media (width < 480px) {
+  .rebase-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .rebase-row select {
+    grid-column: 2;
+  }
 }
 
 .plan-steps {

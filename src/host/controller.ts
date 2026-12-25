@@ -162,6 +162,8 @@ export class Controller {
       getState: async () => this.view,
       getLog: ({ limit }) => this.session().repository.log(limit),
       getCommit: ({ oid }) => this.session().repository.commit(oid),
+      getRecovery: () => this.session().service.recovery(),
+      getRecoveryFiles: ({ entry }) => this.session().service.recoveryFiles(entry),
       plan: ({ operation }) => this.session().service.plan(operation, this.editor.settings()),
       execute: ({ operation, fingerprint }) => this.execute(operation, fingerprint),
       openDiff: async (target) => done(this.editor.openDiff(this.session().repository, target)),

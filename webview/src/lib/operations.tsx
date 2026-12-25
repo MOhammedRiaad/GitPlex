@@ -1,13 +1,16 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { OperationPlan, OperationRequest, OperationResult } from '../../../src/shared/types';
+import type { CommitSummary, OperationPlan, OperationRequest, OperationResult } from '../../../src/shared/types';
 import { OperationDialog } from '../components/OperationDialog';
 import { type Notice, Notices } from '../components/Notices';
 import { HostError } from './client';
 import { useClient } from './host';
 
 interface Operations {
-  /** Starts an action: shows its form or preview when it needs one, otherwise runs it. */
-  start(operation: OperationRequest): Promise<OperationResult | null>;
+  /**
+   * Starts an action: shows its form or preview when it needs one, otherwise runs it. A form that
+   * lists commits needs their details in `commits`.
+   */
+  start(operation: OperationRequest, commits?: readonly CommitSummary[]): Promise<OperationResult | null>;
   busy: boolean;
 }
 
@@ -21,12 +24,13 @@ export function useOperations(): Operations {
 
 /** Actions that have choices to make, so they always open the dialog. */
 export function hasForm(operation: OperationRequest): boolean {
-  return ['createBranch', 'renameBranch', 'merge', 'pull'].includes(operation.type);
+  return ['createBranch', 'renameBranch', 'merge', 'pull', 'stash', 'applyStash', 'rebase'].includes(operation.type);
 }
 
 interface OpenDialog {
   operation: OperationRequest;
   plan: OperationPlan | null;
+  commits: readonly CommitSummary[];
   /** Set when the repository changed while the user was reading. */
   outdated: boolean;
   finish(result: OperationResult | null): void;
@@ -87,14 +91,18 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
   );
 
   const open = useCallback(
-    (operation: OperationRequest, plan: OperationPlan | null, outdated = false) =>
-      new Promise<OperationResult | null>((finish) => setDialog({ operation, plan, outdated, finish })),
+    (
+      operation: OperationRequest,
+      plan: OperationPlan | null,
+      { outdated = false, commits = [] }: { outdated?: boolean; commits?: readonly CommitSummary[] } = {},
+    ) =>
+      new Promise<OperationResult | null>((finish) => setDialog({ operation, plan, commits, outdated, finish })),
     [],
   );
 
   const start = useCallback(
-    async (operation: OperationRequest): Promise<OperationResult | null> => {
-      if (hasForm(operation)) return open(operation, null);
+    async (operation: OperationRequest, commits?: readonly CommitSummary[]): Promise<OperationResult | null> => {
+      if (hasForm(operation)) return open(operation, null, commits ? { commits } : {});
       try {
         const planned = await client.request('plan', { operation });
         if (!planned.ok) {
@@ -103,7 +111,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
         }
         if (planned.needsConfirm) return await open(operation, planned.plan);
         const result = await run(operation, planned.plan);
-        return result?.status === 'changed' ? await open(operation, result.plan, true) : result;
+        return result?.status === 'changed' ? await open(operation, result.plan, { outdated: true }) : result;
       } catch (error) {
         reportError(error);
         return null;
@@ -140,6 +148,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
           key={JSON.stringify(dialog.operation)}
           operation={dialog.operation}
           plan={dialog.plan}
+          commits={dialog.commits}
           outdated={dialog.outdated}
           expert={expert}
           busy={running > 0}

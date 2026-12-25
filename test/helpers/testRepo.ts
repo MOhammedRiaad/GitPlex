@@ -133,6 +133,7 @@ export class TestRepo {
     const parts = await Promise.all([
       this.git('for-each-ref', '--format=%(refname) %(objectname) %(upstream)', 'refs/heads', 'refs/tags'),
       this.git('ls-files', '--stage'),
+      this.git('stash', 'list', '--format=%H %gs'),
       this.git('status', '--porcelain=v2', '--branch', '--untracked-files=all'),
       this.fileContents(),
     ]);

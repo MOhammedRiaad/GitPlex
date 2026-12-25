@@ -6,6 +6,7 @@ import {
   parseNameStatus,
   parseRawDiff,
   parseRefs,
+  parseStashes,
   parseStatus,
   versionAtLeast,
 } from '../../src/core/git/parsers';
@@ -14,6 +15,42 @@ const z = (...records: string[]) => records.map((record) => record + '\0').join(
 const HASH = 'a'.repeat(40);
 const ordinary = (xy: string, path: string, sub = 'N...') =>
   `1 ${xy} ${sub} 100644 100644 100644 ${HASH} ${HASH} ${path}`;
+
+const OID1 = '1'.repeat(40);
+const OID2 = '2'.repeat(40);
+
+describe('parseStashes', () => {
+  it('reads names and branches, and keeps the original text', () => {
+    const output = [OID1, '1700000000', 'On feature/a: Fix: the cart', OID2, '1700000001', 'WIP on main: 1a2b3c4 Subject', ''];
+    expect(parseStashes(output.join('\0'))).toEqual([
+      { oid: OID1, date: 1700000000, message: 'On feature/a: Fix: the cart', branch: 'feature/a', name: 'Fix: the cart' },
+      { oid: OID2, date: 1700000001, message: 'WIP on main: 1a2b3c4 Subject', branch: 'main', name: null },
+    ]);
+  });
+
+  it('copes with a detached HEAD, custom text and nothing at all', () => {
+    const only = (message: string) => parseStashes([OID1, '1', message, ''].join('\0'))[0];
+    expect(only('WIP on (no branch): 1a2b3c4 Subject')).toMatchObject({ branch: null, name: null });
+    expect(only('made by a script')).toMatchObject({ branch: null, name: 'made by a script' });
+    expect(only('')).toMatchObject({ branch: null, name: null });
+    expect(parseStashes('')).toEqual([]);
+  });
+});
+
+describe('conflict kinds', () => {
+  it.each([
+    ['UU', 'both-changed'],
+    ['AA', 'both-added'],
+    ['DD', 'both-deleted'],
+    ['AU', 'added-here'],
+    ['UA', 'added-there'],
+    ['DU', 'deleted-here'],
+    ['UD', 'deleted-there'],
+  ])('reads %s as %s', (code, conflict) => {
+    const record = `u ${code} N... 100644 100644 100644 100644 ${OID1} ${OID1} ${OID1} my file.txt\0`;
+    expect(parseStatus(record).conflicted).toEqual([{ path: 'my file.txt', kind: 'conflicted', conflict }]);
+  });
+});
 
 describe('parseStatus', () => {
   it('reads the branch, upstream and distance', () => {

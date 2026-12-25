@@ -2,6 +2,7 @@ import { type CSSProperties, type KeyboardEvent, useEffect, useLayoutEffect, use
 import { type GraphRow, layoutGraph } from '../../../src/shared/graph';
 import type { CommitSummary, LogPage, Mode, Ref, RepoState } from '../../../src/shared/types';
 import { fullDate, plural, timeAgo } from '../lib/format';
+import { ancestors, lineBetween } from '../lib/history';
 import { useClient } from '../lib/host';
 import { laneColor } from '../lib/lanes';
 import { Avatar } from './Avatar';
@@ -13,6 +14,8 @@ const LANE = 15;
 const MAX_LANES = 12;
 const PAGE = 300;
 const OVERSCAN = 10;
+/** More would be hard to edit in a list. */
+const MAX_EDITABLE = 100;
 const laneX = (lane: number) => LANE / 2 + 3 + Math.min(lane, MAX_LANES) * LANE;
 
 export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
@@ -49,6 +52,12 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
     [commits, query],
   );
   const selectedCommit = commits?.some((commit) => commit.oid === selected) ? selected : null;
+
+  const history = useMemo(() => ancestors(commits ?? [], repo.head.oid), [commits, repo.head.oid]);
+  const editable = useMemo(
+    () => (commits && selectedCommit ? lineBetween(commits, repo.head.oid, selectedCommit) : null),
+    [commits, repo.head.oid, selectedCommit],
+  );
 
   const nextMatch = (backwards: boolean) => {
     if (!matches || matches.length === 0) return;
@@ -106,6 +115,8 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             refs={refs.get(selectedCommit) ?? []}
             expert={mode === 'expert'}
             lane={layout.rows[commits.findIndex((commit) => commit.oid === selectedCommit)]!.color}
+            inHistory={history.has(selectedCommit)}
+            editable={editable && editable.length <= MAX_EDITABLE ? editable : null}
             onClose={() => setSelected(null)}
           />
         )}

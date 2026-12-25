@@ -13,6 +13,8 @@ const paths = z.array(path).min(1);
 const revision = z.string().min(1).max(1000).refine((value) => !value.startsWith('-') && !value.includes('\0'));
 const oid = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
+const entry = z.string().regex(/^\d{1,20}$/);
+
 export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('stage'), paths }),
   z.strictObject({ type: z.literal('unstage'), paths }),
@@ -37,10 +39,31 @@ export const operationSchema = z.discriminatedUnion('type', [
     strategy: z.enum(['auto', 'no-ff', 'ff-only', 'squash']),
   }),
   z.strictObject({ type: z.literal('revert'), commit: oid }),
+  z.strictObject({ type: z.literal('cherryPick'), commit: oid }),
+  z.strictObject({
+    type: z.literal('rebase'),
+    base: oid.nullable(),
+    items: z
+      .array(
+        z.strictObject({
+          commit: oid,
+          action: z.enum(['pick', 'reword', 'squash', 'fixup', 'drop']),
+          message: text.optional(),
+        }),
+      )
+      .min(1)
+      .max(200),
+  }),
+  z.strictObject({ type: z.literal('stash'), message: text, untracked: z.boolean() }),
+  z.strictObject({ type: z.literal('applyStash'), stash: oid, keep: z.boolean() }),
+  z.strictObject({ type: z.literal('dropStash'), stash: oid }),
+  z.strictObject({ type: z.literal('resolve'), paths, side: z.enum(['ours', 'theirs']) }),
+  z.strictObject({ type: z.literal('restoreFiles'), entry, paths }),
   z.strictObject({ type: z.literal('fetch'), prune: z.boolean() }),
   z.strictObject({ type: z.literal('pull'), strategy: z.enum(['merge', 'rebase', 'ff-only']) }),
   z.strictObject({ type: z.literal('push'), force: z.boolean(), remote: revision.optional() }),
   z.strictObject({ type: z.literal('continue') }),
+  z.strictObject({ type: z.literal('skip') }),
   z.strictObject({ type: z.literal('abort') }),
   z.strictObject({ type: z.literal('undo') }),
   z.strictObject({ type: z.literal('redo') }),
@@ -54,6 +77,8 @@ const messageSchema = z.discriminatedUnion('method', [
   request('getState', empty),
   request('getLog', z.strictObject({ limit: z.number().int().min(1).max(100_000) })),
   request('getCommit', z.strictObject({ oid })),
+  request('getRecovery', empty),
+  request('getRecoveryFiles', z.strictObject({ entry })),
   request('plan', z.strictObject({ operation: operationSchema })),
   request('execute', z.strictObject({ operation: operationSchema, fingerprint: z.string().max(100) })),
   request(

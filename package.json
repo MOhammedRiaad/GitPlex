@@ -81,6 +81,12 @@
         "icon": "$(redo)"
       },
       {
+        "command": "gitUi.stash",
+        "title": "Stash Changes",
+        "category": "Git UI",
+        "icon": "$(archive)"
+      },
+      {
         "command": "gitUi.selectRepository",
         "title": "Select Repository",
         "category": "Git UI",

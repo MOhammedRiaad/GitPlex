@@ -18,7 +18,19 @@ export interface FileChange {
   origPath?: string;
   kind: FileChangeKind;
   submodule?: boolean;
+  /** For conflicted files, what each side did. */
+  conflict?: ConflictKind;
 }
+
+/** “Here” is the version you’re on, and “there” the one coming in. */
+export type ConflictKind =
+  | 'both-changed'
+  | 'both-added'
+  | 'both-deleted'
+  | 'added-here'
+  | 'added-there'
+  | 'deleted-here'
+  | 'deleted-there';
 
 export type InProgressKind = 'merge' | 'rebase' | 'cherry-pick' | 'revert';
 
@@ -75,6 +87,24 @@ export interface UndoEntry {
   time: number;
 }
 
+export interface Stash {
+  /** Stays the same while the position in the list changes. */
+  oid: string;
+  /** What the user called it, or null when they didn’t name it. */
+  name: string | null;
+  branch: string | null;
+  /** Unix seconds. */
+  date: number;
+}
+
+/** Names for the two sides of a conflict, so that nobody has to know what “ours” and “theirs” mean. */
+export interface ConflictSides {
+  ours: string;
+  theirs: string;
+  /** How far a rebase is, counting from 1. */
+  step?: { current: number; total: number };
+}
+
 export interface RepoState {
   root: string;
   name: string;
@@ -85,6 +115,10 @@ export interface RepoState {
   refs: Ref[];
   remotes: string[];
   inProgress: InProgressKind | null;
+  /** Set while something is in progress or files have conflicts. */
+  sides: ConflictSides | null;
+  /** Newest first. */
+  stashes: Stash[];
   undo: UndoEntry | null;
   redo: UndoEntry | null;
 }
@@ -92,6 +126,30 @@ export interface RepoState {
 export interface LogPage {
   commits: CommitSummary[];
   hasMore: boolean;
+}
+
+/** One recorded action. Files and branches can be brought back to how they were before it. */
+export interface RecoveryEntry extends UndoEntry {
+  undone: boolean;
+  /** What was checked out before the action. */
+  branch: string | null;
+  commit: string | null;
+}
+
+export interface Recovery {
+  /** Newest first. */
+  entries: RecoveryEntry[];
+  /** Commits that no branch or tag holds anymore. Only the newest of each line. */
+  lost: CommitSummary[];
+}
+
+export type RebaseAction = 'pick' | 'reword' | 'squash' | 'fixup' | 'drop';
+
+export interface RebaseItem {
+  commit: string;
+  action: RebaseAction;
+  /** The new message, for `reword`. */
+  message?: string;
 }
 
 export type MergeStrategy = 'auto' | 'no-ff' | 'ff-only' | 'squash';
@@ -111,10 +169,20 @@ export type OperationRequest =
   | { type: 'deleteBranch'; branch: string; force: boolean }
   | { type: 'merge'; source: string; strategy: MergeStrategy }
   | { type: 'revert'; commit: string }
+  | { type: 'cherryPick'; commit: string }
+  /** Rewrites every commit after `base`, or the whole branch when it’s null. Oldest first. */
+  | { type: 'rebase'; base: string | null; items: RebaseItem[] }
+  | { type: 'stash'; message: string; untracked: boolean }
+  | { type: 'applyStash'; stash: string; keep: boolean }
+  | { type: 'dropStash'; stash: string }
+  | { type: 'resolve'; paths: string[]; side: 'ours' | 'theirs' }
+  /** Brings back files as they were before a recorded action. */
+  | { type: 'restoreFiles'; entry: string; paths: string[] }
   | { type: 'fetch'; prune: boolean }
   | { type: 'pull'; strategy: PullStrategy }
   | { type: 'push'; force: boolean; remote?: string }
   | { type: 'continue' }
+  | { type: 'skip' }
   | { type: 'abort' }
   | { type: 'undo' }
   | { type: 'redo' };
@@ -148,6 +216,8 @@ export interface OperationPlan {
   commits?: { heading: string; items: CommitSummary[]; total: number };
   /** Files worth listing next to the plan, with a heading that says why. */
   files?: { heading: string; paths: string[] };
+  /** The instructions Git gets for a rebase, oldest commit first. */
+  todo?: string[];
   undo: { available: boolean; note: string };
   confirmLabel: string;
   /** Changes whenever the plan or the state it relies on changes. */

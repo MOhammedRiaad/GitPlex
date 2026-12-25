@@ -1,11 +1,15 @@
-import type { CommitSummary, OperationRequest, Ref, RepoState } from '../../shared/types';
+import type { CommitSummary, FileChange, OperationRequest, Ref, RepoState } from '../../shared/types';
 import type { Repository } from '../git/repository';
+import { firstRewritten } from './rebaseRange';
 import { splitBySize, untrackedPaths } from '../undo/moment';
 
 export interface CommitList {
   items: CommitSummary[];
   total: number;
 }
+
+/** More than anyone edits by hand, and the limit for requests from the interface. */
+export const MAX_REBASE = 200;
 
 export const NO_COMMITS: CommitList = { items: [], total: 0 };
 
@@ -27,6 +31,15 @@ export interface PlanContext {
   orphans: CommitList;
   /** Untracked files a restore point can’t include. */
   unrecoverable: string[];
+  /** What happens when a copied commit or a stash is applied, or null when unknown. */
+  pick: { conflicts: string[]; changesNothing: boolean } | null;
+  stashFiles: string[];
+  /** Commits a rebase would rewrite, oldest first. */
+  range: CommitSummary[];
+  /** Whether a remote branch has any of the commits that get rewritten. */
+  rewritesPublished: boolean;
+  /** The recorded action to bring files back from. */
+  recovery: { label: string; tree: string; files: FileChange[] } | null;
   /** Conflicted files that still have conflict markers in them. */
   markers: string[];
 }
@@ -42,6 +55,11 @@ export function emptyContext(state: RepoState): PlanContext {
     predictedConflicts: null,
     orphans: NO_COMMITS,
     unrecoverable: [],
+    pick: null,
+    stashFiles: [],
+    range: [],
+    rewritesPublished: false,
+    recovery: null,
     markers: [],
   };
 }
@@ -94,9 +112,36 @@ export async function buildContext(
         context.orphans = await repo.commits([head, '--not', '--branches', '--tags', '--remotes']);
       }
       break;
+    case 'cherryPick':
+      if (head && summary && !context.target!.inHead) {
+        // The first commit of a repository has no parent to compare with.
+        context.pick = summary.parents[0] ? await repo.predictPick(head, summary.oid, summary.parents[0]) : null;
+      }
+      break;
+    case 'applyStash':
+    case 'dropStash': {
+      const { stash } = request;
+      if (!head || !state.stashes.some(({ oid }) => oid === stash)) break;
+      [context.stashFiles, context.pick] = await Promise.all([
+        repo.stashFiles(stash),
+        request.type === 'applyStash' ? repo.predictPick(head, stash, `${stash}^1`) : null,
+      ]);
+      break;
+    }
+    case 'rebase': {
+      if (!head) break;
+      const { items } = await repo.commits([head, ...(request.base ? [`^${request.base}`] : [])], MAX_REBASE + 1);
+      context.range = items.reverse();
+      const first = firstRewritten(request.items, context.range);
+      const oldest = context.range[first];
+      context.rewritesPublished = oldest !== undefined && (await repo.isPublished(oldest.oid));
+      break;
+    }
+    case 'stash':
     case 'discard':
       context.unrecoverable = (await splitBySize(repo, untrackedPaths(state.unstaged), maxFileSize)).skipped;
       break;
+    case 'resolve':
     case 'stage': {
       const requested = new Set(request.paths);
       context.markers = await repo.withConflictMarkers(
@@ -122,6 +167,7 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
     case 'createBranch':
       return request.startPoint ?? state.head.oid;
     case 'revert':
+    case 'cherryPick':
     case 'checkoutCommit':
       return request.commit;
     default:

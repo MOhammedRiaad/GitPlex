@@ -75,6 +75,30 @@ export const GIT_ICONS = {
       <circle cx={12} cy={8} r={2.5} className="accent" />
     </>
   ),
+  // A solid commit and its copy on another line.
+  'copy-commit': (
+    <>
+      <path d="M4 5v8.5M6.5 3h3.2M8.2 1.2L10 3 8.2 4.8" />
+      {dot(4, 3)}
+      <circle cx={12.5} cy={3} r={2} className="accent" />
+      <path d="M12.5 5v8.5" />
+    </>
+  ),
+  'edit-commits': (
+    <>
+      <path d="M4 5v1.2M4 9.8V11" />
+      {dot(4, 3)}
+      {dot(4, 8, true)}
+      {dot(4, 13)}
+      <path d="M11.5 3v10M9.5 5l2-2 2 2M9.5 11l2 2 2-2" />
+    </>
+  ),
+  // A tray with something going in.
+  stash: (
+    <>
+      <path d="M2 9v4.5h12V9M8 1.5v7.3M5.2 6L8 8.8 10.8 6" />
+    </>
+  ),
   undo: <path d="M6 3L3 6l3 3M3 6h6.2a3.7 3.7 0 010 7.4H6" />,
   redo: <path d="M10 3l3 3-3 3M13 6H6.8a3.7 3.7 0 000 7.4H10" />,
   // A crossed-out page. It must not look like undo, because it does the opposite of keeping work.

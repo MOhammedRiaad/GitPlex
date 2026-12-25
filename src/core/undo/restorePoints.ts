@@ -1,6 +1,6 @@
 import type { InProgressKind, UndoEntry } from '../../shared/types';
 import type { Repository } from '../git/repository';
-import { type BranchSetting, type Moment, runInternal } from './moment';
+import { type BranchSetting, type Moment, runInternal, type StashRef } from './moment';
 
 /** Kept per worktree and never pushed or fetched. */
 export const RESTORE_REF_PREFIX = 'refs/worktree/git-ui/';
@@ -37,6 +37,8 @@ interface Metadata {
   refs: RefChange[];
   /** Settings of the branches in `refs`, as they were before. */
   settings: BranchSetting[];
+  /** The whole list on each side, when the action changed it. */
+  stashes?: { before: StashRef[]; after: StashRef[] };
   trees: PointTrees;
 }
 
@@ -67,8 +69,13 @@ export function sameMoment(a: Moment, b: Moment): boolean {
     a.inProgress === b.inProgress &&
     a.indexTree === b.indexTree &&
     a.worktreeTree === b.worktreeTree &&
+    sameStashes(a.stashes, b.stashes) &&
     diffRefs(a.refs, b.refs).length === 0
   );
+}
+
+export function sameStashes(a: readonly StashRef[], b: readonly StashRef[]): boolean {
+  return a.length === b.length && a.every((stash, index) => stash.oid === b[index]!.oid);
 }
 
 export function diffRefs(before: Map<string, string>, after: Map<string, string>): RefChange[] {
@@ -81,7 +88,7 @@ export function diffRefs(before: Map<string, string>, after: Map<string, string>
   return changes.sort((a, b) => (a.ref < b.ref ? -1 : 1));
 }
 
-function notUndone(points: readonly RestorePoint[]): RestorePoint[] {
+export function notUndone(points: readonly RestorePoint[]): RestorePoint[] {
   const undone = new Set(points.map((point) => point.reverses));
   return points.filter((point) => !undone.has(point.id));
 }
@@ -154,6 +161,9 @@ export class RestorePointStore {
       after: pickStored(after),
       refs,
       settings: before.settings.filter(([branch]) => branches.has(branch)),
+      ...(sameStashes(before.stashes, after.stashes)
+        ? {}
+        : { stashes: { before: before.stashes, after: after.stashes } }),
       trees: {
         beforeWorktree: before.worktreeTree,
         beforeIndex: before.indexTree,
@@ -196,10 +206,14 @@ export class RestorePointStore {
 
     // Parents keep every commit that undo or redo may need safe from Git’s cleanup.
     const branches = metadata.refs.filter((change) => change.ref.startsWith('refs/heads/'));
+    const stashes = metadata.stashes ? [...metadata.stashes.before, ...metadata.stashes.after] : [];
     const parents = new Set(
-      [metadata.before.headOid, metadata.after.headOid, ...branches.flatMap((c) => [c.before, c.after])].filter(
-        (oid): oid is string => oid !== null,
-      ),
+      [
+        metadata.before.headOid,
+        metadata.after.headOid,
+        ...branches.flatMap((change) => [change.before, change.after]),
+        ...stashes.map((stash) => stash.oid),
+      ].filter((oid): oid is string => oid !== null),
     );
     const { stdout } = await runInternal(this.repo, ['commit-tree', tree, ...[...parents].flatMap((oid) => ['-p', oid])], {
       stdin: JSON.stringify(metadata),

@@ -1,4 +1,4 @@
-import type { CommitSummary, FileChange, FileChangeKind, HeadState, Ref } from '../../shared/types';
+import type { CommitSummary, ConflictKind, FileChange, FileChangeKind, HeadState, Ref, Stash } from '../../shared/types';
 
 const NUL = '\0';
 
@@ -63,9 +63,12 @@ export function parseStatus(output: string): ParsedStatus {
         add(unstaged, xy[1]!);
         break;
       }
-      case 'u':
-        conflicted.push({ path: record.split(' ').slice(10).join(' '), kind: 'conflicted' });
+      case 'u': {
+        const fields = record.split(' ');
+        const conflict = CONFLICTS[fields[1]!] ?? 'both-changed';
+        conflicted.push({ path: fields.slice(10).join(' '), kind: 'conflicted', conflict });
         break;
+      }
       case '?':
         unstaged.push({ path: record.slice(2), kind: 'untracked' });
         break;
@@ -75,6 +78,16 @@ export function parseStatus(output: string): ParsedStatus {
   head.upstreamGone = head.upstream !== null && head.oid !== null && !sawAheadBehind;
   return { head, staged, unstaged, conflicted };
 }
+
+const CONFLICTS: Record<string, ConflictKind> = {
+  UU: 'both-changed',
+  AA: 'both-added',
+  DD: 'both-deleted',
+  AU: 'added-here',
+  UA: 'added-there',
+  DU: 'deleted-here',
+  UD: 'deleted-there',
+};
 
 function kindFromCode(code: string): FileChangeKind {
   switch (code) {
@@ -173,6 +186,28 @@ export function parseLog(output: string): CommitSummary[] {
     });
   }
   return commits;
+}
+
+/** A stash with the text Git stores for it, which is needed to put it back exactly. */
+export interface StoredStash extends Stash {
+  message: string;
+}
+
+export const STASH_FORMAT = '%H%x00%ct%x00%gs';
+
+/** Parses `git log -g -z --format=STASH_FORMAT refs/stash`. */
+export function parseStashes(output: string): StoredStash[] {
+  const fields = output.split(NUL);
+  const stashes: StoredStash[] = [];
+  for (let i = 0; i + 3 <= fields.length; i += 3) {
+    const [oid, date, message] = fields.slice(i, i + 3) as [string, string, string];
+    // Git writes “WIP on main: 1a2b3c4 Subject” without a name, and “On main: Name” with one.
+    const match = /^(WIP on|On) (.+?): (.*)$/s.exec(message);
+    const branch = match && match[2] !== '(no branch)' ? match[2]! : null;
+    const name = match ? (match[1] === 'On' ? match[3]! : null) : message;
+    stashes.push({ oid, date: Number(date), message, branch, name: name || null });
+  }
+  return stashes;
 }
 
 /** Parses `--name-status -z` output. */

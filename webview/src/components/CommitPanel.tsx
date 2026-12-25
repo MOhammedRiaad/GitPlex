@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CommitDetails, Ref, RepoState } from '../../../src/shared/types';
+import type { CommitDetails, CommitSummary, Ref, RepoState } from '../../../src/shared/types';
 import { fullDate, plural } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
@@ -15,6 +15,8 @@ export function CommitPanel({
   refs,
   expert,
   lane,
+  inHistory,
+  editable,
   onClose,
 }: {
   oid: string;
@@ -23,6 +25,10 @@ export function CommitPanel({
   expert: boolean;
   /** Color of the lane this commit is on. */
   lane: number;
+  /** Whether the current branch has this commit. */
+  inHistory: boolean;
+  /** This commit and the newer ones, newest first, when they can be edited. */
+  editable: CommitSummary[] | null;
   onClose: () => void;
 }) {
   const client = useClient();
@@ -41,6 +47,15 @@ export function CommitPanel({
     };
   }, [client, oid]);
 
+  const edit = (line: CommitSummary[]) =>
+    void start(
+      {
+        type: 'rebase',
+        base: line.at(-1)!.parents[0] ?? null,
+        items: line.map((item) => ({ commit: item.oid, action: 'pick' as const })).reverse(),
+      },
+      line,
+    );
   const isHead = oid === repo.head.oid;
   const branches = refs.filter((ref) => ref.kind !== 'tag' && !(ref.kind === 'local' && ref.name === repo.head.branch));
   return (
@@ -76,10 +91,28 @@ export function CommitPanel({
               <Icon name="branch" />
               New branch here
             </button>
-            <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'revert', commit: oid })}>
-              <Icon name="revert" />
-              Revert commit
-            </button>
+            {inHistory ? (
+              <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'revert', commit: oid })}>
+                <Icon name="revert" />
+                Revert commit
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => void start({ type: 'cherryPick', commit: oid })}
+              >
+                <Icon name="copy-commit" />
+                Copy to {repo.head.branch ?? 'the current commit'}
+              </button>
+            )}
+            {editable && (
+              <button type="button" className="secondary" disabled={busy} onClick={() => edit(editable)}>
+                <Icon name="edit-commits" />
+                {isHead ? 'Edit commit' : `Edit from here (${editable.length} commits)`}
+              </button>
+            )}
             {isHead && (
               <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'uncommit' })}>
                 <Icon name="undo" />

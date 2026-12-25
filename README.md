@@ -8,7 +8,10 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Do everyday work without the terminal.** Stage, commit, amend, branch, merge, revert, fetch, pull and push.
 - **Preview before anything happens.** The preview lists the commits you'll get, the files likely to conflict, and the exact Git command with an explanation.
 - **Undo.** Git UI takes a restore point before each action on this computer. Undo puts back branches, staged changes and files, including new files that were never committed. Redo works too.
-- **Get through conflicts.** Git UI lists the files that need a decision, warns if conflict markers are left, and lets you finish or abort. A whole merge or rebase can be undone as one action.
+- **Get through conflicts.** Git UI explains what happened to each file and names both sides. Use one side for the whole file, or open it and choose line by line. A whole merge or rebase can be undone as one action.
+- **Put changes aside.** Stash them, bring them back later, and undo either step, even after deleting a stash.
+- **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones, or to copy a commit from another branch.
+- **Recover lost work.** Bring back single files from before any recorded action, and find commits that no branch holds anymore.
 - **Choose your level.** Beginner mode explains each step and previews every action. Expert mode adds more options and previews only the risky ones.
 
 ## Getting started
@@ -17,7 +20,7 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 2. Select the Git UI icon in the activity bar.
 3. Change a file, write a message, and commit.
 
-You need Git 2.25 or newer. Conflict prediction needs Git 2.38 or newer.
+You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for merges, and 2.40 or newer for stashes and copied commits.
 
 ## What undo can't do
 

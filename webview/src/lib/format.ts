@@ -1,4 +1,4 @@
-import type { FileChangeKind, HeadState } from '../../../src/shared/types';
+import type { FileChangeKind, HeadState, Stash } from '../../../src/shared/types';
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 31_536_000],
@@ -24,6 +24,14 @@ export function fullDate(unixSeconds: number): string {
 
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
+}
+
+export function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function stashName({ name, branch }: Stash): string {
+  return name ?? (branch ? `Changes from ${branch}` : 'Unnamed changes');
 }
 
 export function splitPath(path: string): { name: string; folder: string } {
