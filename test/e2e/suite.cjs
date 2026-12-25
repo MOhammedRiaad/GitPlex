@@ -292,6 +292,43 @@ const tests = {
     git('stash', 'pop', '--quiet');
   },
 
+  async 'looks inside a stash and at deleted files, combines commits and goes back'({ ask }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    const dirty = git('status', '--porcelain') !== '';
+    if (dirty) git('stash', 'push', '--quiet', '--include-untracked');
+    const compared = async (name, before, after) => {
+      const tab = await until(`${name} opens`, () => {
+        const active = vscode.window.tabGroups.activeTabGroup.activeTab;
+        return active?.input instanceof vscode.TabInputTextDiff && active.label.startsWith(name) && active;
+      });
+      const text = async (uri) => (await vscode.workspace.openTextDocument(uri)).getText().trim();
+      assert.deepEqual([await text(tab.input.original), await text(tab.input.modified)], [before, after]);
+    };
+    writeFileSync(join(root, 'idea.txt'), 'an idea\n');
+    await performWith(ask, { type: 'stash', message: 'Idea', untracked: true });
+    const stash = git('rev-parse', 'stash@{0}');
+    const [file] = await ask('getStashedFiles', { stash });
+    await ask('openDiff', { path: file.path, commit: file.commit });
+    await compared('idea.txt', '', 'an idea');
+    await performWith(ask, { type: 'takeStashed', stash, paths: ['idea.txt'] });
+    await performWith(ask, { type: 'commit', message: 'Add an idea', amend: false, all: true });
+    const idea = git('rev-parse', 'HEAD');
+    git('rm', '--quiet', 'idea.txt');
+    git('commit', '--quiet', '-m', 'Drop it');
+    const [gone] = (await ask('getDeletedFiles', { query: 'idea' })).files;
+    assert.equal(gone.before, idea);
+    await ask('openDiff', { path: gone.path, commit: gone.commit.oid });
+    await compared('idea.txt', 'an idea', '');
+    await performWith(ask, { type: 'goBack', commit: idea, message: 'Back' });
+    assert.equal(readFileSync(join(root, 'idea.txt'), 'utf8').trim(), 'an idea');
+    await performWith(ask, { type: 'combineCommits', commit: idea, message: 'One idea' });
+    assert.equal(git('log', '-1', '--format=%s %P'), `One idea ${start}`);
+    await performWith(ask, { type: 'dropStash', stash });
+    git('reset', '--quiet', '--hard', start);
+    if (dirty) git('stash', 'pop', '--quiet');
+  },
+
   async 'opens the getting started guide'({ extension }) {
     assert.equal(extension.packageJSON.contributes.walkthroughs[0].id, 'start');
     await vscode.commands.executeCommand('gitUi.openGuide');

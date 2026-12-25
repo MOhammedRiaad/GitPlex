@@ -1,4 +1,4 @@
-import type { FileChangeKind, HeadState, Stash } from '../../../src/shared/types';
+import type { CommitSummary, FileChangeKind, HeadState, Stash } from '../../../src/shared/types';
 
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 31_536_000],
@@ -40,6 +40,17 @@ export function capitalize(text: string): string {
 
 export function stashName({ name, branch }: Stash): string {
   return name ?? (branch ? `Changes from ${branch}` : 'Unnamed changes');
+}
+
+/** A message to start from when a commit and the newer ones become one. Newest first, as in the graph. */
+export function combinedMessage({ subject, body }: { subject: string; body: string }, line: readonly CommitSummary[] | null): string {
+  const newer = (line ?? []).slice(0, -1).reverse();
+  return [subject, body, newer.map((commit) => `- ${commit.subject || '(no message)'}`).join('\n')].filter(Boolean).join('\n\n');
+}
+
+/** Says where the files come from, for whoever finds the commit later. */
+export function goBackMessage({ subject, oid }: { subject: string; oid: string }): string {
+  return `Go back to "${subject || oid.slice(0, 7)}"\n\nThis makes the files the same as in commit ${oid}.`;
 }
 
 /** Shortens a commit ID, and leaves the name of a branch or tag as it is. */

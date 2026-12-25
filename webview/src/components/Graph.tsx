@@ -5,6 +5,7 @@ import type { CommitSummary, LineRange, LogPage, Mode, Ref, RepoState, SearchKin
 import { fullDate, plural, shortVersion, splitPath, timeAgo } from '../lib/format';
 import { lineBetween } from '../lib/history';
 import { useClient } from '../lib/host';
+import { useOperations } from '../lib/operations';
 import { laneColor } from '../lib/lanes';
 import { Avatar } from './Avatar';
 import { CommitPanel } from './CommitPanel';
@@ -210,6 +211,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
           )
         )}
       </div>
+      {repo.shallow && <Shallow />}
       <div className="graph-body">
         {found ? (
           <CommitList
@@ -255,6 +257,20 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
         )}
       </div>
     </main>
+  );
+}
+
+/** Otherwise it looks as if the project began with the oldest commit here. */
+function Shallow() {
+  const { start, busy } = useOperations();
+  return (
+    <p className="graph-note">
+      <Icon name="code:info" />
+      <span>This copy of the project only has the most recent commits.</span>
+      <button type="button" className="link" disabled={busy} onClick={() => void start({ type: 'getFullHistory', branches: true })}>
+        Get the full history
+      </button>
+    </p>
   );
 }
 

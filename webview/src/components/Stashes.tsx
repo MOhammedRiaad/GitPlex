@@ -1,11 +1,14 @@
+import { useState } from 'react';
 import type { RepoState } from '../../../src/shared/types';
 import { stashName, timeAgo } from '../lib/format';
 import { useOperations } from '../lib/operations';
 import { Count } from './Count';
 import { Icon, IconButton } from './Icon';
+import { StashFiles } from './StashFiles';
 
 export function Stashes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
   const { start, busy } = useOperations();
+  const [open, setOpen] = useState<string | null>(null);
   const { stashes } = repo;
   // A file can be in both lists. A slash at the end marks a repository inside this one, which stays out.
   const changed = new Map([...repo.unstaged, ...repo.staged].map((file) => [file.path, file]));
@@ -37,26 +40,41 @@ export function Stashes({ repo, beginner }: { repo: RepoState; beginner: boolean
           {stashes.map((stash) => {
             const name = stashName(stash);
             return (
-              <li key={stash.oid} className="row">
-                <button
-                  type="button"
-                  className="row-main"
-                  title={`Bring back ${name}`}
-                  disabled={busy}
-                  onClick={() => void start({ type: 'applyStash', stash: stash.oid, keep: false })}
-                >
-                  <Icon name="stash" />
-                  <span className="row-name">{name}</span>
-                  <span className="row-detail">{timeAgo(stash.date)}</span>
-                </button>
-                <span className="row-actions">
-                  <IconButton
-                    icon="code:trash"
-                    label={`Delete stash ${name}`}
+              <li key={stash.oid}>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="row-main"
+                    title={`Bring back ${name}`}
                     disabled={busy}
-                    onClick={() => void start({ type: 'dropStash', stash: stash.oid })}
-                  />
-                </span>
+                    onClick={() => void start({ type: 'applyStash', stash: stash.oid, keep: false })}
+                  >
+                    <Icon name="stash" />
+                    <span className="row-name">{name}</span>
+                    <span className="row-detail">{timeAgo(stash.date)}</span>
+                  </button>
+                  <span className="row-actions">
+                    <IconButton
+                      icon={open === stash.oid ? 'code:chevron-up' : 'code:list-unordered'}
+                      label={`Show what’s in ${name}`}
+                      expanded={open === stash.oid}
+                      onClick={() => setOpen(open === stash.oid ? null : stash.oid)}
+                    />
+                    <IconButton
+                      icon="branch"
+                      label={`Bring back ${name} on a new branch`}
+                      disabled={busy}
+                      onClick={() => void start({ type: 'branchFromStash', stash: stash.oid, name: '' })}
+                    />
+                    <IconButton
+                      icon="code:trash"
+                      label={`Delete stash ${name}`}
+                      disabled={busy}
+                      onClick={() => void start({ type: 'dropStash', stash: stash.oid })}
+                    />
+                  </span>
+                </div>
+                {open === stash.oid && <StashFiles key={stash.oid} stash={stash.oid} name={name} />}
               </li>
             );
           })}

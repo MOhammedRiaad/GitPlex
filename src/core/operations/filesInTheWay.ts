@@ -56,6 +56,7 @@ async function arrivingPaths(repo: Repository, head: string, request: OperationR
     case 'createBranch':
       return request.checkout && request.startPoint ? newIn(target?.oid) : [];
     case 'checkoutCommit':
+    case 'goBack':
     case 'merge':
     case 'pull':
       return newIn(target?.oid);
@@ -78,6 +79,10 @@ async function arrivingPaths(repo: Repository, head: string, request: OperationR
       return request.as === 'commits' ? (context.patch?.paths ?? []) : [];
     case 'applyStash':
       return context.stashFiles;
+    case 'branchFromStash':
+      return [...(await newIn(target?.oid)), ...context.stashFiles];
+    case 'takeStashed':
+      return request.paths;
     case 'takeVersion':
       return context.version?.present ?? [];
     case 'restoreFiles':

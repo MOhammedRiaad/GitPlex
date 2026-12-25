@@ -1,11 +1,18 @@
+import { lstat } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { ChosenLines, CommitDetails, CommitSummary, FileChange, Hooks, Identity, LargeFiles, OperationRequest, Ref, Remote, RepoState } from '../../shared/types';
 import { type PatchResult, readCommitPatch, readPatch } from '../git/filePatch';
 import { isObjectId, type Repository } from '../git/repository';
+import { mapLimit } from '../git/safePath';
 import { exists, listWorktrees } from '../git/worktrees';
 import { type ConflictResult, readConflict } from '../git/conflictFile';
-import { SUBMODULE } from '../git/trees';
+import { diffTrees, SUBMODULE } from '../git/trees';
+import type { TreeChange } from '../git/parsers';
 import type { SubmoduleFacts } from '../git/submodules';
 import { changedFile, isLinesRequest, linesSide } from './planLines';
+import { type CombineFacts, readCombining } from './planCombine';
+import { type CloneFacts, readClone } from './planFullHistory';
+import type { StashFacts } from './planStash';
 import type { VersionFacts } from './planVersion';
 import { type IgnoreFacts, readIgnoring } from '../git/ignoring';
 import type { PatchFacts } from '../git/patchFiles';
@@ -49,6 +56,14 @@ export interface PlanContext {
   /** The commits to copy, oldest first, and those of them that HEAD already has. */
   copying: { found: CommitSummary[]; present: ReadonlySet<string> } | null;
   stashFiles: string[];
+  stashed: StashFacts | null;
+  combining: CombineFacts | null;
+  /** What’s different in the target. */
+  treeChanges: TreeChange[];
+  /** Commits whose parents weren’t downloaded. */
+  cutOff: ReadonlySet<string>;
+  /** How a shallow clone gets its commits. */
+  clone: CloneFacts | null;
   /** Commits a rebase would rewrite, oldest first. */
   range: CommitSummary[];
   /** The commit to split. Then `range` only has the newer ones. */
@@ -112,6 +127,11 @@ export function emptyContext(state: RepoState): PlanContext {
     pick: null,
     copying: null,
     stashFiles: [],
+    stashed: null,
+    combining: null,
+    treeChanges: [],
+    cutOff: new Set(),
+    clone: null,
     range: [],
     split: null,
     splitLines: new Map(),
@@ -258,9 +278,7 @@ export async function buildContext(
     case 'switchBranch':
     case 'trackBranch':
     case 'checkoutCommit':
-      if (head && state.head.branch === null) {
-        context.orphans = await repo.commits([head, '--not', '--branches', '--tags', '--remotes']);
-      }
+      context.orphans = await leftBehindDetached(repo, state);
       break;
     case 'cherryPick':
       if (head && summary && !context.target!.inHead) {
@@ -281,6 +299,39 @@ export async function buildContext(
       ]);
       break;
     }
+    case 'takeStashed':
+    case 'branchFromStash': {
+      const { stash } = request;
+      if (!head || !state.stashes.some(({ oid }) => oid === stash)) break;
+      const chosen = untrackedPaths(state.unstaged).filter((path) => request.type === 'takeStashed' && request.paths.includes(path));
+      const [files, facts, { skipped }] = await Promise.all([
+        repo.stashFiles(stash),
+        readStashed(repo, stash, request.type === 'takeStashed' ? request.paths : []),
+        splitBySize(repo, chosen, maxFileSize),
+      ]);
+      [context.stashFiles, context.stashed, context.unrecoverable] = [files, facts, skipped];
+      if (request.type === 'branchFromStash') context.orphans = await leftBehindDetached(repo, state);
+      break;
+    }
+    case 'goBack':
+      if (!head || !summary || !context.target!.inHead) break;
+      [context.outgoing, context.treeChanges] = await Promise.all([
+        repo.commits([head, `^${summary.oid}`]),
+        diffTrees(repo, head, summary.oid),
+      ]);
+      break;
+    case 'combineCommits': {
+      if (!head || !summary || !context.target!.inHead) break;
+      [context.combining, context.outgoing, context.onMainLine] = await Promise.all([
+        readCombining(repo, head, summary),
+        repo.commits([head, ...summary.parents.map((parent) => `^${parent}`)]),
+        isOnMainLine(repo, head, summary),
+      ]);
+      break;
+    }
+    case 'getFullHistory':
+      if (state.shallow) context.clone = await readClone(repo, state);
+      break;
     case 'rebase': {
       if (!head) break;
       const { items } = await repo.commits([head, ...(request.base ? [`^${request.base}`] : [])], MAX_REBASE + 1);
@@ -328,12 +379,11 @@ export async function buildContext(
       const [moving, notPublished, line] = await Promise.all([
         repo.commits(own),
         repo.commits([...own, '--not', '--remotes'], 1),
-        // Everything on that line from the target on. The last one is the target itself.
-        repo.read(['rev-list', '--first-parent', head, ...summary.parents.map((parent) => `^${parent}`)]),
+        isOnMainLine(repo, head, summary),
       ]);
       context.outgoing = moving;
       context.rewritesPublished = notPublished.total < moving.total;
-      context.onMainLine = line.stdout.trim().split('\n').at(-1) === summary.oid;
+      context.onMainLine = line;
       break;
     }
     case 'ignore':
@@ -366,8 +416,40 @@ export async function buildContext(
       break;
     }
   }
+  if (state.shallow) context.cutOff = await repo.cutOff();
   context.inTheWay = await findFilesInTheWay(repo, request, context, maxFileSize);
   return context;
+}
+
+/** Commits that only a checkout without a branch holds on to. */
+async function leftBehindDetached(repo: Repository, { head }: RepoState): Promise<CommitList> {
+  if (!head.oid || head.branch !== null) return NO_COMMITS;
+  return repo.commits([head.oid, '--not', '--branches', '--tags', '--remotes']);
+}
+
+/** Whether a commit is on the line of first parents, and didn’t come in with a merge. */
+async function isOnMainLine(repo: Repository, head: string, commit: CommitSummary): Promise<boolean> {
+  // Everything on that line from the commit on. The last one is the commit itself.
+  const { stdout } = await repo.read(['rev-list', '--first-parent', head, ...commit.parents.map((parent) => `^${parent}`)]);
+  return stdout.trim().split('\n').at(-1) === commit.oid;
+}
+
+async function readStashed(repo: Repository, stash: string, paths: string[]): Promise<StashFacts> {
+  const env = { GIT_LITERAL_PATHSPECS: '1' };
+  const [{ paths: untracked }, version, changed] = await Promise.all([
+    repo.stashedNew(stash),
+    paths.length > 0 ? readVersion(repo, stash, paths) : null,
+    paths.length > 0 ? repo.read(['diff', '--name-only', '-z', '--no-renames', stash, '--', ...paths], { env }) : null,
+  ]);
+  const here = await mapLimit(untracked, 32, (path) => lstat(join(repo.root, path)).then(() => true, () => false));
+  const existing = untracked.filter((_, index) => here[index]);
+  const tracked = existing.length > 0 ? new Set((await repo.read(['ls-files', '-z'])).stdout.split('\0')) : new Set<string>();
+  return {
+    different: changed?.stdout.split('\0').filter(Boolean) ?? [],
+    untracked,
+    unavailable: paths.filter((path) => !version!.present.includes(path) && !untracked.includes(path)),
+    occupied: existing.filter((path) => !tracked.has(path)),
+  };
 }
 
 /** New folders go next to the one the repository was created in. */
@@ -409,10 +491,11 @@ async function commitsToCopy(repo: Repository, head: string, commits: readonly s
 /** What a commit has under these names, and which of those files are different now. */
 async function readVersion(repo: Repository, commit: string, paths: string[]): Promise<VersionFacts> {
   const env = { GIT_LITERAL_PATHSPECS: '1' };
-  const [tree, unstaged, staged] = await Promise.all([
+  const [tree, unstaged, staged, tracked] = await Promise.all([
     repo.read(['ls-tree', '-r', '-z', commit, '--', ...paths], { env }),
     repo.read(['diff', '--name-only', '-z', '--no-renames', commit, '--', ...paths], { env }),
     repo.read(['diff', '--cached', '--name-only', '-z', '--no-renames', commit, '--', ...paths], { env }),
+    repo.read(['ls-files', '-z', '--', ...paths], { env }),
   ]);
   const entries = tree.stdout.split('\0').flatMap((entry) => {
     const tab = entry.indexOf('\t');
@@ -423,6 +506,7 @@ async function readVersion(repo: Repository, commit: string, paths: string[]): P
     present: entries.filter(({ mode }) => mode !== SUBMODULE).map(({ path }) => path),
     submodules: entries.filter(({ mode }) => mode === SUBMODULE).map(({ path }) => path),
     different: [...new Set([...unstaged.stdout.split('\0'), ...staged.stdout.split('\0')].filter(Boolean))],
+    tracked: tracked.stdout.split('\0').filter(Boolean),
   };
 }
 
@@ -453,7 +537,11 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
     case 'createTag':
     case 'takeVersion':
     case 'changeAuthor':
+    case 'goBack':
+    case 'combineCommits':
       return request.commit;
+    case 'branchFromStash':
+      return state.stashes.some(({ oid }) => oid === request.stash) ? `${request.stash}^1` : null;
     case 'addToCommit':
     case 'moveCommits':
       return request.commit || null;

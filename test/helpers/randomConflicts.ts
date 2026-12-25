@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
@@ -13,6 +14,11 @@ export function settlesAsGitWould() {
       .map(([all, ends]) => all.join('\n') + (ends && all.length > 0 ? '\n' : ''));
     const test = await TestRepo.create();
     const start = await test.git('rev-parse', 'HEAD');
+    // The same merge again, where Git takes one side by itself. Not “git merge-file”: it compares files in
+    // another way than “git merge”, so its conflicts can be in other places.
+    const elsewhere = join(test.root, '..', 'expected');
+    await test.git('worktree', 'add', '--quiet', '--detach', elsewhere, start);
+    const git = (...args: string[]) => test.runner.run(elsewhere, args);
     let checked = 0;
     await fc.assert(
       fc.asyncProperty(text, text, text, async (base, ours, theirs) => {
@@ -26,18 +32,22 @@ export function settlesAsGitWould() {
         const file = await test.service.conflict(FILE);
         if (file.status !== 'places') return;
         checked++;
-        const parts = { ours, base, theirs };
-        for (const [name, content] of Object.entries(parts)) await test.write(join('..', name), content);
         const marked = (await test.read(FILE))!;
         for (const side of ['ours', 'theirs'] as const) {
-          const expected = await test.runner.run(test.root, ['merge-file', '-p', `--${side}`, '../ours', '../base', '../theirs']);
+          await git('checkout', '--quiet', '--force', '--detach', 'main');
+          await git('merge', '--quiet', '-X', side, '-m', 'Merge', 'other');
+          const expected = await readFile(join(elsewhere, FILE), 'utf8');
           await test.write(FILE, marked);
           await test.git('update-index', '--unresolve', FILE);
           await test.performOk({ type: 'resolvePlaces', path: FILE, conflict: file.id, choices: file.places.map(() => side) });
-          expect(await test.read(FILE)).toBe(expected.stdout);
+          expect(await test.read(FILE)).toBe(expected);
         }
       }),
-      { numRuns: Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 8) },
+      {
+        numRuns: Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 8),
+        // Here “git merge-file” finds another conflict than “git merge”.
+        examples: [['c\na\n========\nb\nc\n\na\n', 'b\nb\n========\nb\na\n\na\n', 'a\na\n========\n']],
+      },
     );
     expect(checked).toBeGreaterThan(0);
   });

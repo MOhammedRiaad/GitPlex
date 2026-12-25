@@ -69,6 +69,7 @@ const FILE_ACTIONS = new Set<OperationRequest['type']>([
   'resolvePlaces',
   'restoreFiles',
   'takeVersion',
+  'takeStashed',
   'deleteIgnored',
   'ignore',
 ]);
@@ -109,7 +110,7 @@ export class OperationService {
   }
 
   async state(): Promise<RepoState> {
-    const [status, refs, remotes, inProgress, stashes, bisect, worktrees, sparse, missing, points] = await Promise.all([
+    const [status, refs, remotes, inProgress, stashes, bisect, worktrees, sparse, shallow, missing, points] = await Promise.all([
       this.repo.status(),
       this.repo.refs(),
       this.repo.remotes(),
@@ -118,6 +119,7 @@ export class OperationService {
       readBisectState(this.repo),
       readWorktrees(this.repo),
       this.repo.sparse(),
+      this.repo.shallow(),
       // In the middle of a merge, the list of them can have conflict markers in it.
       missingSubmodules(this.repo).catch(() => []),
       this.points.list(),
@@ -134,6 +136,7 @@ export class OperationService {
       bisect,
       worktrees,
       sparse,
+      shallow,
       missingSubmodules: missing,
       undo: toUndoEntry(nextUndo(points)),
       redo: toUndoEntry(nextRedo(points)),
@@ -313,6 +316,10 @@ export class OperationService {
       }
       const env = await this.environment(request, operation);
       const { okCodes } = operation;
+      // This command takes files for edited that were only saved again, or that a merge has just written.
+      if (operation.plan.steps.some(({ args }) => args[0] === 'reset' && args.includes('--keep'))) {
+        await this.repo.run(['update-index', '-q', '--refresh'], { okCodes: [0, 1] });
+      }
       for (const { args } of operation.plan.steps) {
         if (operation.script && args[0] === 'rebase' && args.includes('--interactive')) await prepareScript(this.repo, operation.script);
         const literal = PARTLY_FILE_ACTIONS.has(request.type) && args.includes('--') ? LITERAL_PATHS : {};
@@ -404,6 +411,13 @@ export class OperationService {
     const { returnTo } = operation;
     if (returnTo && (await this.repo.resolve('HEAD')) !== returnTo) await this.repo.run(['reset', '--quiet', '--soft', returnTo]);
     if (before.indexTree === null) return;
+    // The files are those of the older commit by now. First take that commit as the base, so that Git
+    // sees which files to put back, and leaves edits in the others alone.
+    if (request.type === 'goBack' && (await this.repo.run(['write-tree'])).stdout.trim() !== before.indexTree) {
+      await this.repo.run(['reset', '--quiet', '--soft', request.commit]);
+      await this.repo.run(['update-index', '-q', '--refresh'], { okCodes: [0, 1] });
+      await this.repo.run(['reset', '--quiet', '--keep', before.headOid!]);
+    }
     // Otherwise everything stays staged, and the next commit would leave out what gets fixed in the meantime.
     const stagedAll = request.type === 'commit' && request.all;
     // Stashing some files unstages the others for a moment.

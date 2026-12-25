@@ -1,6 +1,7 @@
 import { isAbsolute, join, relative } from 'node:path';
 import { GitError } from '../core/git/errors';
 import { readFinishedBranches } from '../core/git/finishedBranches';
+import { readDeletedFiles } from '../core/git/deletedFiles';
 import { hookFile } from '../core/git/hooks';
 import { Repository } from '../core/git/repository';
 import type { GitRunner } from '../core/git/runner';
@@ -65,6 +66,7 @@ interface Session {
 /** Actions that use the network, or work through the whole history. */
 const SLOW_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   fetch: 'Fetching…',
+  getFullHistory: 'Getting the full history…',
   pull: 'Pulling…',
   push: 'Pushing…',
   updateBranch: 'Updating the branch…',
@@ -377,6 +379,8 @@ export class Controller {
       getIdentity: async () => identityFrom(await readSettings(session().repository)),
       getBlame: ({ path, commit }) => session().service.blame(path, commit),
       getLineHistory: ({ lines }) => session().service.lineHistory(lines, MAX_FOUND),
+      getStashedFiles: ({ stash }) => session().repository.stashContents(stash),
+      getDeletedFiles: ({ query }) => readDeletedFiles(session().repository, query),
       getSetup: () => session().service.setup(),
       getRecovery: () => session().service.recovery(),
       getRecoveryFiles: ({ entry }) => session().service.recoveryFiles(entry),

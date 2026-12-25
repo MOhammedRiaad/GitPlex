@@ -3,6 +3,7 @@ import type {
   CommitDetails,
   Comparison,
   ConflictFile,
+  DeletedFiles,
   FileChange,
   FileDiff,
   FinishedBranches,
@@ -20,6 +21,7 @@ import type {
   Recovery,
   RepoState,
   SearchKind,
+  StashedFile,
 } from './types';
 
 export type DiffSide = 'staged' | 'unstaged' | 'conflicted';
@@ -81,6 +83,9 @@ export interface Methods {
   /** Without a commit, the file as it is on disk. */
   getBlame: [{ path: string; commit: string | null }, Blame];
   getLineHistory: [{ lines: LineRange }, LogPage];
+  getStashedFiles: [{ stash: string }, StashedFile[]];
+  /** Files that commits on this branch deleted. The query is a part of the name, or empty. */
+  getDeletedFiles: [{ query: string }, DeletedFiles];
   getSetup: [Record<string, never>, ProjectSetup];
   getRecovery: [Record<string, never>, Recovery];
   /** Files that can be brought back to how they were before a recorded action. */

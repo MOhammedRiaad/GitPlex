@@ -77,6 +77,11 @@ describe('operation messages', () => {
     { type: 'merge', source: 'a', strategy: 'squash' },
     { type: 'revert', commit: 'a'.repeat(64) },
     { type: 'cherryPick', commit: OID('a') },
+    { type: 'combineCommits', commit: OID('a'), message: 'One\n\nMore' },
+    { type: 'goBack', commit: OID('a'), message: '' },
+    { type: 'takeStashed', stash: OID('a'), paths: ['[a].txt'] },
+    { type: 'branchFromStash', stash: OID('a'), name: '' },
+    { type: 'getFullHistory', branches: true },
     { type: 'rebase', base: null, items: [{ commit: OID('a'), action: 'reword', message: 'New' }] },
     { type: 'rebase', base: OID('b'), items: [{ commit: OID('a'), action: 'drop' }] },
     { type: 'stash', message: '', untracked: true },
@@ -98,6 +103,11 @@ describe('operation messages', () => {
   });
 
   it.each([
+    ['combining from a name', { type: 'combineCommits', commit: 'HEAD~3', message: 'x' }],
+    ['going back to a name', { type: 'goBack', commit: '--hard', message: 'x' }],
+    ['a stashed file outside', { type: 'takeStashed', stash: OID('a'), paths: ['../a'] }],
+    ['a branch from a stash by position', { type: 'branchFromStash', stash: 'stash@{0}', name: 'x' }],
+    ['a remote for the full history', { type: 'getFullHistory', branches: true, remote: 'x' }],
     ['a stash by position', { type: 'dropStash', stash: 'stash@{0}' }],
     ['a rebase onto a name', { type: 'rebase', base: '--exec=x', items: [{ commit: OID('a'), action: 'pick' }] }],
     ['a rebase that runs commands', { type: 'rebase', base: null, items: [{ commit: OID('a'), action: 'exec' }] }],
@@ -180,6 +190,9 @@ describe('other messages', () => {
     ['getOlderCommits', {}],
     ['getFinishedBranches', {}],
     ['getIdentity', {}],
+    ['getStashedFiles', { stash: OID('a') }],
+    ['getDeletedFiles', { query: '' }],
+    ['getDeletedFiles', { query: 'src/[a]' }],
     ['openConflict', { path: 'a' }],
     ['openCompare', { left: 'refs/heads/main', right: 'refs/tags/v1' }],
     ['openDiff', { path: 'a', commit: OID('a'), from: OID('b') }],

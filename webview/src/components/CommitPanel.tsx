@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CommitDetails, CommitSummary, Ref, RepoState, Signature } from '../../../src/shared/types';
-import { currentVersion, fullDate, plural } from '../lib/format';
+import { combinedMessage, currentVersion, fullDate, goBackMessage, plural } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { FileList } from './FileList';
@@ -156,6 +156,30 @@ export function CommitPanel({
                 >
                   <Icon name="split-commit" />
                   Split this commit
+                </button>
+              )}
+              {commit.inHead && !isHead && (
+                <button
+                  type="button"
+                  className="secondary"
+                  title="Turns this commit and every newer one into a single commit"
+                  disabled={busy}
+                  onClick={() => void start({ type: 'combineCommits', commit: oid, message: combinedMessage(commit, editable) })}
+                >
+                  <Icon name="combine-commits" />
+                  Combine from here to now
+                </button>
+              )}
+              {commit.inHead && !isHead && (
+                <button
+                  type="button"
+                  className="secondary"
+                  title="Makes your files the same as here, with a new commit"
+                  disabled={busy}
+                  onClick={() => void start({ type: 'goBack', commit: oid, message: goBackMessage(commit) })}
+                >
+                  <Icon name="code:history" />
+                  Go back to this version
                 </button>
               )}
               {(editable || isHead) && (

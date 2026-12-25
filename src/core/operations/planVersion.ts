@@ -10,6 +10,8 @@ export interface VersionFacts {
   submodules: string[];
   /** Files that are different now. */
   different: string[];
+  /** Files that Git tracks now. */
+  tracked: string[];
 }
 
 export function planTakeVersion(
@@ -30,9 +32,14 @@ export function planTakeVersion(
   const replaced = files.filter((path) => edited.includes(path));
   const lost = files.filter((path) => unrecoverable.includes(path));
   const subject = shorten(target.subject || '(no message)');
+  const onDisk = new Set(state.unstaged.filter((file) => file.kind !== 'deleted').map((file) => file.path));
+  const isGone = files.every((path) => !version.tracked.includes(path) && !onDisk.has(path));
+  const one = files.length === 1;
   return accept({
-    title: files.length === 1 ? 'Get another version of a file' : 'Get another version of some files',
-    summary: `Replaces ${countFiles(files)} with the version from “${subject}” and stages ${files.length === 1 ? 'it' : 'them'}. Your branches and commits stay the same.`,
+    title: isGone ? `Bring back ${one ? 'a file' : 'some files'}` : one ? 'Get another version of a file' : 'Get another version of some files',
+    summary: `${
+      isGone ? `Puts back ${one ? `“${files[0]}” as it was` : `${countFiles(files)} as they were`} in “${subject}”,` : `Replaces ${countFiles(files)} with the version from “${subject}”`
+    } and stages ${one ? 'it' : 'them'}. Your branches and commits stay the same.`,
     steps: withPaths(
       ['restore', `--source=${target.oid}`, '--staged', '--worktree', '--'],
       files,
@@ -43,11 +50,11 @@ export function planTakeVersion(
       ...(replaced.length > 0 ? [`This replaces your uncommitted changes in ${replaced.join(', ')}.`] : []),
       ...(lost.length > 0 ? [`Undo can’t bring back ${lost.join(', ')}, because it’s larger than the restore point limit.`] : []),
     ],
-    files: { heading: 'Files to replace', paths: files },
+    files: { heading: isGone ? 'Files to bring back' : 'Files to replace', paths: files },
     undo: lost.length > 0 ? { available: true, note: 'You can undo this, except for the large files named above.' } : UNDO_YES,
-    confirmLabel: 'Get this version',
-    label: `Get ${files.length === 1 ? files[0]! : countFiles(files)} from “${subject}”`,
-    doneMessage: `Got ${countFiles(files)} from “${subject}”.`,
+    confirmLabel: isGone ? 'Bring back' : 'Get this version',
+    label: `${isGone ? 'Bring back' : 'Get'} ${one ? files[0]! : countFiles(files)} from “${subject}”`,
+    doneMessage: `${isGone ? 'Brought back' : 'Got'} ${countFiles(files)} from “${subject}”.`,
     state,
   });
 }

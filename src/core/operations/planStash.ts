@@ -1,3 +1,4 @@
+import { branchNameConflict, branchNameProblem } from '../../shared/branchName';
 import type { FileChange, OperationRequest, PlanStep, RepoState } from '../../shared/types';
 import type { PlanContext } from './context';
 import {
@@ -5,6 +6,9 @@ import {
   conflictNotice,
   countFiles,
   fitsOneCommand,
+  hasTrackedChanges,
+  localNames,
+  orphanNotice,
   outsideFlag,
   type Planned,
   refuse,
@@ -179,6 +183,84 @@ export function planDropStash(request: Request<'dropStash'>, { state, stashFiles
     confirmLabel: 'Delete stash',
     label: `Delete stash “${stash.name}”`,
     doneMessage: `Deleted “${stash.name}”.`,
+    state,
+  });
+}
+
+/** What’s needed to get single files out of a stash, or to bring it back on a new branch. */
+export interface StashFacts {
+  /** Files the stash changed that differ from the ones on disk. */
+  different: string[];
+  /** Of all files in the stash, the ones Git wasn’t tracking. */
+  untracked: string[];
+  /** Repositories of their own, and files that the stash deletes. */
+  unavailable: string[];
+  /** Files on disk, not tracked, where the stash has new ones. */
+  occupied: string[];
+}
+
+export function planTakeStashed(request: Request<'takeStashed'>, context: PlanContext): Planned {
+  const { state, stashFiles, stashed, unrecoverable } = context;
+  const stash = findStash(state, request.stash);
+  if (!stash || !stashed) return refuse('That stash no longer exists.');
+  if (state.conflicted.some((file) => request.paths.includes(file.path))) {
+    return refuse('That file still has conflicts.', 'Resolve and stage it first.');
+  }
+  const available = stashFiles.filter((path) => request.paths.includes(path) && !stashed.unavailable.includes(path));
+  if (available.length === 0) return refuse('The stash doesn’t have a version of that file.');
+  const untracked = available.filter((path) => stashed.untracked.includes(path));
+  const tracked = available.filter((path) => stashed.different.includes(path) && !untracked.includes(path));
+  const files = [...tracked, ...untracked];
+  if (files.length === 0) return refuse('You already have that version.');
+  const edited = new Set([...state.staged, ...state.unstaged].map((file) => file.path));
+  const replaced = files.filter((path) => edited.has(path));
+  const lost = files.filter((path) => unrecoverable.includes(path));
+  const one = files.length === 1;
+  const explanation = 'Copies the stashed version into your files.';
+  return accept({
+    title: one ? 'Get a file out of a stash' : 'Get files out of a stash',
+    summary: `Puts ${one ? `“${files[0]}”` : countFiles(files)} back as ${one ? 'it is' : 'they are'} in “${stash.name}”. The stash stays, with everything in it.`,
+    steps: [
+      ...withPaths(['restore', `--source=${stash.position}`, '--worktree', '--'], tracked, explanation),
+      ...withPaths(['restore', `--source=${stash.position}^3`, '--worktree', '--'], untracked, `${explanation} Git keeps new files in a separate place in the stash.`),
+    ],
+    risk: lost.length > 0 ? 'danger' : replaced.length > 0 ? 'caution' : 'safe',
+    warnings: [
+      ...(replaced.length > 0 ? [`This replaces your uncommitted changes in ${replaced.join(', ')}.`] : []),
+      ...(lost.length > 0 ? [`Undo can’t bring back ${lost.join(', ')}, because it’s larger than the restore point limit.`] : []),
+    ],
+    files: { heading: one ? 'File to get' : 'Files to get', paths: files },
+    undo: lost.length > 0 ? { available: true, note: 'You can undo this, except for the large files named above.' } : UNDO_YES,
+    confirmLabel: one ? 'Get this file' : 'Get these files',
+    label: `Get ${one ? files[0]! : countFiles(files)} from “${stash.name}”`,
+    doneMessage: `Got ${one ? files[0]! : countFiles(files)} from “${stash.name}”.`,
+    state,
+  });
+}
+
+/** Always fits, because the branch starts where the stash was made. */
+export function planBranchFromStash(request: Request<'branchFromStash'>, context: PlanContext): Planned {
+  const { state, target, stashFiles, stashed, orphans } = context;
+  const stash = findStash(state, request.stash);
+  if (!stash || !target || !stashed) return refuse('That stash no longer exists.');
+  if (hasTrackedChanges(state)) return refuse('You have changes that aren’t committed.', 'Commit or stash them first.');
+  const problem = branchNameProblem(request.name) ?? branchNameConflict(request.name, localNames(state));
+  if (problem) return refuse(problem);
+  if (stashed.occupied.length > 0) {
+    const listed = stashed.occupied.slice(0, 5).join(', ') + (stashed.occupied.length > 5 ? ` and ${stashed.occupied.length - 5} more` : '');
+    return refuse(`The stash has new files where you already have some: ${listed}.`, 'Move or delete yours first.');
+  }
+  const notice = orphanNotice(orphans, 'safe');
+  return accept({
+    title: 'Bring back a stash on a new branch',
+    summary: `Creates “${request.name}” at “${shorten(target.subject || '(no message)')}”, the commit you were on when you made “${stash.name}”. Then it puts the changes back and removes the stash. They always fit there, even if your branch has moved on.`,
+    steps: [step(['stash', 'branch', request.name, stash.position], 'Creates the branch, switches to it, and applies the stash.')],
+    files: { heading: 'Files in this stash', paths: stashFiles },
+    ...notice,
+    undo: UNDO_YES,
+    confirmLabel: 'Create branch',
+    label: `Bring back “${stash.name}” on ${shorten(request.name, 30)}`,
+    doneMessage: `Your stashed changes are on the new branch ${request.name}.`,
     state,
   });
 }

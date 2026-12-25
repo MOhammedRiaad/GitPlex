@@ -12,11 +12,15 @@ import { planMoveBranch } from './planMoveBranch';
 import { planAddRemote, planDeleteRemoteBranch, planEditRemote, planRemoveRemote } from './planRemotes';
 import { planStartSigning, planStopSigning } from './planSigning';
 import { planAddSubmodule, planRemoveSubmodule, planUpdateSubmodules } from './planSubmodules';
+import { blockedByCutOff } from './cutOff';
 import { mindFilesInTheWay } from './filesInTheWay';
 import { planAddToCommit } from './planAddToCommit';
 import { planChangeAuthor } from './planAuthor';
 import { planDeleteBranches, planSetUpstream, planUpdateBranch } from './planBranches';
+import { planCombine } from './planCombine';
 import { planCopyCommits } from './planCopyCommits';
+import { planFullHistory } from './planFullHistory';
+import { planGoBack } from './planGoBack';
 import { planIgnore } from './planIgnore';
 import { planMoveCommits } from './planMoveCommits';
 import { planApplyPatch } from './planPatch';
@@ -32,7 +36,7 @@ import {
   planSkip,
 } from './planHistory';
 import { planSplit } from './planSplit';
-import { planApplyStash, planDropStash, planStash } from './planStash';
+import { planApplyStash, planBranchFromStash, planDropStash, planStash, planTakeStashed } from './planStash';
 import {
   accept,
   carriesChanges,
@@ -64,7 +68,7 @@ export type PlannableRequest = Exclude<OperationRequest, { type: 'undo' | 'redo'
 
 /** Decides what an action will do, or why it can’t be done. Doesn’t touch the repository. */
 export function planOperation(request: PlannableRequest, context: PlanContext): Planned {
-  const blocked = blockedByProgress(request, context.state) ?? blockedByBisect(request, context);
+  const blocked = blockedByProgress(request, context.state) ?? blockedByBisect(request, context) ?? blockedByCutOff(request, context);
   if (blocked) return blocked;
   return mindFilesInTheWay(planRequest(request, context), context, context.state);
 }
@@ -109,6 +113,10 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planMoveBranch(request, context);
     case 'revert':
       return planRevert(request.commit, context);
+    case 'goBack':
+      return planGoBack(request, context);
+    case 'combineCommits':
+      return planCombine(request, context);
     case 'cherryPick':
       return planCherryPick(request.commit, context);
     case 'copyCommits':
@@ -135,6 +143,10 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planApplyStash(request, context);
     case 'dropStash':
       return planDropStash(request, context);
+    case 'takeStashed':
+      return planTakeStashed(request, context);
+    case 'branchFromStash':
+      return planBranchFromStash(request, context);
     case 'resolve':
       return planResolve(request, context);
     case 'resolvePlaces':
@@ -201,6 +213,8 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planDeleteIgnored(request, context);
     case 'fetch':
       return planFetch(request.prune, context);
+    case 'getFullHistory':
+      return planFullHistory(request, context);
     case 'pull':
       return planPull(request.strategy, context);
     case 'push':
@@ -237,6 +251,7 @@ const ALLOWED_IN_PROGRESS: readonly OperationRequest['type'][] = [
   'resolve',
   'resolvePlaces',
   'fetch',
+  'getFullHistory',
   'addWorktree',
   'removeWorktree',
   'addHook',

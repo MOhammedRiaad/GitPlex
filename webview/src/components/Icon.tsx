@@ -28,14 +28,17 @@ export function IconButton({
   label,
   onClick,
   disabled,
+  expanded,
 }: {
   icon: IconName;
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  /** For a button that opens and closes something. */
+  expanded?: boolean;
 }) {
   return (
-    <button type="button" className="icon-button" aria-label={label} title={label} onClick={onClick} disabled={disabled}>
+    <button type="button" className="icon-button" aria-label={label} title={label} onClick={onClick} disabled={disabled} aria-expanded={expanded}>
       <Icon name={icon} />
     </button>
   );

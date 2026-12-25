@@ -347,6 +347,11 @@ describe('answering a view', () => {
     expect(editor.openCompare).toHaveBeenLastCalledWith({ root, left: versions.left, right: versions.left });
     expect(await ask('getOlderCommits')).toMatchObject({ result: { commits: { length: 3 }, suggested: null } });
     expect(await ask('getFinishedBranches')).toMatchObject({ result: { main: 'main', branches: [], others: 1 } });
+    await test.write('new.txt', '1\n');
+    await test.git('stash', 'push', '--quiet', '--include-untracked');
+    const stash = await test.git('rev-parse', 'stash@{0}');
+    expect(await ask('getStashedFiles', { stash })).toMatchObject({ result: [{ path: 'new.txt', kind: 'untracked' }] });
+    expect(await ask('getDeletedFiles', { query: '' })).toMatchObject({ result: { files: [], more: false } });
     expect(await ask('getIdentity')).toMatchObject({ result: { name: 'Test User', email: 'test@example.com' } });
 
     await test.perform({ type: 'merge', source: 'other', strategy: 'auto' });

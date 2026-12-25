@@ -101,6 +101,16 @@ export const GIT_ICONS = {
       {dot(8, 12.5, true)}
     </>
   ),
+  // Several commits that become one.
+  'combine-commits': (
+    <>
+      <path d="M6.2 3.6L9.6 6.4M6.4 8h2.8M6.2 12.4l3.4-2.8" />
+      {dot(4, 2.8)}
+      {dot(4, 8)}
+      {dot(4, 13.2)}
+      <circle cx={12.2} cy={8} r={2.6} className="accent" />
+    </>
+  ),
   'edit-commits': (
     <>
       <path d="M4 5v1.2M4 9.8V11" />

@@ -39,7 +39,7 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
       <Recover repo={repo} />
       <footer>
         <div className="footer-links">
-          <SetupLink sparse={repo.sparse} />
+          <SetupLink sparse={repo.sparse} shallow={repo.shallow} />
           {!beginner && <PatchLink />}
         </div>
         <ModeSwitch mode={mode} />
@@ -177,8 +177,9 @@ function Missing({ repo: { missingSubmodules: paths } }: { repo: RepoState }) {
   );
 }
 
-function SetupLink({ sparse }: { sparse: boolean }) {
+function SetupLink({ sparse, shallow }: { sparse: boolean; shallow: boolean }) {
   const client = useClient();
+  const { start, busy } = useOperations();
   return (
     <>
       <button type="button" className="link" onClick={() => void client.request('openSetup', {})}>
@@ -186,6 +187,14 @@ function SetupLink({ sparse }: { sparse: boolean }) {
         Project setup
       </button>
       {sparse && <p className="hint">Only some folders of this project are on your disk. You can change that in the setup.</p>}
+      {shallow && (
+        <p className="hint">
+          Older commits aren’t on your computer.{' '}
+          <button type="button" className="link" disabled={busy} onClick={() => void start({ type: 'getFullHistory', branches: true })}>
+            Get the full history
+          </button>
+        </p>
+      )}
     </>
   );
 }

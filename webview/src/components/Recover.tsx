@@ -4,6 +4,7 @@ import { splitPath, timeAgo } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { useLoaded } from '../lib/useLoaded';
+import { DeletedFiles } from './DeletedFiles';
 import { FileBadge, Icon } from './Icon';
 
 /** Earlier versions of files, and commits that no branch holds anymore. Read only while it’s open. */
@@ -18,7 +19,12 @@ export function Recover({ repo }: { repo: RepoState }) {
             Recover lost work
           </h2>
         </summary>
-        {open && <RecoverList repo={repo} />}
+        {open && (
+          <>
+            <DeletedFiles repo={repo} />
+            <RecoverList repo={repo} />
+          </>
+        )}
       </details>
     </section>
   );

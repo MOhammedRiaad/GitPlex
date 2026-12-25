@@ -1369,6 +1369,8 @@ summary {
 .recover,
 .recover-entry {
   display: grid;
+  /* Long names get cut off instead of making the sidebar wider. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding-top: 8px;
 }
@@ -1390,6 +1392,38 @@ summary {
 
 .recover-file {
   min-height: 24px;
+}
+
+.search-row {
+  display: flex;
+  gap: 6px;
+}
+
+.search-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-row button {
+  flex: none;
+}
+
+.recover-entry > [role='status']:empty {
+  display: none;
+}
+
+/* What’s in a stash, set in under its name. */
+.stash-files {
+  padding: 2px 0 6px;
+}
+
+p.stash-files,
+.sidebar .stash-files .row {
+  padding-inline-start: 36px;
+}
+
+.sidebar .stash-files .file-list {
+  margin-inline: 0;
 }
 
 /* Out of sight but still reachable with the keyboard and by screen readers. */
@@ -1797,6 +1831,14 @@ body[data-view='graph'] #root {
 
 .graph-toolbar .search input {
   padding-inline-start: 30px;
+}
+
+.graph-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 0 14px 10px;
 }
 
 .graph-body {

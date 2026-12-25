@@ -8,6 +8,7 @@ import type {
   LogPage,
   Ref,
   SearchKind,
+  StashedFile,
 } from '../../shared/types';
 import { GitError } from './errors';
 import {
@@ -25,7 +26,7 @@ import {
   versionAtLeast,
 } from './parsers';
 import type { GitRunner, RunOptions, RunResult } from './runner';
-import { assertSafeRef, mapLimit, resolveContained } from './safePath';
+import { assertSafeRef, mapLimit, pathContaining, resolveContained } from './safePath';
 import { readSignature } from './signing';
 
 export const MINIMUM_GIT_VERSION = [2, 25] as const;
@@ -192,12 +193,42 @@ export class Repository {
   /** Paths in a stash, including files Git wasn’t tracking yet. */
   async stashFiles(oid: string): Promise<string[]> {
     assertSafeRef(oid, 'stash');
-    const parents = (await this.find(oid))?.parents ?? [];
     const [changed, untracked] = await Promise.all([
       this.read(['diff-tree', '-r', '-z', '--name-only', '--no-renames', `${oid}^1`, oid, '--']),
-      parents[2] ? this.read(['ls-tree', '-r', '-z', '--name-only', parents[2], '--']) : null,
+      this.stashedNew(oid),
     ]);
-    return [...changed.stdout.split('\0'), ...(untracked?.stdout.split('\0') ?? [])].filter(Boolean);
+    return [...new Set([...changed.stdout.split('\0').filter(Boolean), ...untracked.paths])];
+  }
+
+  /** What a stash changes, and which commit has each file. */
+  async stashContents(oid: string): Promise<StashedFile[]> {
+    const [changed, untracked] = await Promise.all([this.changedBetween(`${oid}^1`, oid), this.stashedNew(oid)]);
+    // A file that was taken out of Git without deleting it is in both.
+    const kept = new Set(untracked.paths);
+    return [
+      ...changed.filter(({ path }) => !kept.has(path)).map((file) => ({ ...file, commit: oid })),
+      ...untracked.paths.map((path) => ({ path, kind: 'untracked' as const, commit: untracked.commit! })),
+    ];
+  }
+
+  /** Files that Git wasn’t tracking are in a commit of their own, the third parent of the stash. */
+  async stashedNew(oid: string): Promise<{ commit: string | null; paths: string[] }> {
+    assertSafeRef(oid, 'stash');
+    const commit = (await this.find(oid))?.parents[2] ?? null;
+    if (!commit) return { commit, paths: [] };
+    const { stdout } = await this.read(['ls-tree', '-r', '-z', '--name-only', commit, '--']);
+    return { commit, paths: stdout.split('\0').filter(Boolean) };
+  }
+
+  /** Whether older commits weren’t downloaded. */
+  async shallow(): Promise<boolean> {
+    return (await this.cutOff()).size > 0;
+  }
+
+  /** The commits whose parents weren’t downloaded. Git shows them as if they had none. */
+  async cutOff(): Promise<Set<string>> {
+    const list = await readFile(join(this.commonDir, 'shallow'), 'utf8').catch(() => '');
+    return new Set(list.split('\n').filter(isObjectId));
   }
 
   /** How far a rebase is, or null when Git doesn’t say. */
@@ -265,7 +296,7 @@ export class Repository {
         // An exact name also finds the time before a file was renamed.
         const exact = await log(['--follow'], [path], { GIT_LITERAL_PATHSPECS: '1' });
         if (exact.length > 0) return toPage(exact, limit);
-        return toPage(await log([], [`:(icase)*${path.replace(/[*?[\]\\]/g, '\\$&')}*`]), limit);
+        return toPage(await log([], [pathContaining(path)]), limit);
       }
     }
   }

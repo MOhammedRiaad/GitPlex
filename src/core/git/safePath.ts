@@ -38,6 +38,14 @@ export async function resolveContained(
   }
 }
 
+/**
+ * A pathspec for everything with this text in its path, in any case. The special characters go in
+ * brackets, because Git for Windows takes a backslash for part of the path.
+ */
+export function pathContaining(text: string): string {
+  return `:(icase)*${text.replace(/[*?[]/g, '[$&]')}*`;
+}
+
 /** Rejects arguments that Git could interpret as flags or that contain NUL bytes. */
 export function assertSafeRef(value: string, label = 'revision'): string {
   if (!value || value.startsWith('-') || /[\0\r\n]/.test(value)) {

@@ -38,11 +38,15 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   deleteBranches: 'Clean up branches',
   setUpstream: 'Link to a remote branch',
   copyCommits: 'Copy commits',
+  combineCommits: 'Combine commits',
+  goBack: 'Go back to an earlier version',
   changeAuthor: 'Change the author',
   merge: 'Merge a branch',
   pull: 'Pull',
   stash: 'Stash your changes',
   applyStash: 'Bring back stashed changes',
+  branchFromStash: 'Bring back a stash on a new branch',
+  getFullHistory: 'Get the full history',
   rebase: 'Edit commits',
   splitCommit: 'Split a commit',
   addToCommit: 'Add changes to a commit',
@@ -90,11 +94,15 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   revert: 'revert',
   cherryPick: 'copy-commit',
   copyCommits: 'copy-commit',
+  combineCommits: 'combine-commits',
+  goBack: 'code:history',
   changeAuthor: 'code:account',
   rebase: 'edit-commits',
   stash: 'stash',
   applyStash: 'stash',
   dropStash: 'code:trash',
+  takeStashed: 'code:insert',
+  branchFromStash: 'branch',
   resolve: 'code:check',
   resolvePlaces: 'code:check',
   restoreFiles: 'code:history',
@@ -128,6 +136,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   optimize: 'code:archive',
   deleteIgnored: 'code:trash',
   fetch: 'fetch',
+  getFullHistory: 'fetch',
   pull: 'pull',
   push: 'push',
   continue: 'code:check',
@@ -202,6 +211,8 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
     ) : form ? (
       renderFields(operation, expert, lists, change)
     ) : null;
+  // A form with only a checkbox has nothing to type, so Enter can confirm it.
+  const takesFocus = fields !== null && operation.type !== 'applyStash' && operation.type !== 'getFullHistory';
   // Don't complain about an empty name before anything was typed.
   const showProblem = planning.status === 'refused' && !needsChoice(operation) && (edited || !startsEmpty(initial));
 
@@ -249,7 +260,7 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
             className="secondary"
             onClick={onCancel}
             disabled={busy}
-            data-initial-focus={(danger && (!fields || operation.type === 'applyStash')) || undefined}
+            data-initial-focus={(danger && !takesFocus) || undefined}
           >
             Cancel
           </button>
@@ -257,7 +268,7 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
             type="submit"
             className={danger ? 'danger' : 'primary'}
             disabled={!shown || busy}
-            data-initial-focus={(shown !== null && !danger && (!fields || operation.type === 'applyStash')) || undefined}
+            data-initial-focus={(shown !== null && !danger && !takesFocus) || undefined}
           >
             {busy ? 'Working…' : (shown?.confirmLabel ?? 'Continue')}
           </button>
@@ -279,6 +290,7 @@ function startsEmpty(operation: OperationRequest): boolean {
     case 'createBranch':
     case 'renameBranch':
     case 'moveCommits':
+    case 'branchFromStash':
     case 'bisectStart':
     case 'addSubmodule':
     case 'trackLargeFiles':
@@ -574,6 +586,16 @@ function renderFields(
           />
         </>
       );
+    case 'combineCommits':
+    case 'goBack':
+      return (
+        <TextArea
+          label="Message"
+          value={operation.message}
+          rows={operation.type === 'combineCommits' ? 6 : 4}
+          onChange={(message) => change({ ...operation, message })}
+        />
+      );
     case 'addToCommit':
       return <CommitChoice kind="add" commit={operation.commit} onChange={(commit, silent) => change({ ...operation, commit }, silent)} />;
     case 'moveCommits':
@@ -660,6 +682,16 @@ function renderFields(
           onChange={(keep) => change({ ...operation, keep })}
         />
       );
+    case 'branchFromStash':
+      return <TextField label="Name for the new branch" value={operation.name} onChange={(name) => change({ ...operation, name })} />;
+    case 'getFullHistory':
+      return (
+        <Checkbox
+          label="Get the other branches too"
+          checked={operation.branches}
+          onChange={(branches) => change({ ...operation, branches })}
+        />
+      );
     case 'merge':
       return (
         <Choice
@@ -711,12 +743,12 @@ function TextField({ label, value, onChange }: { label: string; value: string; o
   );
 }
 
-function TextArea({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+function TextArea({ label, value, rows = 2, onChange }: { label: string; value: string; rows?: number; onChange: (value: string) => void }) {
   const id = useId();
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <textarea id={id} rows={2} value={value} onChange={(event) => onChange(event.target.value)} />
+      <textarea id={id} rows={rows} value={value} onChange={(event) => onChange(event.target.value)} />
     </div>
   );
 }

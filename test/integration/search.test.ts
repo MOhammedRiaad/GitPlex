@@ -35,6 +35,17 @@ describe('searching the whole history', () => {
     expect(await find('text', 'never there')).toEqual([]);
   });
 
+  it('takes special characters in names literally', async () => {
+    const test = await TestRepo.create();
+    await test.commitFile('app/[page]/index.ts', '1\n', 'Add a page');
+    await test.commitFile('app/page.ts', '1\n', 'Add another');
+    const find = async (query: string) => (await test.repo.search('file', query, 9)).commits.map((commit) => commit.subject);
+    expect(await find('[PAGE')).toEqual(['Add a page']);
+    expect(await find('app\\[page]')).toEqual(['Add a page']);
+    expect(await find('page')).toEqual(['Add another', 'Add a page']);
+    for (const query of ['p?ge', 'p*e', '[p]age']) expect(await find(query)).toEqual([]);
+  });
+
   it('follows a file through a rename', async () => {
     const { find } = await history();
     expect(await find('file', 'src/signIn.ts')).toEqual(['Drop a value', 'Rename [login] to 100%', 'Extend it', 'Add login']);

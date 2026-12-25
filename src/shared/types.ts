@@ -112,6 +112,27 @@ export interface Stash {
   date: number;
 }
 
+/** A file in a stash. Files that Git wasn’t tracking are in a commit of their own. */
+export interface StashedFile extends FileChange {
+  commit: string;
+}
+
+/** A file that isn’t in the project anymore. */
+export interface DeletedFile {
+  path: string;
+  /** The commit that deleted it. */
+  commit: CommitSummary;
+  /** The commit before that one, which still has it. */
+  before: string;
+}
+
+export interface DeletedFiles {
+  /** The most recently deleted ones first. */
+  files: DeletedFile[];
+  /** Older ones were left out. */
+  more: boolean;
+}
+
 /** Names for the two sides of a conflict, so that nobody has to know what “ours” and “theirs” mean. */
 export interface ConflictSides {
   ours: string;
@@ -433,6 +454,8 @@ export interface RepoState {
   worktrees: Worktree[];
   /** Only some folders are on disk, which Git calls a sparse checkout. */
   sparse: boolean;
+  /** Older commits weren’t downloaded, which Git calls a shallow clone. */
+  shallow: boolean;
   /** Folders of submodules that weren’t downloaded yet. */
   missingSubmodules: string[];
   undo: UndoEntry | null;
@@ -503,6 +526,8 @@ export type OperationRequest =
   | { type: 'merge'; source: string; strategy: MergeStrategy }
   | { type: 'moveBranch'; commit: string; keep: KeepChanges }
   | { type: 'revert'; commit: string }
+  /** Makes the files the same as in `commit`, with a new commit. */
+  | { type: 'goBack'; commit: string; message: string }
   | { type: 'cherryPick'; commit: string }
   /** In any order. The oldest one gets copied first. */
   | { type: 'copyCommits'; commits: string[] }
@@ -512,6 +537,8 @@ export type OperationRequest =
   | { type: 'rebase'; base: string | null; items: RebaseItem[] }
   /** Puts `paths` into a commit of their own, before the rest. Of the files in `lines`, only those lines. */
   | { type: 'splitCommit'; commit: string; paths: string[]; lines?: ChosenLines[]; first: string; second: string }
+  /** Turns `commit` and everything newer into a single commit. */
+  | { type: 'combineCommits'; commit: string; message: string }
   /** Adds what’s staged to a commit that’s already there. Empty until one is chosen. */
   | { type: 'addToCommit'; commit: string }
   /** Moves `commit` and everything newer to a new branch. Empty until one is chosen. */
@@ -526,6 +553,10 @@ export type OperationRequest =
   | { type: 'stash'; message: string; untracked: boolean; paths?: string[] }
   | { type: 'applyStash'; stash: string; keep: boolean }
   | { type: 'dropStash'; stash: string }
+  /** Gets only these files out of a stash, which stays. */
+  | { type: 'takeStashed'; stash: string; paths: string[] }
+  /** Brings a stash back on a new branch, from the commit it was made on. */
+  | { type: 'branchFromStash'; stash: string; name: string }
   /**
    * Work on single lines. `lines` counts through every line of the diff, starting at 0, and `diff` is
    * the ID of the diff they were chosen from.
@@ -576,6 +607,8 @@ export type OperationRequest =
   /** Brings back files as they were before a recorded action. */
   | { type: 'restoreFiles'; entry: string; paths: string[] }
   | { type: 'fetch'; prune: boolean }
+  /** For a shallow clone. With `branches`, also asks for branches that the clone left out. */
+  | { type: 'getFullHistory'; branches: boolean }
   | { type: 'pull'; strategy: PullStrategy }
   | { type: 'push'; force: boolean; remote?: string }
   | { type: 'continue' }
