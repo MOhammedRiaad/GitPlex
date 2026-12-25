@@ -35,6 +35,9 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   rebase: 'Edit commits',
   bisectStart: 'Find the commit that broke something',
   addWorktree: 'Open a branch in its own folder',
+  addSubmodule: 'Add a repository inside this one',
+  trackLargeFiles: 'Store large files with Git LFS',
+  addHook: 'Add a check',
 };
 
 const ICONS: Record<OperationRequest['type'], IconName> = {
@@ -66,6 +69,18 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   bisectReset: 'find-broken',
   addWorktree: 'worktree',
   removeWorktree: 'code:trash',
+  updateSubmodules: 'submodule',
+  addSubmodule: 'submodule',
+  removeSubmodule: 'code:trash',
+  showFolders: 'code:folder-opened',
+  showAllFolders: 'code:folder-opened',
+  trackLargeFiles: 'code:file-media',
+  untrackLargeFiles: 'code:file-media',
+  downloadLargeFiles: 'code:file-media',
+  addHook: 'code:checklist',
+  toggleHook: 'code:checklist',
+  startSigning: 'code:key',
+  stopSigning: 'code:key',
   fetch: 'fetch',
   pull: 'pull',
   push: 'push',
@@ -200,10 +215,11 @@ export function OperationDialog({ operation: initial, form, plan, commits, outda
 function startsEmpty(operation: OperationRequest): boolean {
   switch (operation.type) {
     case 'createBranch':
-      return true;
     case 'renameBranch':
-      return true;
     case 'bisectStart':
+    case 'addSubmodule':
+    case 'trackLargeFiles':
+    case 'addHook':
       return true;
     case 'addWorktree':
       return operation.create;
@@ -286,6 +302,12 @@ function Plan({ plan }: { plan: OperationPlan }) {
           </pre>
         </section>
       )}
+      {plan.content && (
+        <section>
+          <h2>What the file will contain</h2>
+          <pre className="plan-todo" tabIndex={0} role="region" aria-label="What the file will contain">{plan.content}</pre>
+        </section>
+      )}
       {plan.todo && (
         <section>
           <h2>Instructions for Git, oldest commit first</h2>
@@ -357,6 +379,36 @@ function renderFields(
             label="Folder name (optional)"
             value={operation.folder}
             onChange={(folder) => change({ ...operation, folder })}
+          />
+        </>
+      );
+    case 'addSubmodule':
+      return (
+        <>
+          <TextField label="Address of the repository" value={operation.url} onChange={(url) => change({ ...operation, url })} />
+          <TextField label="Folder (optional)" value={operation.folder} onChange={(folder) => change({ ...operation, folder })} />
+        </>
+      );
+    case 'trackLargeFiles':
+      return (
+        <>
+          <TextField label="Which files" value={operation.pattern} onChange={(pattern) => change({ ...operation, pattern })} />
+          <p className="hint">For example *.psd for all Photoshop files, or videos/** for everything in a folder.</p>
+        </>
+      );
+    case 'addHook':
+      return (
+        <>
+          <TextField label="Command" value={operation.command} onChange={(command) => change({ ...operation, command })} />
+          <p className="hint">For example “npm test”. It runs at the top of the project.</p>
+          <Choice
+            label="When to run it"
+            value={operation.name}
+            onChange={(name) => change({ ...operation, name })}
+            options={[
+              ['pre-commit', 'Before each commit'],
+              ['pre-push', 'Before each push'],
+            ]}
           />
         </>
       );

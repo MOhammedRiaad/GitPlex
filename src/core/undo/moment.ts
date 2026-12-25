@@ -34,12 +34,12 @@ export interface Moment {
   worktreeTree: string;
   /** Untracked files that were too large to include. */
   skipped: string[];
+  /** Files that are part of the project but not on disk, because only some folders are shown. */
+  hidden: ReadonlySet<string>;
 }
 
 /** Settings for our own bookkeeping, so it can’t trigger hooks or depend on user settings. */
-export const INTERNAL_CONFIG = [
-  '-c',
-  'core.hooksPath=/dev/null',
+const INTERNAL_CONFIG = [
   '-c',
   'core.fsmonitor=false',
   '-c',
@@ -49,18 +49,22 @@ export const INTERNAL_CONFIG = [
 ] as const;
 
 export function runInternal(repo: Repository, args: readonly string[], options?: RunOptions) {
-  return repo.run([...INTERNAL_CONFIG, ...args], options);
+  // Git LFS installs its hooks in this folder whenever it reads or writes a file. Below a file there
+  // can’t be a folder, so it finds nowhere to put them. On Windows, it would create /dev/null.
+  const noHooks = `core.hooksPath=${repo.gitDir}/HEAD`;
+  return repo.run(['-c', noHooks, ...INTERNAL_CONFIG, ...args], options);
 }
 
 /** Records the current state without changing any file, the index or any branch. */
 export async function captureMoment(repo: Repository, maxFileSize: number): Promise<Moment> {
-  const [status, refs, settings, inProgress, stashes, bisect] = await Promise.all([
+  const [status, refs, settings, inProgress, stashes, bisect, hidden] = await Promise.all([
     repo.status(),
     readRefs(repo),
     readSettings(repo),
     repo.inProgress(),
     repo.stashes(),
     readBisectSnapshot(repo),
+    repo.hidden(),
   ]);
   const { head, unstaged, conflicted } = status;
   const { include, skipped } = await splitBySize(repo, untrackedPaths(unstaged), maxFileSize);
@@ -82,6 +86,7 @@ export async function captureMoment(repo: Repository, maxFileSize: number): Prom
     // With no edits, the files on disk are what the index says.
     worktreeTree: editedTree ?? indexTree!,
     skipped,
+    hidden,
   };
 }
 
@@ -112,13 +117,18 @@ async function readSettings(repo: Repository): Promise<BranchSetting[]> {
   return settings;
 }
 
+/** Makes `git add` include files outside the folders of a sparse checkout, which it skips otherwise. */
+export function outsideToo(repo: Repository): string[] {
+  return repo.supports(2, 34) ? ['--sparse'] : [];
+}
+
 /** Writes the index as a tree, optionally with the edits and new files on disk added to it. */
 async function writeTree(
   repo: Repository,
   worktree?: { hasEdits: boolean; untracked: readonly string[] },
 ): Promise<string> {
   return withTemporaryIndex(repo, async (env) => {
-    if (worktree?.hasEdits) await runInternal(repo, ['add', '--update'], { env });
+    if (worktree?.hasEdits) await runInternal(repo, ['add', '--update', ...outsideToo(repo)], { env });
     if (worktree && worktree.untracked.length > 0) {
       const stdin = worktree.untracked.join('\0') + '\0';
       await runInternal(repo, ['update-index', '--add', '-z', '--stdin'], { env, stdin });

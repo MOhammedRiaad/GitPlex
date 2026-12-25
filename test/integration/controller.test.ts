@@ -4,6 +4,7 @@ import { GitRunner } from '../../src/core/git/runner';
 import { Controller, type Editor, type HostSettings } from '../../src/host/controller';
 import type { HostMessage, MethodName, ViewState } from '../../src/shared/protocol';
 import type { PlanResult } from '../../src/shared/types';
+import { repoWithSubmodule } from '../helpers/special';
 import { temporaryFolder, TestRepo } from '../helpers/testRepo';
 
 function fakeEditor(folders: string[]) {
@@ -14,6 +15,8 @@ function fakeEditor(folders: string[]) {
     folders: () => folders,
     openDiff: vi.fn(async () => undefined),
     openGraph: vi.fn(async () => undefined),
+    openSetup: vi.fn(async () => undefined),
+    openFile: vi.fn(async () => undefined),
     openLines: vi.fn(async () => undefined),
     openFolder: vi.fn(async () => undefined),
     pickRepository: vi.fn(async (repositories) => repositories.at(-1)),
@@ -216,6 +219,32 @@ describe('answering a view', () => {
     expect(editor.openFolder).toHaveBeenCalledWith(path);
     expect(await ask('openWorktree', { path: join(path, '..') })).toMatchObject({ ok: false });
     expect(editor.openFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('serves the setup page, and only opens what’s listed there', async () => {
+    const { test } = await repoWithSubmodule();
+    await test.performOk({ type: 'addHook', name: 'pre-commit', command: 'npm test' });
+    const { controller, ask, editor } = start([test.root]);
+    await controller.discover();
+    expect(await ask('getSetup')).toMatchObject({
+      result: {
+        submodules: { ok: true, value: [{ path: 'libs/library', status: 'recorded' }] },
+        folders: { ok: true, value: { active: false } },
+        largeFiles: { ok: true, value: { patterns: [] } },
+        hooks: { ok: true, value: { items: [{ name: 'pre-commit', enabled: true }] } },
+        signing: { ok: true, value: { enabled: false } },
+      },
+    });
+    await ask('openSetup');
+    expect(editor.openSetup).toHaveBeenCalledOnce();
+    await ask('openHook', { name: 'pre-commit' });
+    expect(editor.openFile).toHaveBeenCalledWith(join(test.root, '.git/hooks/pre-commit'));
+    expect(await ask('openHook', { name: 'pre-push' })).toMatchObject({ ok: false });
+    await ask('openSubmodule', { path: 'libs/library' });
+    expect(editor.openFolder).toHaveBeenCalledWith(join(test.root, 'libs/library'));
+    expect(await ask('openSubmodule', { path: 'libs' })).toMatchObject({ ok: false });
+    await test.git('submodule', '--quiet', 'deinit', '--', 'libs/library');
+    expect(await ask('openSubmodule', { path: 'libs/library' })).toMatchObject({ ok: false });
   });
 
   it('stops talking to a closed view', async () => {

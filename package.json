@@ -113,6 +113,12 @@
         "category": "Git UI"
       },
       {
+        "command": "gitUi.openSetup",
+        "title": "Open Project Setup",
+        "category": "Git UI",
+        "icon": "$(settings-gear)"
+      },
+      {
         "command": "gitUi.showLog",
         "title": "Show Command Log",
         "category": "Git UI",
@@ -155,6 +161,11 @@
           "command": "gitUi.addFolder",
           "when": "view == gitUi.sidebar",
           "group": "2_tools@2"
+        },
+        {
+          "command": "gitUi.openSetup",
+          "when": "view == gitUi.sidebar",
+          "group": "2_tools@3"
         }
       ],
       "explorer/context": [

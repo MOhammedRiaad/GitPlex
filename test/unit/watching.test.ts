@@ -14,7 +14,7 @@ describe('deciding which file changes matter', () => {
 
   it('watches everything the interface shows, in a pattern without nested groups', () => {
     expect(GIT_FILES).toMatch(/^\{[^{}]+\}$/);
-    for (const name of ['HEAD', 'MERGE_HEAD', 'BISECT_LOG', 'refs/**', 'logs/refs/stash', 'worktrees/*/HEAD']) {
+    for (const name of ['HEAD', 'MERGE_HEAD', 'BISECT_LOG', 'refs/**', 'logs/refs/stash', 'worktrees/*/HEAD', 'info/sparse-checkout', 'hooks/*']) {
       expect(GIT_FILES.slice(1, -1).split(',')).toContain(name);
     }
   });

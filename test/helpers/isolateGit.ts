@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Keep the developer's own Git settings, hooks and signing out of the tests.
+// Keep the developer's own Git settings, hooks, keys and signing out of the tests.
 const folder = mkdtempSync(join(tmpdir(), 'git-ui-config-'));
 const config = join(folder, 'gitconfig');
 writeFileSync(
@@ -19,3 +19,7 @@ writeFileSync(
 );
 process.env['GIT_CONFIG_GLOBAL'] = config;
 process.env['GIT_CONFIG_NOSYSTEM'] = '1';
+// SSH keys are looked up in the home folder. GPG creates its folder just by being asked, so it’s one that nobody uses.
+process.env['HOME'] = folder;
+process.env['USERPROFILE'] = folder;
+process.env['GNUPGHOME'] = join(folder, 'gnupg');

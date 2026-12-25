@@ -13,6 +13,7 @@ import {
   shorten,
   step,
   UNDO_YES,
+  outsideFlag,
   withPaths,
 } from './planning';
 import { firstRewritten } from './rebaseRange';
@@ -231,7 +232,8 @@ const MISSING: Record<'ours' | 'theirs', ReadonlySet<ConflictKind>> = {
   theirs: new Set(['deleted-there', 'added-here', 'both-deleted']),
 };
 
-export function planResolve(request: Request<'resolve'>, { state, markers }: PlanContext): Planned {
+export function planResolve(request: Request<'resolve'>, context: PlanContext): Planned {
+  const { state, markers } = context;
   const requested = new Set(request.paths);
   const files = state.conflicted.filter((file) => requested.has(file.path));
   if (files.length === 0) return refuse('Those files have no conflicts anymore.');
@@ -249,8 +251,8 @@ export function planResolve(request: Request<'resolve'>, { state, markers }: Pla
         : `Uses the version from ${side} for ${countFiles(files)}, and drops the other side’s changes to ${files.length === 1 ? 'it' : 'them'}.`,
     steps: [
       ...withPaths(['checkout', `--${request.side}`, '--'], kept, 'Takes one side’s version of the files.'),
-      ...withPaths(['add', '--'], kept, 'Marks them as resolved.'),
-      ...withPaths(['rm', '--quiet', '--force', '--'], deleted, 'Deletes the files, because that side doesn’t have them.'),
+      ...withPaths(['add', ...outsideFlag(context), '--'], kept, 'Marks them as resolved.'),
+      ...withPaths(['rm', '--quiet', '--force', ...outsideFlag(context), '--'], deleted, 'Deletes the files, because that side doesn’t have them.'),
     ],
     risk: edited.length > 0 ? 'caution' : 'safe',
     warnings:

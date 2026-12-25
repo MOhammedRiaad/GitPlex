@@ -222,7 +222,8 @@ describe('the graph', () => {
       ...agreeable,
       getState: () => ready({ head, refs: [] }),
       getLog: () => ({ commits, hasMore: false }),
-      getCommit: ({ oid }) => ({ ...commits.find((c) => c.oid === oid)!, body: 'Because.', files: [], published: false, inHead: oid !== OID('d') }),
+      getCommit: ({ oid }) => ({ ...commits.find((c) => c.oid === oid)!, body: 'Because.', files: [], published: false,
+      signature: null, inHead: oid !== OID('d') }),
       plan: () => ({ ok: true, plan: plan({ todo: ['pick 1234567 Middle'] }), needsConfirm: false }),
       ...handlers,
     });

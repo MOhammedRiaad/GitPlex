@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FileChange, FileDiff, LineSide } from '../../shared/types';
-import { runInternal, withTemporaryIndex } from '../undo/moment';
+import { outsideToo, runInternal, withTemporaryIndex } from '../undo/moment';
 import { changedLines, type FilePatch, parsePatch, PATCH_ARGS, toHunks } from './patch';
 import type { Repository } from './repository';
 
@@ -59,7 +59,9 @@ async function readDiff(repo: Repository, file: FileChange, side: LineSide): Pro
   if (file.kind !== 'untracked') return run();
   // Git only compares files it knows, so announce this one in a private copy of the index.
   return withTemporaryIndex(repo, async (env) => {
-    await runInternal(repo, ['add', '--intent-to-add', '--', file.path], { env: { ...env, GIT_LITERAL_PATHSPECS: '1' } });
+    await runInternal(repo, ['add', '--intent-to-add', ...outsideToo(repo), '--', file.path], {
+      env: { ...env, GIT_LITERAL_PATHSPECS: '1' },
+    });
     return run(env);
   });
 }

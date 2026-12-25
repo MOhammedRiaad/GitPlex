@@ -748,6 +748,133 @@ summary {
   cursor: pointer;
 }
 
+/* Project setup: what it is on the left, what it does here on the right. */
+
+.setup-view {
+  max-width: 960px;
+  padding: 16px 20px 60px;
+}
+
+.setup-view h1,
+.setup-view h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-view h1 {
+  font-size: 1.4em;
+}
+
+.setup-view h1 .codicon {
+  font-size: 1.1em;
+}
+
+.setup-view h1 .hint {
+  font-size: 0.8em;
+  font-weight: normal;
+}
+
+.setup-view > header {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 18px;
+}
+
+.setup-part {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  gap: 10px 36px;
+  padding-block: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.setup-about {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.setup-about .hint {
+  padding-inline-start: 24px;
+}
+
+.setup-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 10px;
+}
+
+.setup-list {
+  display: grid;
+  gap: 8px;
+}
+
+.setup-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.setup-item {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.setup-item > .hint {
+  display: block;
+}
+
+.setup-problem {
+  display: flex;
+  gap: 8px;
+}
+
+.setup-problem .codicon {
+  margin-top: 2px;
+  color: var(--vscode-notificationsWarningIcon-foreground);
+}
+
+.setup-view a {
+  color: var(--vscode-textLink-foreground);
+}
+
+.folder-list {
+  max-height: 340px;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--vscode-contrastBorder, var(--line));
+  border-radius: var(--radius);
+}
+
+.folder,
+.folder-children .checkbox {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+}
+
+.folder-toggle {
+  flex: none;
+  width: 24px;
+}
+
+.folder-children {
+  padding-inline-start: 46px;
+}
+
+@media (width < 640px) {
+  .setup-part {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .setup-about .hint {
+    padding-inline-start: 0;
+  }
+}
+
 /* Rows of files and branches run to the edges, so the whole width reacts to the pointer. */
 
 .sidebar .file-list {
@@ -946,7 +1073,7 @@ summary {
 }
 
 /* Leaves room to scroll what a message covers into view. */
-body:has(.notice) :is(.sidebar, .lines-view) {
+body:has(.notice) :is(.sidebar, .lines-view, .setup-view) {
   padding-bottom: 120px;
 }
 
@@ -975,6 +1102,19 @@ body:has(.notice) :is(.sidebar, .lines-view) {
 .notice-text {
   flex: 1;
   min-width: 0;
+}
+
+.notice-output {
+  max-height: 12em;
+  margin: 6px 0;
+  padding: 6px 8px;
+  overflow: auto;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.95em;
+  white-space: pre-wrap;
+  background: var(--vscode-textCodeBlock-background);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
 }
 
 .notice-success > .codicon {
@@ -1409,7 +1549,7 @@ body[data-view='graph'] #root {
 
 .ref-current {
   font-weight: 600;
-  background: color-mix(in srgb, var(--tone) 38%, transparent);
+  background: color-mix(in srgb, var(--tone) 30%, transparent);
   border-color: var(--tone);
 }
 
@@ -1426,6 +1566,23 @@ body[data-view='graph'] #root {
 
 .commit-body {
   white-space: pre-wrap;
+}
+
+.signature {
+  display: flex;
+  gap: 8px;
+}
+
+.signature .codicon {
+  margin-top: 2px;
+}
+
+.signature-good .codicon {
+  color: var(--vscode-charts-green);
+}
+
+.signature-bad .codicon {
+  color: var(--vscode-charts-red);
 }
 
 .byline {

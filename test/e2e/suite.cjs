@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { writeFileSync } = require('node:fs');
+const { mkdirSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vscode = require('vscode');
 
@@ -140,6 +140,25 @@ const tests = {
     await until('both folders are listed', () => states.at(-1)?.repo?.worktrees.length === 2);
     git('worktree', 'remove', folder);
     await until('the list is gone', () => states.at(-1)?.repo?.worktrees.length === 0);
+  },
+
+  async 'opens the setup page, and notices a check made elsewhere'({ ask, requests }) {
+    requests.length = 0;
+    await vscode.commands.executeCommand('gitUi.openSetup');
+    await until('the page asks for the setup', () => requests.includes('getSetup'));
+    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.label, 'Project Setup');
+
+    requests.length = 0;
+    const hooks = join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.git', 'hooks');
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    await until('the page looks again', () => requests.includes('getSetup'));
+    const setup = await ask('getSetup', {});
+    assert.deepEqual(setup.hooks.value.items, [{ name: 'pre-commit', enabled: true, lfs: false }]);
+
+    await ask('openHook', { name: 'pre-commit' });
+    assert.ok(vscode.window.activeTextEditor.document.getText().includes('exit 1'));
+    await performWith(ask, { type: 'toggleHook', name: 'pre-commit', enabled: false });
   },
 
   async 'opens the sidebar for undo from the command palette'({ requests }) {

@@ -1,0 +1,71 @@
+import { join } from 'node:path';
+import type { OperationRequest, RepoState, ShownFolders, Signing } from '../../shared/types';
+import { ignoredInHidden, projectFolders, readFolders, withoutNested } from '../git/folders';
+import { readHooks } from '../git/hooks';
+import { hugeFiles, readLargeFiles } from '../git/largeFiles';
+import type { Repository } from '../git/repository';
+import { readSigning, SIGNING_SETTINGS } from '../git/signing';
+import { readSubmodules } from '../git/submodules';
+import { exists } from '../git/worktrees';
+import type { PlanContext } from './context';
+import { submoduleFolder } from './planSubmodules';
+
+export interface FolderChoice extends ShownFolders {
+  /** Every folder in the project. */
+  all: string[];
+  /** Ignored files that would disappear. */
+  ignored: string[];
+}
+
+export interface SigningFacts extends Signing {
+  /** Settings that this project has on its own. */
+  local: string[];
+}
+
+/** Facts for actions on the setup page, and about files that are too large. */
+export async function setupContext(repo: Repository, state: RepoState, request: OperationRequest): Promise<Partial<PlanContext>> {
+  switch (request.type) {
+    case 'stage':
+      return { huge: await hugeFiles(repo, request.paths) };
+    case 'commit':
+      return request.all ? { huge: await hugeFiles(repo, state.unstaged.map((file) => file.path)) } : {};
+    case 'updateSubmodules':
+    case 'removeSubmodule':
+      return { submodules: await readSubmodules(repo) };
+    case 'addSubmodule': {
+      const path = join(repo.root, submoduleFolder(request));
+      const [submodules, taken] = await Promise.all([readSubmodules(repo), exists(path)]);
+      return { submodules, newPath: { exists: taken } };
+    }
+    case 'showFolders': {
+      const all = await projectFolders(repo);
+      const [folders, ignored] = await Promise.all([readFolders(repo, all), repo.ignored()]);
+      return { folders: { ...folders, all, ignored: ignoredInHidden(ignored, withoutNested(request.folders), new Set(all)) } };
+    }
+    case 'trackLargeFiles':
+      return { largeFiles: await readLargeFiles(repo), matching: await matchingFiles(repo, request.pattern) };
+    case 'untrackLargeFiles':
+    case 'downloadLargeFiles':
+      return { largeFiles: await readLargeFiles(repo) };
+    case 'addHook':
+    case 'toggleHook':
+      return { hooks: await readHooks(repo) };
+    case 'startSigning':
+    case 'stopSigning': {
+      const own = await Promise.all(SIGNING_SETTINGS.map((name) => repo.setting(name, '--local')));
+      return { signing: { ...(await readSigning(repo)), local: SIGNING_SETTINGS.filter((_, index) => own[index] !== null) } };
+    }
+    default:
+      return {};
+  }
+}
+
+/** Committed files that a pattern in .gitattributes would match. */
+async function matchingFiles(repo: Repository, text: string): Promise<string[]> {
+  const pattern = text.trim().replace(/^\.?\//, '');
+  if (!pattern || /[\n\0]/.test(pattern)) return [];
+  // Without a slash, such a pattern matches in every folder.
+  const glob = pattern.includes('/') ? pattern : `**/${pattern}`;
+  const { stdout, code } = await repo.read(['ls-files', '-z', '--', `:(glob)${glob}`], { okCodes: [0, 128] });
+  return code === 0 ? stdout.split('\0').filter(Boolean) : [];
+}

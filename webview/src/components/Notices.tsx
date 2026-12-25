@@ -5,6 +5,8 @@ export interface Notice {
   tone: 'success' | 'info' | 'warning' | 'error';
   message: string;
   suggestion?: string | undefined;
+  /** What a check said, for reading. */
+  output?: string | undefined;
   canUndo?: boolean;
   hasLog?: boolean;
 }
@@ -36,6 +38,11 @@ export function Notices({
           <div className="notice-text">
             <p>{notice.message}</p>
             {notice.suggestion && <p className="hint">{notice.suggestion}</p>}
+            {notice.output && (
+              <pre className="notice-output" tabIndex={0} role="region" aria-label="What the check said">
+                {notice.output}
+              </pre>
+            )}
             {(notice.canUndo || notice.hasLog) && (
               <p>
                 {notice.canUndo && (

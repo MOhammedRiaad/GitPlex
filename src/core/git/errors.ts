@@ -14,6 +14,7 @@ export type GitErrorKind =
   | 'checked-out-elsewhere'
   | 'nothing-to-commit'
   | 'hook'
+  | 'signing'
   | 'unsafe-directory'
   | 'not-a-repository'
   | 'remote-missing'
@@ -178,6 +179,30 @@ const RULES: [RegExp, FriendlyError][] = [
   [
     /nothing to commit|nothing added to commit|no changes added to commit/i,
     { kind: 'nothing-to-commit', message: 'There’s nothing to commit.', suggestion: 'Stage some changes first.' },
+  ],
+  [
+    /Hook already exists: /,
+    {
+      kind: 'hook',
+      message: 'Git LFS couldn’t set itself up, because there’s already another check in its place.',
+      suggestion: 'Add the Git LFS command to that check. The log shows which one it is.',
+    },
+  ],
+  [
+    /gpg failed to sign|signing failed|couldn't load public key|incorrect passphrase|no private key found|failed to write commit object.*sign/i,
+    {
+      kind: 'signing',
+      message: 'Git couldn’t sign with your key, so nothing changed.',
+      suggestion: 'If the key has a passphrase, add it with “ssh-add” first. You can turn signing off under Project setup.',
+    },
+  ],
+  [
+    /transport '\w+' not allowed/i,
+    {
+      kind: 'remote-missing',
+      message: 'Git doesn’t download from this kind of address inside another repository.',
+      suggestion: 'Use an address that starts with https:// or ssh://.',
+    },
   ],
   [
     /hook (declined|failed|exited)|husky|pre-commit|commit-msg/i,

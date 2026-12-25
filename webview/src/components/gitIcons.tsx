@@ -123,6 +123,13 @@ export const GIT_ICONS = {
       <circle cx={8} cy={9} r={1.7} className="accent" />
     </>
   ),
+  // A smaller repository inside a repository.
+  submodule: (
+    <>
+      <path d="M13.5 6V2.5h-11v11H6" />
+      <rect x={8} y={8} width={6.2} height={6.2} rx={1} className="accent" />
+    </>
+  ),
   undo: <path d="M6 3L3 6l3 3M3 6h6.2a3.7 3.7 0 010 7.4H6" />,
   redo: <path d="M10 3l3 3-3 3M13 6H6.8a3.7 3.7 0 000 7.4H10" />,
   // A crossed-out page. It must not look like undo, because it does the opposite of keeping work.

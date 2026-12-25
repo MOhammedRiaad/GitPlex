@@ -24,6 +24,7 @@ async function graph(handlers: Handlers = {}, state: Partial<RepoState> = {}) {
       body: '',
       files: [{ path: 'src/app.ts', kind: 'modified' }],
       published: false,
+      signature: null,
       inHead: true,
     }),
     searchHistory: () => ({ commits: [old], hasMore: false }),

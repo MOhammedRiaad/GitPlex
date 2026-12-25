@@ -71,6 +71,14 @@ export class VsCodeEditor implements Editor {
     await vscode.commands.executeCommand('gitUi.openLines', target);
   }
 
+  async openSetup(): Promise<void> {
+    await vscode.commands.executeCommand('gitUi.openSetup');
+  }
+
+  async openFile(path: string): Promise<void> {
+    await vscode.window.showTextDocument(vscode.Uri.file(path));
+  }
+
   async openFolder(path: string): Promise<void> {
     await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(path), { forceNewWindow: true });
   }

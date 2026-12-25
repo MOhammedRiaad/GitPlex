@@ -45,6 +45,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     BlobProvider.register(controller),
     vscode.window.registerWebviewViewProvider(Views.sidebarId, views),
     command('openGraph', () => views.openGraph()),
+    command('openSetup', () => views.openSetup()),
     // Only for the views. It isn’t in the command palette, because it needs a file.
     command('openLines', (target: LinesTarget) => views.openLines(target)),
     command('fileHistory', async (uri?: vscode.Uri) => {

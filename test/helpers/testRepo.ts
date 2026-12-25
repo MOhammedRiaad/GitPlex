@@ -55,6 +55,13 @@ export class TestRepo {
     return test;
   }
 
+  /** Opens a repository that’s already there. */
+  static async at(root: string): Promise<TestRepo> {
+    const test = new TestRepo(root);
+    await test.open();
+    return test;
+  }
+
   static async clone(source: TestRepo): Promise<TestRepo> {
     const parent = await temporaryFolder();
     const test = new TestRepo(join(parent, 'clone'));

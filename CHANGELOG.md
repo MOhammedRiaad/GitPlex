@@ -20,4 +20,9 @@ First version.
 - Find the commit that broke something (bisect), one question at a time
 - Search the whole history by message, text or file, and see the history of one file
 - Open branches in their own folders (worktrees)
+- Download, update, add and remove repositories inside a project (submodules)
+- Show only some folders of a large project (sparse checkout)
+- Store large files with Git LFS, and get a warning before committing one without it
+- Run checks before each commit or push (hooks), and see what a check said when it stops one
+- Sign commits with an SSH or GPG key, and see whether a commit is signed
 - Beginner and Expert modes

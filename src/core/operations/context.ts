@@ -1,10 +1,12 @@
-import type { CommitSummary, FileChange, OperationRequest, Ref, RepoState } from '../../shared/types';
+import type { CommitSummary, FileChange, Hooks, LargeFiles, OperationRequest, Ref, RepoState } from '../../shared/types';
 import { type PatchResult, readPatch } from '../git/filePatch';
 import { isObjectId, type Repository } from '../git/repository';
 import { exists, listWorktrees } from '../git/worktrees';
+import type { SubmoduleFacts } from '../git/submodules';
 import { changedFile, isLinesRequest, linesSide } from './planLines';
 import { defaultFolder, type FolderFacts } from './planWorktrees';
 import { firstRewritten } from './rebaseRange';
+import { type FolderChoice, setupContext, type SigningFacts } from './setupContext';
 import { splitBySize, untrackedPaths } from '../undo/moment';
 
 export interface CommitList {
@@ -50,6 +52,17 @@ export interface PlanContext {
   lines: PatchResult | null;
   /** The folder to create or remove. */
   folder: FolderFacts | null;
+  /** Files to commit that most servers refuse because of their size. */
+  huge: string[];
+  submodules: SubmoduleFacts[];
+  /** Whether something is where a new submodule goes. */
+  newPath: { exists: boolean } | null;
+  folders: FolderChoice | null;
+  largeFiles: LargeFiles | null;
+  /** Committed files that Git LFS would take over. */
+  matching: string[];
+  hooks: Hooks | null;
+  signing: SigningFacts | null;
 }
 
 export function emptyContext(state: RepoState): PlanContext {
@@ -71,6 +84,14 @@ export function emptyContext(state: RepoState): PlanContext {
     markers: [],
     lines: null,
     folder: null,
+    huge: [],
+    submodules: [],
+    newPath: null,
+    folders: null,
+    largeFiles: null,
+    matching: [],
+    hooks: null,
+    signing: null,
   };
 }
 
@@ -80,7 +101,7 @@ export async function buildContext(
   request: OperationRequest,
   maxFileSize: number,
 ): Promise<PlanContext> {
-  const context = { ...emptyContext(state), gitVersion: repo.gitVersion };
+  const context = { ...emptyContext(state), ...(await setupContext(repo, state, request)), gitVersion: repo.gitVersion };
   const head = state.head.oid;
   if (head && ['commit', 'uncommit'].includes(request.type)) {
     context.headCommit = await repo.commit(head);

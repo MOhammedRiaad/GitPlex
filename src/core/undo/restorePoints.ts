@@ -1,6 +1,7 @@
 import type { InProgressKind, UndoEntry } from '../../shared/types';
 import { type BisectSnapshot, sameBisect } from '../git/bisect';
 import type { Repository } from '../git/repository';
+import { diffTrees } from '../git/trees';
 import { type BranchSetting, type Moment, runInternal, type StashRef } from './moment';
 
 /** Kept per worktree and never pushed or fetched. */
@@ -42,7 +43,14 @@ interface Metadata {
   stashes?: { before: StashRef[]; after: StashRef[] };
   /** The search for a broken commit on each side, when the action changed it. */
   bisect?: { before: BisectSnapshot | null; after: BisectSnapshot | null };
+  /** Changed files that weren’t on disk on each side, because only some folders are shown. */
+  hidden?: HiddenFiles;
   trees: PointTrees;
+}
+
+interface HiddenFiles {
+  before: string[];
+  after: string[];
 }
 
 export interface RestorePoint extends Metadata {
@@ -155,6 +163,13 @@ export class RestorePointStore {
     const points = input.existing ?? (await this.list());
     const lastId = Number(points.at(-1)?.id ?? 0);
     const id = String(Math.max(this.now(), lastId + 1)).padStart(15, '0');
+    const trees: PointTrees = {
+      beforeWorktree: before.worktreeTree,
+      beforeIndex: before.indexTree,
+      afterWorktree: after.worktreeTree,
+      afterIndex: after.indexTree,
+    };
+    const hidden = await this.hiddenChanges(trees, before.hidden, after.hidden);
     const metadata: Metadata = {
       version: 1,
       kind: input.kind,
@@ -169,12 +184,8 @@ export class RestorePointStore {
         ? {}
         : { stashes: { before: before.stashes, after: after.stashes } }),
       ...(sameBisect(before.bisect, after.bisect) ? {} : { bisect: { before: before.bisect, after: after.bisect } }),
-      trees: {
-        beforeWorktree: before.worktreeTree,
-        beforeIndex: before.indexTree,
-        afterWorktree: after.worktreeTree,
-        afterIndex: after.indexTree,
-      },
+      ...(hidden ? { hidden } : {}),
+      trees,
     };
     const commit = await this.write(id, metadata);
     await this.remove(points.slice(0, Math.max(0, points.length + 1 - MAX_POINTS)).map((point) => point.id));
@@ -182,18 +193,35 @@ export class RestorePointStore {
   }
 
   /** Makes an existing point end at a later moment, for an action that took several steps to finish. */
-  async extend(point: RestorePoint, before: Map<string, string>, after: Moment): Promise<void> {
+  async extend(point: RestorePoint, before: Moment, after: Moment): Promise<void> {
     const changes = new Map(point.refs.map((change) => [change.ref, change]));
-    for (const change of diffRefs(before, after.refs)) {
+    for (const change of diffRefs(before.refs, after.refs)) {
       changes.set(change.ref, { ...change, before: changes.get(change.ref)?.before ?? change.before });
     }
-    const { id, commit: _commit, ...metadata } = point;
+    const { id, commit: _commit, hidden: known, ...metadata } = point;
+    const trees = { ...point.trees, afterWorktree: after.worktreeTree, afterIndex: after.indexTree };
+    const hidden = await this.hiddenChanges(trees, new Set([...(known?.before ?? []), ...before.hidden]), after.hidden);
     await this.write(id, {
       ...metadata,
       after: pickStored(after),
       refs: [...changes.values()].filter((change) => change.before !== change.after),
-      trees: { ...point.trees, afterWorktree: after.worktreeTree, afterIndex: after.indexTree },
+      ...(hidden ? { hidden } : {}),
+      trees,
     });
+  }
+
+  private async hiddenChanges(
+    trees: PointTrees,
+    before: ReadonlySet<string>,
+    after: ReadonlySet<string>,
+  ): Promise<HiddenFiles | null> {
+    if (before.size === 0 && after.size === 0) return null;
+    const changes = await Promise.all([
+      diffTrees(this.repo, trees.beforeWorktree, trees.afterWorktree),
+      trees.beforeIndex && trees.afterIndex ? diffTrees(this.repo, trees.beforeIndex, trees.afterIndex) : [],
+    ]);
+    const paths = [...new Set(changes.flat().map((change) => change.path))];
+    return { before: paths.filter((path) => before.has(path)), after: paths.filter((path) => after.has(path)) };
   }
 
   async remove(ids: readonly string[]): Promise<void> {

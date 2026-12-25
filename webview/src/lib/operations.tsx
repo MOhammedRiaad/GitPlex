@@ -24,10 +24,24 @@ export function useOperations(): Operations {
   return operations;
 }
 
+const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
+  'createBranch',
+  'renameBranch',
+  'merge',
+  'pull',
+  'stash',
+  'applyStash',
+  'rebase',
+  'addWorktree',
+  'addSubmodule',
+  'trackLargeFiles',
+  'addHook',
+]);
+
 /** Actions that have choices to make, so they always open the dialog. */
 export function hasForm(operation: OperationRequest): boolean {
   if (operation.type === 'bisectStart') return operation.good === '';
-  return ['createBranch', 'renameBranch', 'merge', 'pull', 'stash', 'applyStash', 'rebase', 'addWorktree'].includes(operation.type);
+  return FORMS.has(operation.type);
 }
 
 interface OpenDialog {
@@ -79,6 +93,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
             tone: 'error',
             message: result.message,
             suggestion: result.suggestion,
+            output: result.output,
             hasLog: result.details !== undefined,
           });
         }

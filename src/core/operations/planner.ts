@@ -3,7 +3,12 @@ import type { InProgressKind, OperationRequest, RepoState } from '../../shared/t
 import { isObjectId } from '../git/repository';
 import { findMergeable, findRef, type PlanContext } from './context';
 import { blockedByBisect, planBisectMark, planBisectReset, planBisectStart } from './planBisect';
+import { planShowAllFolders, planShowFolders } from './planFolders';
+import { planAddHook, planToggleHook } from './planHooks';
+import { planDownloadLargeFiles, planTrackLargeFiles, planUntrackLargeFiles } from './planLargeFiles';
 import { planLines } from './planLines';
+import { planStartSigning, planStopSigning } from './planSigning';
+import { planAddSubmodule, planRemoveSubmodule, planUpdateSubmodules } from './planSubmodules';
 import { openElsewhere, planAddWorktree, planRemoveWorktree } from './planWorktrees';
 import {
   planApplyStash,
@@ -23,6 +28,7 @@ import {
   countFiles,
   localNames,
   orphanNotice,
+  outsideFlag,
   type Planned,
   PUBLISHED_WARNING,
   refArgument,
@@ -98,6 +104,30 @@ export function planOperation(request: PlannableRequest, context: PlanContext): 
       return planAddWorktree(request, context);
     case 'removeWorktree':
       return planRemoveWorktree(context);
+    case 'updateSubmodules':
+      return planUpdateSubmodules(request, context);
+    case 'addSubmodule':
+      return planAddSubmodule(request, context);
+    case 'removeSubmodule':
+      return planRemoveSubmodule(request, context);
+    case 'showFolders':
+      return planShowFolders(request, context);
+    case 'showAllFolders':
+      return planShowAllFolders(context);
+    case 'trackLargeFiles':
+      return planTrackLargeFiles(request, context);
+    case 'untrackLargeFiles':
+      return planUntrackLargeFiles(request, context);
+    case 'downloadLargeFiles':
+      return planDownloadLargeFiles(context);
+    case 'addHook':
+      return planAddHook(request, context);
+    case 'toggleHook':
+      return planToggleHook(request, context);
+    case 'startSigning':
+      return planStartSigning(request, context);
+    case 'stopSigning':
+      return planStopSigning(context);
     case 'fetch':
       return planFetch(request.prune, context);
     case 'pull':
@@ -124,6 +154,10 @@ const ALLOWED_IN_PROGRESS: readonly OperationRequest['type'][] = [
   'fetch',
   'addWorktree',
   'removeWorktree',
+  'addHook',
+  'toggleHook',
+  'startSigning',
+  'stopSigning',
   'continue',
   'skip',
   'abort',
@@ -140,19 +174,33 @@ function blockedByProgress(request: PlannableRequest, state: RepoState): Planned
 
 // Files
 
-function planStage(paths: string[], { state, markers }: PlanContext): Planned {
+const HUGE = 'Large files like these make every copy of the project bigger for good, and GitHub refuses files over 100 MB. Consider Git LFS under Project setup.';
+
+function planStage(paths: string[], context: PlanContext): Planned {
+  const { state, markers, huge } = context;
   const known = new Set([...state.unstaged, ...state.conflicted].map((file) => file.path));
   const wanted = paths.filter((path) => known.has(path));
   if (wanted.length === 0) return refuse('There’s nothing to stage.');
   return accept({
     title: `Stage ${countFiles(wanted)}`,
     summary: 'Marks these changes to be part of your next commit.',
-    steps: withPaths(['add', '--all', '--'], wanted, 'Adds the current version of the files to the staging area.'),
-    risk: markers.length > 0 ? 'caution' : 'routine',
-    warnings: markers.length > 0 ? ['These files still contain conflict markers (<<<<<<< and >>>>>>>).'] : [],
-    ...(markers.length > 0 ? { files: { heading: 'Files with conflict markers', paths: markers } } : {}),
+    steps: withPaths(
+      ['add', '--all', ...outsideFlag(context), '--'],
+      wanted,
+      'Adds the current version of the files to the staging area.',
+    ),
+    risk: markers.length + huge.length > 0 ? 'caution' : 'routine',
+    warnings: [
+      ...(markers.length > 0 ? ['These files still contain conflict markers (<<<<<<< and >>>>>>>).'] : []),
+      ...(huge.length > 0 ? [HUGE] : []),
+    ],
+    ...(markers.length > 0
+      ? { files: { heading: 'Files with conflict markers', paths: markers } }
+      : huge.length > 0
+        ? { files: { heading: 'Files over 50 MB', paths: huge } }
+        : {}),
     undo: { available: false, note: 'You can unstage the files at any time.' },
-    confirmLabel: markers.length > 0 ? 'Stage anyway' : 'Stage',
+    confirmLabel: markers.length + huge.length > 0 ? 'Stage anyway' : 'Stage',
     doneMessage: `Staged ${countFiles(wanted)}.`,
     restorePoint: false,
     state,
@@ -181,8 +229,17 @@ function planUnstage(paths: string[], { state }: PlanContext): Planned {
 
 function planDiscard(paths: string[], { state, unrecoverable }: PlanContext): Planned {
   const requested = new Set(paths);
-  const files = state.unstaged.filter((file) => requested.has(file.path));
-  if (files.length === 0) return refuse('There are no changes to discard.');
+  const all = state.unstaged.filter((file) => requested.has(file.path));
+  if (all.length === 0) return refuse('There are no changes to discard.');
+  // Restoring files doesn’t reach into submodules, so it would seem to work and change nothing.
+  const files = all.filter((file) => !file.submodule);
+  const others = all.filter((file) => file.submodule);
+  if (files.length === 0) {
+    return refuse(
+      `“${others[0]!.path}” is a repository of its own.`,
+      'Open its folder to discard changes there, or get the recorded version under Project setup.',
+    );
+  }
   const nested = files.find((file) => file.path.endsWith('/'));
   if (nested) {
     return refuse(`“${nested.path}” contains another Git repository.`, 'Delete that folder yourself if you don’t need it.');
@@ -204,10 +261,10 @@ function planDiscard(paths: string[], { state, unrecoverable }: PlanContext): Pl
           : 'Removes your unstaged edits, and deletes the files that are new.',
     steps,
     risk: 'danger',
-    warnings:
-      lost.length > 0
-        ? [`Undo can’t bring back ${lost.join(', ')}, because it’s larger than the restore point limit.`]
-        : [],
+    warnings: [
+      ...(lost.length > 0 ? [`Undo can’t bring back ${lost.join(', ')}, because it’s larger than the restore point limit.`] : []),
+      ...(others.length > 0 ? [`This leaves out ${others.map((file) => file.path).join(', ')}, which is a repository of its own.`] : []),
+    ],
     files: { heading: 'Files affected', paths: files.map((file) => file.path) },
     undo: state.inProgress
       ? { available: false, note: `Undo isn’t available during a ${state.inProgress}.` }
@@ -224,9 +281,10 @@ function planDiscard(paths: string[], { state, unrecoverable }: PlanContext): Pl
 // Commits
 
 function planCommit(
-  request: { message: string; amend: boolean; all: boolean },
-  { state, headCommit }: PlanContext,
+  request: { message: string; amend: boolean; all: boolean; skipHooks?: boolean },
+  context: PlanContext,
 ): Planned {
+  const { state, headCommit, huge } = context;
   const message = request.message.trim();
   if (state.conflicted.length > 0) {
     return refuse('Some files still have conflicts.', 'Resolve and stage them first.');
@@ -247,16 +305,17 @@ function planCommit(
       ? 'Replaces the last commit with a new one that includes your staged changes.'
       : 'Saves your staged changes as a new step in the history.',
     steps: [
-      ...(stagesEverything ? [step(['add', '--all'], 'Stages every change.')] : []),
+      ...(stagesEverything ? [step(['add', '--all', ...outsideFlag(context)], 'Stages every change.')] : []),
       step(
-        ['commit', ...(request.amend ? ['--amend'] : []), ...(message ? ['--message', message] : ['--no-edit'])],
+        ['commit', ...(request.amend ? ['--amend'] : []), ...(request.skipHooks ? ['--no-verify'] : []), ...(message ? ['--message', message] : ['--no-edit'])],
         request.amend ? 'Rewrites the last commit.' : 'Creates the commit.',
       ),
     ],
-    risk: request.amend ? 'caution' : 'routine',
-    warnings: published ? [PUBLISHED_WARNING] : [],
+    risk: request.amend || huge.length > 0 ? 'caution' : 'routine',
+    warnings: [...(published ? [PUBLISHED_WARNING] : []), ...(huge.length > 0 ? [HUGE] : [])],
+    ...(huge.length > 0 ? { files: { heading: 'Files over 50 MB', paths: huge } } : {}),
     undo: UNDO_YES,
-    confirmLabel: request.amend ? 'Amend commit' : 'Commit',
+    confirmLabel: request.amend ? 'Amend commit' : huge.length > 0 ? 'Commit anyway' : 'Commit',
     label: `${request.amend ? 'Amend' : 'Commit'} “${shorten(subject)}”`,
     doneMessage: request.amend ? 'Amended the last commit.' : `Committed “${shorten(subject)}”.`,
     state,

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { formatCommand } from '../../shared/quote';
 import type { OperationPlan, PlanStep, Ref, RepoState, Risk } from '../../shared/types';
-import { type CommitList, findMergeable } from './context';
+import type { HookChange } from '../git/hooks';
+import { type CommitList, findMergeable, type PlanContext } from './context';
 import type { RebaseScript } from './rebaseScript';
 
 /** Building blocks for plans. */
@@ -21,6 +22,8 @@ export interface PlannedOperation {
   input?: Buffer;
   /** Exit codes that count as success. Defaults to only 0. */
   okCodes?: readonly number[];
+  /** A change to a hook, which is a file and has no Git command. */
+  hook?: HookChange;
 }
 
 export type Planned = { ok: true; operation: PlannedOperation } | { ok: false; problem: string; suggestion?: string };
@@ -42,11 +45,12 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
   script?: RebaseScript;
   input?: Buffer;
   okCodes?: readonly number[];
+  hook?: HookChange;
   state: RepoState;
 }
 
 export function accept(draft: Draft): Planned {
-  const { label, doneMessage, restorePoint = true, script, input, okCodes, state, warnings = [], ...rest } = draft;
+  const { label, doneMessage, restorePoint = true, script, input, okCodes, hook, state, warnings = [], ...rest } = draft;
   const plan = { ...rest, warnings };
   return {
     ok: true,
@@ -58,6 +62,7 @@ export function accept(draft: Draft): Planned {
       ...(script ? { script } : {}),
       ...(input ? { input } : {}),
       ...(okCodes ? { okCodes } : {}),
+      ...(hook ? { hook } : {}),
     },
   };
 }
@@ -140,6 +145,11 @@ export function conflictNotice(
     warnings: [`Expect conflicts in ${countFiles(predicted)}. You’ll choose what to keep, or you can abort.`],
     files: { heading: 'Likely conflicts', paths: predicted },
   };
+}
+
+/** Without this, Git doesn’t add or remove files outside the folders of a sparse checkout. */
+export function outsideFlag({ state, gitVersion: [major, minor] }: PlanContext): string[] {
+  return state.sparse && (major > 2 || minor >= 34) ? ['--sparse'] : [];
 }
 
 export function countFiles(files: readonly unknown[]): string {

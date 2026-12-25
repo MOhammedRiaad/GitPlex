@@ -97,8 +97,8 @@ describe('running actions', () => {
     await chmod(`${test.root}/.git/hooks/pre-commit`, 0o755);
     await test.write('a.txt', 'a');
     const result = await test.perform({ type: 'commit', message: 'x', amend: false, all: true });
-    expect(result).toMatchObject({ status: 'failed', message: expect.stringContaining('hook') });
-    // Staging happened before the hook ran, so that part can still be undone.
-    expect((await test.service.state()).undo).not.toBeNull();
+    expect(result).toMatchObject({ status: 'failed', output: 'pre-commit: lint failed' });
+    // Staging happened before the hook ran. It’s taken back, so that nothing is left to undo.
+    expect(await test.service.state()).toMatchObject({ staged: [], unstaged: [{ path: 'a.txt' }], undo: null });
   });
 });

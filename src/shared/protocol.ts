@@ -8,6 +8,7 @@ import type {
   OperationRequest,
   OperationResult,
   PlanResult,
+  ProjectSetup,
   Recovery,
   RepoState,
   SearchKind,
@@ -40,6 +41,7 @@ export interface Methods {
   /** Looks through the whole history. A new search stops the one before it. */
   searchHistory: [{ kind: SearchKind; query: string }, LogPage];
   getFileDiff: [{ path: string; side: LineSide }, FileDiff];
+  getSetup: [Record<string, never>, ProjectSetup];
   getRecovery: [Record<string, never>, Recovery];
   /** Files that can be brought back to how they were before a recorded action. */
   getRecoveryFiles: [{ entry: string }, FileChange[]];
@@ -49,6 +51,11 @@ export interface Methods {
   openGraph: [{ target?: GraphTarget }, null];
   openLines: [{ path: string; side: LineSide }, null];
   openWorktree: [{ path: string }, null];
+  openSetup: [Record<string, never>, null];
+  /** Opens the folder of a submodule in its own window. */
+  openSubmodule: [{ path: string }, null];
+  /** Opens the file of a check in the editor. */
+  openHook: [{ name: string }, null];
   setMode: [{ mode: Mode }, null];
   selectRepository: [Record<string, never>, null];
   initRepository: [Record<string, never>, null];

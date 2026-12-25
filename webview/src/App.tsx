@@ -2,11 +2,12 @@ import type { LinesTarget, ViewState } from '../../src/shared/protocol';
 import { Graph } from './components/Graph';
 import { Icon } from './components/Icon';
 import { Lines } from './components/Lines';
+import { Setup } from './components/Setup';
 import { Sidebar } from './components/Sidebar';
 import { useClient, useViewState } from './lib/host';
 import { OperationsProvider } from './lib/operations';
 
-export type ViewKind = 'sidebar' | 'graph' | 'lines';
+export type ViewKind = 'sidebar' | 'graph' | 'lines' | 'setup';
 
 /** `target` says which file the `lines` view is about. */
 export function App({ view, target = null }: { view: ViewKind; target?: LinesTarget | null }) {
@@ -20,6 +21,8 @@ export function App({ view, target = null }: { view: ViewKind; target?: LinesTar
         <Lines repo={repo} mode={mode} target={target} />
       ) : view === 'graph' ? (
         <Graph repo={repo} mode={mode} />
+      ) : view === 'setup' ? (
+        <Setup repo={repo} mode={mode} />
       ) : (
         <Sidebar repo={repo} mode={mode} repositoryCount={repositoryCount} />
       )}

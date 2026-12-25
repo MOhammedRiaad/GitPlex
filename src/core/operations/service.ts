@@ -10,15 +10,20 @@ import type {
   OperationRequest,
   OperationResult,
   PlanResult,
+  ProjectSetup,
   Recovery,
   Ref,
   RepoState,
   Risk,
 } from '../../shared/types';
 import { readBisectState } from '../git/bisect';
+import { readSetup } from '../git/setup';
 import { GitError } from '../git/errors';
 import { readFileDiff } from '../git/filePatch';
 import type { Repository } from '../git/repository';
+import { changeHook, readHooks } from '../git/hooks';
+import { missingSubmodules } from '../git/submodules';
+import { ABSENT, diffTrees, SUBMODULE } from '../git/trees';
 import { readWorktrees } from '../git/worktrees';
 import { captureMoment, type Moment } from '../undo/moment';
 import {
@@ -30,7 +35,7 @@ import {
   sameMoment,
   toUndoEntry,
 } from '../undo/restorePoints';
-import { ABSENT, applyReversal, diffTrees, prepareReversal, type Reversal, SUBMODULE } from '../undo/transition';
+import { applyReversal, prepareReversal, resetIndex, type Reversal } from '../undo/transition';
 import { buildContext, type PlanContext } from './context';
 import { planOperation } from './planner';
 import { fingerprint, type PlannedOperation, shorten } from './planning';
@@ -61,6 +66,9 @@ type Prepared =
   | { ok: true; plan: OperationPlan; run: (signal?: AbortSignal) => Promise<OperationResult> }
   | { ok: false; problem: string; suggestion?: string };
 
+/** Enough to see what went wrong. The log has the rest. */
+const MAX_OUTPUT = 4000;
+
 /** Whether to show the plan and wait for a yes. */
 export function needsConfirmation(risk: Risk, mode: Mode, preview: PreviewSetting): boolean {
   if (risk === 'routine') return false;
@@ -81,7 +89,7 @@ export class OperationService {
   }
 
   async state(): Promise<RepoState> {
-    const [status, refs, remotes, inProgress, stashes, bisect, worktrees, points] = await Promise.all([
+    const [status, refs, remotes, inProgress, stashes, bisect, worktrees, sparse, missing, points] = await Promise.all([
       this.repo.status(),
       this.repo.refs(),
       this.repo.remotes(),
@@ -89,6 +97,9 @@ export class OperationService {
       this.repo.stashes(),
       readBisectState(this.repo),
       readWorktrees(this.repo),
+      this.repo.sparse(),
+      // In the middle of a merge, the list of them can have conflict markers in it.
+      missingSubmodules(this.repo).catch(() => []),
       this.points.list(),
     ]);
     return {
@@ -102,6 +113,8 @@ export class OperationService {
       stashes: stashes.map(({ oid, name, branch, date }) => ({ oid, name, branch, date })),
       bisect,
       worktrees,
+      sparse,
+      missingSubmodules: missing,
       undo: toUndoEntry(nextUndo(points)),
       redo: toUndoEntry(nextRedo(points)),
     };
@@ -136,6 +149,10 @@ export class OperationService {
     return readFileDiff(this.repo, status[side].find((file) => file.path === path), side);
   }
 
+  setup(): Promise<ProjectSetup> {
+    return readSetup(this.repo);
+  }
+
   /** Everything that can still be brought back. */
   async recovery(): Promise<Recovery> {
     const [points, stashes] = await Promise.all([this.points.list(), this.repo.stashes()]);
@@ -164,9 +181,9 @@ export class OperationService {
     const point = (await this.points.list()).find(({ id }) => id === entry);
     if (!point) return null;
     const { beforeWorktree: tree, afterWorktree } = point.trees;
-    const changes = await diffTrees(this.repo, afterWorktree, tree);
+    const [changes, hidden] = await Promise.all([diffTrees(this.repo, afterWorktree, tree), this.repo.hidden()]);
     const files = changes
-      .filter(({ mode }) => mode !== ABSENT && mode !== SUBMODULE)
+      .filter(({ path, mode }) => mode !== ABSENT && mode !== SUBMODULE && !hidden.has(path))
       .map(({ path, oldMode }): FileChange => ({ path, kind: oldMode === ABSENT ? 'deleted' : 'modified' }));
     return { label: point.label, tree, files };
   }
@@ -231,12 +248,17 @@ export class OperationService {
       const env = await this.environment(request, operation);
       const { input: stdin, okCodes } = operation;
       for (const { args } of operation.plan.steps) await this.repo.run(args, { signal, env, stdin, okCodes });
+      if (operation.hook) await changeHook((await readHooks(this.repo)).folder, operation.hook);
     } catch (error) {
       failure = error;
     } finally {
       if (operation.script) await discardScript(this.repo);
     }
 
+    if (failure !== null && request.type === 'commit' && request.all && before?.indexTree) {
+      // Otherwise everything stays staged, and the next commit would leave out what gets fixed in the meantime.
+      await resetIndex(this.repo, before.indexTree);
+    }
     let undoable = false;
     if (before) {
       const after = await this.capture();
@@ -253,7 +275,26 @@ export class OperationService {
         files: conflicted.map((file) => file.path),
       };
     }
-    return describeFailure(failure);
+    return (await this.stoppedByHook(request, failure)) ?? describeFailure(failure);
+  }
+
+  /** What a check said when it stopped an action. Git only passes on its output, without a reason. */
+  private async stoppedByHook(request: OperationRequest, error: unknown): Promise<OperationResult | null> {
+    const names = { commit: ['pre-commit', 'prepare-commit-msg', 'commit-msg'], push: ['pre-push'] };
+    if (request.type !== 'commit' && request.type !== 'push') return null;
+    if (!(error instanceof GitError) || !['unknown', 'hook'].includes(error.kind)) return null;
+    const { items } = await readHooks(this.repo);
+    if (!items.some((hook) => hook.enabled && names[request.type].includes(hook.name))) return null;
+    // Checks often write in color, for a terminal.
+    // eslint-disable-next-line no-control-regex
+    const output = error.stderr.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').trim().slice(-MAX_OUTPUT);
+    return {
+      status: 'failed',
+      message: `A check in this project stopped the ${request.type}.`,
+      suggestion: output ? 'This is what it said. Fix that, then try again.' : 'It didn’t say why.',
+      details: error.stderr,
+      ...(output ? { output } : {}),
+    };
   }
 
   private async environment(request: OperationRequest, operation: PlannedOperation): Promise<Record<string, string>> {
@@ -292,7 +333,7 @@ export class OperationService {
       }
       if (isOurs && ['continue', 'skip', 'commit'].includes(request.type)) {
         // Undo should reverse the whole merge or rebase, not only its last step.
-        await this.points.extend(started, before.refs, after);
+        await this.points.extend(started, before, after);
         return after.inProgress === null;
       }
     }

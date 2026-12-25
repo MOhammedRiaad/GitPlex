@@ -5,12 +5,13 @@ import type { Controller } from '../host/controller';
 import { escapeAttribute } from '../host/html';
 import type { LinesTarget } from '../shared/protocol';
 
-type ViewKind = 'sidebar' | 'graph' | 'lines';
+type ViewKind = 'sidebar' | 'graph' | 'lines' | 'setup';
 
 /** Loads the web app into a sidebar view or an editor tab. */
 export class Views implements vscode.WebviewViewProvider {
   static readonly sidebarId = 'gitUi.sidebar';
   private graph: vscode.WebviewPanel | undefined;
+  private setup: vscode.WebviewPanel | undefined;
   private lines: vscode.WebviewPanel | undefined;
 
   constructor(
@@ -32,6 +33,15 @@ export class Views implements vscode.WebviewViewProvider {
     this.graph.onDidDispose(() => (this.graph = undefined));
   }
 
+  openSetup(): void {
+    if (this.setup) {
+      this.setup.reveal();
+      return;
+    }
+    this.setup = this.createPanel('setup', 'Project Setup');
+    this.setup.onDidDispose(() => (this.setup = undefined));
+  }
+
   /** Every file uses the same tab, so choosing lines in many files doesn’t fill the editor with tabs. */
   openLines(target: LinesTarget): void {
     this.lines?.dispose();
@@ -44,7 +54,8 @@ export class Views implements vscode.WebviewViewProvider {
 
   private createPanel(kind: ViewKind, title: string, target?: LinesTarget): vscode.WebviewPanel {
     const panel = vscode.window.createWebviewPanel(`gitUi.${kind}`, title, vscode.ViewColumn.Active, {
-      retainContextWhenHidden: true,
+      // The setup page reads a lot after every change, so it starts over instead of staying up to date unseen.
+      retainContextWhenHidden: kind !== 'setup',
     });
     panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'media', 'icon.png');
     const disconnect = this.attach(panel.webview, kind, target);

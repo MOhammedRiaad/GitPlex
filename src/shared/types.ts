@@ -80,6 +80,19 @@ export interface CommitDetails extends CommitSummary {
   published: boolean;
   /** Whether it’s part of the history of the current commit. */
   inHead: boolean;
+  /** Null when nobody signed it. */
+  signature: Signature | null;
+}
+
+export interface Signature {
+  /**
+   * good:      it matches the commit, and the key is known here.
+   * bad:       it doesn’t match the commit.
+   * expired:   it matches, but the key expired or was revoked.
+   * unchecked: this computer doesn’t have what it takes to check it.
+   */
+  status: 'good' | 'bad' | 'expired' | 'unchecked';
+  signer: string | null;
 }
 
 export interface UndoEntry {
@@ -163,6 +176,90 @@ export type FileDiff =
   | { status: 'none' }
   | { status: 'unsupported'; reason: string };
 
+/** Another repository inside this one, which Git calls a submodule. */
+export interface Submodule {
+  path: string;
+  url: string;
+  /** missing: not downloaded. recorded: at the version this project asks for. different: at another one. */
+  status: 'missing' | 'recorded' | 'different';
+  branch: string | null;
+  /** How many files in it have uncommitted changes. */
+  changes: number;
+}
+
+/** Which folders of the project are on disk. */
+export interface ShownFolders {
+  active: boolean;
+  /** Someone wrote patterns by hand, which can say more than a list of folders. */
+  ownPatterns: boolean;
+  chosen: string[];
+  /** The first two levels of folders in the project. */
+  available: string[];
+}
+
+export interface LargeFiles {
+  /** Version of Git LFS, or null when it isn’t installed. */
+  version: string | null;
+  /** Which files it stores, such as *.psd. */
+  patterns: string[];
+  /** How many of them the current commit has. */
+  files: number;
+  /** How many of those are only placeholders on disk. */
+  placeholders: number;
+  uploads: LfsUploads;
+}
+
+/** ready: pushes upload large files. missing: not set up. blocked: someone else’s pre-push check is in the way. */
+export type LfsUploads = 'ready' | 'missing' | 'blocked';
+
+/** A command that Git runs by itself, which Git calls a hook. */
+export interface Hook {
+  /** Git’s name for the moment it runs, such as pre-commit. */
+  name: string;
+  enabled: boolean;
+  /** Belongs to Git LFS, which stops working without it. */
+  lfs: boolean;
+}
+
+export interface Hooks {
+  folder: string;
+  /** The project or a tool decides about the folder, so changes there affect others. */
+  shared: boolean;
+  items: Hook[];
+}
+
+export type NewHook = 'pre-commit' | 'pre-push';
+
+export type KeyFormat = 'openpgp' | 'ssh';
+
+export interface SigningKey {
+  format: KeyFormat;
+  /** A key ID, or the path of a public key. */
+  key: string;
+  label: string;
+}
+
+export interface Signing {
+  enabled: boolean;
+  /** The key in use, or null for Git’s own choice. */
+  key: string | null;
+  /** Keys on this computer. */
+  keys: SigningKey[];
+  /** Whether this version of Git can sign with SSH keys. */
+  ssh: boolean;
+}
+
+/** One part of the setup. A problem with one tool shouldn’t hide the others. */
+export type Section<T> = { ok: true; value: T } | { ok: false; problem: string };
+
+export interface ProjectSetup {
+  submodules: Section<Submodule[]>;
+  folders: Section<ShownFolders>;
+  largeFiles: Section<LargeFiles>;
+  hooks: Section<Hooks>;
+  signing: Section<Signing>;
+}
+
 export type SearchKind = 'message' | 'text' | 'file';
 
 export interface RepoState {
@@ -183,6 +280,10 @@ export interface RepoState {
   bisect: BisectState | null;
   /** Every folder with this repository, this one included. Empty when there’s only this one. */
   worktrees: Worktree[];
+  /** Only some folders are on disk, which Git calls a sparse checkout. */
+  sparse: boolean;
+  /** Folders of submodules that weren’t downloaded yet. */
+  missingSubmodules: string[];
   undo: UndoEntry | null;
   redo: UndoEntry | null;
 }
@@ -225,7 +326,8 @@ export type OperationRequest =
   | { type: 'stage'; paths: string[] }
   | { type: 'unstage'; paths: string[] }
   | { type: 'discard'; paths: string[] }
-  | { type: 'commit'; message: string; amend: boolean; all: boolean }
+  /** `skipHooks` leaves out the checks that would run before it. */
+  | { type: 'commit'; message: string; amend: boolean; all: boolean; skipHooks?: boolean }
   | { type: 'uncommit' }
   | { type: 'createBranch'; name: string; startPoint?: string; checkout: boolean }
   | { type: 'switchBranch'; branch: string }
@@ -255,6 +357,20 @@ export type OperationRequest =
   /** Without a folder name, the planner chooses one. */
   | { type: 'addWorktree'; branch: string; create: boolean; folder: string }
   | { type: 'removeWorktree'; path: string }
+  /** Gets the versions this project asks for, or the newest ones with `latest`. */
+  | { type: 'updateSubmodules'; paths: string[]; latest: boolean }
+  /** Without a folder, the planner names it after the address. */
+  | { type: 'addSubmodule'; url: string; folder: string }
+  | { type: 'removeSubmodule'; path: string }
+  | { type: 'showFolders'; folders: string[] }
+  | { type: 'showAllFolders' }
+  | { type: 'trackLargeFiles'; pattern: string }
+  | { type: 'untrackLargeFiles'; pattern: string }
+  | { type: 'downloadLargeFiles' }
+  | { type: 'addHook'; name: NewHook; command: string }
+  | { type: 'toggleHook'; name: string; enabled: boolean }
+  | { type: 'startSigning'; format: KeyFormat; key: string; everywhere: boolean }
+  | { type: 'stopSigning' }
   | { type: 'resolve'; paths: string[]; side: 'ours' | 'theirs' }
   /** Brings back files as they were before a recorded action. */
   | { type: 'restoreFiles'; entry: string; paths: string[] }
@@ -300,6 +416,8 @@ export interface OperationPlan {
   todo?: string[];
   /** The lines Git gets as a patch. */
   patch?: string;
+  /** What a new file will contain. */
+  content?: string;
   undo: { available: boolean; note: string };
   confirmLabel: string;
   /** Changes whenever the plan or the state it relies on changes. */
@@ -314,4 +432,5 @@ export type OperationResult =
   | { status: 'done'; message: string; undoable: boolean }
   | { status: 'conflicts'; message: string; files: string[] }
   | { status: 'changed'; plan: OperationPlan }
-  | { status: 'failed'; message: string; suggestion?: string; details?: string };
+  /** `output` is what a check in the repository said, for the user to read. */
+  | { status: 'failed'; message: string; suggestion?: string; details?: string; output?: string };

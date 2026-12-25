@@ -22,6 +22,8 @@ const side = z.enum(['staged', 'unstaged']);
 // Only compared with the folders Git lists, never used as it is.
 const folderPath = z.string().min(1).max(10_000);
 
+const hookName = z.string().regex(/^[a-z-]{1,50}$/);
+
 const entry = z.string().regex(/^\d{1,20}$/);
 
 export const operationSchema = z.discriminatedUnion('type', [
@@ -31,7 +33,7 @@ export const operationSchema = z.discriminatedUnion('type', [
   lines.extend({ type: z.literal('stageLines') }),
   lines.extend({ type: z.literal('unstageLines') }),
   lines.extend({ type: z.literal('discardLines') }),
-  z.strictObject({ type: z.literal('commit'), message: text, amend: z.boolean(), all: z.boolean() }),
+  z.strictObject({ type: z.literal('commit'), message: text, amend: z.boolean(), all: z.boolean(), skipHooks: z.boolean().optional() }),
   z.strictObject({ type: z.literal('uncommit') }),
   // Names are checked by the planner, which explains what's wrong with them.
   z.strictObject({
@@ -76,6 +78,23 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('bisectReset') }),
   z.strictObject({ type: z.literal('addWorktree'), branch: text, create: z.boolean(), folder: text }),
   z.strictObject({ type: z.literal('removeWorktree'), path: folderPath }),
+  z.strictObject({ type: z.literal('updateSubmodules'), paths, latest: z.boolean() }),
+  z.strictObject({ type: z.literal('addSubmodule'), url: text, folder: text }),
+  z.strictObject({ type: z.literal('removeSubmodule'), path }),
+  z.strictObject({ type: z.literal('showFolders'), folders: z.array(path).max(5000) }),
+  z.strictObject({ type: z.literal('showAllFolders') }),
+  z.strictObject({ type: z.literal('trackLargeFiles'), pattern: text }),
+  z.strictObject({ type: z.literal('untrackLargeFiles'), pattern: text }),
+  z.strictObject({ type: z.literal('downloadLargeFiles') }),
+  z.strictObject({ type: z.literal('addHook'), name: z.enum(['pre-commit', 'pre-push']), command: text }),
+  z.strictObject({ type: z.literal('toggleHook'), name: hookName, enabled: z.boolean() }),
+  z.strictObject({
+    type: z.literal('startSigning'),
+    format: z.enum(['openpgp', 'ssh']),
+    key: z.string().min(1).max(10_000),
+    everywhere: z.boolean(),
+  }),
+  z.strictObject({ type: z.literal('stopSigning') }),
   z.strictObject({ type: z.literal('fetch'), prune: z.boolean() }),
   z.strictObject({ type: z.literal('pull'), strategy: z.enum(['merge', 'rebase', 'ff-only']) }),
   z.strictObject({ type: z.literal('push'), force: z.boolean(), remote: revision.optional() }),
@@ -102,6 +121,7 @@ const messageSchema = z.discriminatedUnion('method', [
     }),
   ),
   request('getFileDiff', z.strictObject({ path, side })),
+  request('getSetup', empty),
   request('getRecovery', empty),
   request('getRecoveryFiles', z.strictObject({ entry })),
   request('plan', z.strictObject({ operation: operationSchema })),
@@ -121,6 +141,9 @@ const messageSchema = z.discriminatedUnion('method', [
   ),
   request('openLines', z.strictObject({ path, side })),
   request('openWorktree', z.strictObject({ path: folderPath })),
+  request('openSetup', empty),
+  request('openSubmodule', z.strictObject({ path })),
+  request('openHook', z.strictObject({ name: hookName })),
   request('setMode', z.strictObject({ mode: z.enum(['beginner', 'expert']) })),
   request('selectRepository', empty),
   request('initRepository', empty),

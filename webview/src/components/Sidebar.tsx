@@ -27,6 +27,7 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
       {(repo.inProgress === null || repo.inProgress === 'merge') && !repo.bisect && (
         <CommitBox repo={repo} beginner={beginner} />
       )}
+      <Missing repo={repo} />
       <Conflicts repo={repo} beginner={beginner} />
       <Changes repo={repo} beginner={beginner} />
       <Stashes repo={repo} beginner={beginner} />
@@ -34,6 +35,7 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
       <Worktrees repo={repo} beginner={beginner} />
       <Recover repo={repo} />
       <footer>
+        <SetupLink sparse={repo.sparse} />
         <ModeSwitch mode={mode} />
       </footer>
     </main>
@@ -135,6 +137,42 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
   );
 }
 
+/** Without these folders the project often doesn’t work, and nothing else says why. */
+function Missing({ repo: { missingSubmodules: paths } }: { repo: RepoState }) {
+  const { start, busy } = useOperations();
+  if (paths.length === 0) return null;
+  return (
+    <section aria-label="Missing repositories">
+      <p>
+        {paths.length === 1 ? `The folder “${paths[0]}” is` : `${paths.length} folders are`} empty, because{' '}
+        {paths.length === 1 ? 'it holds another repository that isn’t' : 'they hold other repositories that aren’t'} downloaded yet.
+      </p>
+      <button
+        type="button"
+        className="secondary wide"
+        disabled={busy}
+        onClick={() => void start({ type: 'updateSubmodules', paths, latest: false })}
+      >
+        <Icon name="submodule" />
+        Download {paths.length === 1 ? 'it' : 'them'}
+      </button>
+    </section>
+  );
+}
+
+function SetupLink({ sparse }: { sparse: boolean }) {
+  const client = useClient();
+  return (
+    <>
+      <button type="button" className="link" onClick={() => void client.request('openSetup', {})}>
+        <Icon name="code:settings-gear" />
+        Project setup
+      </button>
+      {sparse && <p className="hint">Only some folders of this project are on your disk. You can change that in the setup.</p>}
+    </>
+  );
+}
+
 function InProgress({ repo }: { repo: RepoState }) {
   const { start, busy } = useOperations();
   const left = repo.conflicted.length;
@@ -179,6 +217,8 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
   const { start, busy } = useOperations();
   const [message, setMessage] = useState(() => client.loadDraft());
   const [amend, setAmend] = useState(false);
+  const [skipHooks, setSkipHooks] = useState(false);
+  const skipping = skipHooks && !beginner;
 
   const canAmend = !beginner && repo.head.oid !== null && repo.inProgress === null;
   const amending = amend && canAmend;
@@ -192,10 +232,11 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
   };
   const commit = async () => {
     if (!ready || busy) return;
-    const result = await start({ type: 'commit', message, amend: amending, all });
+    const result = await start({ type: 'commit', message, amend: amending, all, ...(skipping ? { skipHooks: true } : {}) });
     if (result?.status !== 'done') return;
     update('');
     setAmend(false);
+    setSkipHooks(false);
   };
 
   const subject = message.trim().split('\n')[0]!;
@@ -204,6 +245,7 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
     formatCommand([
       'commit',
       ...(amending ? ['--amend'] : []),
+      ...(skipping ? ['--no-verify'] : []),
       ...(subject || !amending ? ['--message', subject || '…'] : ['--no-edit']),
     ]),
   ];
@@ -224,6 +266,12 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
         <label className="checkbox">
           <input type="checkbox" checked={amend} onChange={(event) => setAmend(event.target.checked)} />
           Amend the last commit
+        </label>
+      )}
+      {!beginner && (
+        <label className="checkbox" title="Commits without running this project’s checks first">
+          <input type="checkbox" checked={skipHooks} onChange={(event) => setSkipHooks(event.target.checked)} />
+          Skip checks
         </label>
       )}
       <button type="button" className="primary wide" disabled={!ready || busy} onClick={() => void commit()}>

@@ -25,6 +25,7 @@ import {
   versionAtLeast,
 } from './parsers';
 import type { GitRunner, RunOptions, RunResult } from './runner';
+import { readSignature } from './signing';
 
 export const MINIMUM_GIT_VERSION = [2, 25] as const;
 /** Looking for text reads every version of every file, which can take long in a big repository. */
@@ -83,7 +84,15 @@ export class Repository {
   }
 
   read(args: readonly string[], options?: RunOptions): Promise<RunResult> {
-    return this.runner.read(this.root, args, options);
+    // With the log.showSignature setting, Git writes about signatures between the lines we parse.
+    const [command, ...rest] = args;
+    return this.runner.read(this.root, command === 'log' ? ['log', '--no-show-signature', ...rest] : args, options);
+  }
+
+  /** The value of a setting, or null. */
+  async setting(name: string, ...options: string[]): Promise<string | null> {
+    const { stdout, code } = await this.read(['config', ...options, '--get', name], { okCodes: [0, 1] });
+    return code === 0 ? stdout.replace(/\r?\n$/, '') : null;
   }
 
   supports(major: number, minor: number): boolean {
@@ -98,6 +107,23 @@ export class Repository {
   async ignored(): Promise<string[]> {
     const { stdout } = await this.read(['status', '--porcelain', '-z', '--ignored', '--untracked-files=normal']);
     return stdout.split('\0').flatMap((entry) => (entry.startsWith('!! ') ? [entry.slice(3)] : []));
+  }
+
+  /** Tracked files that aren’t on disk, because a sparse checkout leaves them out. */
+  async hidden(): Promise<Set<string>> {
+    if (!(await this.hadSparse())) return new Set();
+    const { stdout } = await this.read(['ls-files', '-t', '-z']);
+    return new Set(stdout.split('\0').flatMap((entry) => (entry.startsWith('S ') ? [entry.slice(2)] : [])));
+  }
+
+  /** Whether only some folders are on disk. */
+  async sparse(): Promise<boolean> {
+    return (await this.hadSparse()) && (await this.setting('core.sparseCheckout', '--type=bool')) === 'true';
+  }
+
+  /** Most repositories never had one, and looking for the file is much cheaper than starting Git. */
+  private hadSparse(): Promise<boolean> {
+    return exists(join(this.gitDir, 'info/sparse-checkout'));
   }
 
   async refs(): Promise<Ref[]> {
@@ -245,12 +271,13 @@ export class Repository {
     const fields = stdout.split('\0');
     const [summary] = parseLog(fields.slice(0, 6).join('\0'));
     if (!summary) throw new Error(`Commit ${oid} wasn’t found.`);
-    const [files, published, inHead] = await Promise.all([
+    const [files, published, inHead, signature] = await Promise.all([
       this.commitFiles(summary),
       this.isPublished(oid),
       this.isInHead(oid),
+      readSignature(this, oid),
     ]);
-    return { ...summary, body: (fields[6] ?? '').trim(), files, published, inHead };
+    return { ...summary, body: (fields[6] ?? '').trim(), files, published, inHead, signature };
   }
 
   /** Files changed by a commit. Merges are compared with their first parent. */

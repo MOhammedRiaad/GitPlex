@@ -1,19 +1,19 @@
-import { lstat, realpath, rm, rmdir } from 'node:fs/promises';
+import { lstat, mkdir, realpath, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
-import { parseRawDiff, type TreeChange } from '../git/parsers';
 import { sameBisect, writeBisectSnapshot } from '../git/bisect';
+import type { TreeChange } from '../git/parsers';
 import type { Repository } from '../git/repository';
+import { ABSENT, diffTrees, SUBMODULE } from '../git/trees';
 import { type Moment, runInternal, type StashRef, withTemporaryIndex } from './moment';
 import { type PointTrees, type RestorePoint, sameStashes } from './restorePoints';
-
-export const ABSENT = '000000';
-export const SUBMODULE = '160000';
 
 export interface Reversal {
   point: RestorePoint;
   now: Moment;
   /** Files to put back, with the content they get. */
   files: TreeChange[];
+  /** Changed files that belong in the index but not on disk. */
+  hidden: ReadonlySet<string>;
   /** Files the action touched that were edited again since. Reversing replaces those edits. */
   edited: string[];
 }
@@ -53,20 +53,34 @@ export async function prepareReversal(
     trees.afterIndex && now.indexTree ? diffTrees(repo, trees.afterIndex, now.indexTree) : [],
   ]);
 
+  const hidden = staysHidden([...files, ...indexChanges], point, now);
+  const visible = files.filter((file) => !hidden.has(file.path));
   const edited = new Set([
     ...overlapping(files, editedFiles),
     ...overlapping(indexChanges, editedIndex),
-    ...(await blockedByHiddenFiles(repo, files)),
+    ...(await blockedByHiddenFiles(repo, visible)),
   ]);
-  return { ok: true, reversal: { point, now, files, edited: [...edited].sort() } };
+  return { ok: true, reversal: { point, now, files, hidden, edited: [...edited].sort() } };
+}
+
+/** Which of these files a sparse checkout leaves off the disk. */
+function staysHidden(changes: readonly TreeChange[], point: RestorePoint, now: Moment): Set<string> {
+  const before = new Set(point.hidden?.before);
+  const after = new Set(point.hidden?.after);
+  const isHidden = ({ path }: TreeChange) => {
+    // Someone chose other folders since, and that choice still counts.
+    if (after.has(path) !== now.hidden.has(path)) return now.hidden.has(path);
+    return before.has(path);
+  };
+  return new Set(changes.filter((change) => change.mode !== ABSENT && isHidden(change)).map((change) => change.path));
 }
 
 /** Carries out a reversal. Files come first, so a file that can’t be written leaves branches alone. */
 export async function applyReversal(repo: Repository, reversal: Reversal): Promise<void> {
   const { point, now } = reversal;
   const { trees } = point;
-  await restoreFiles(repo, trees.beforeWorktree, reversal.files);
-  await restoreIndex(repo, trees, now);
+  await restoreFiles(repo, trees.beforeWorktree, reversal);
+  await restoreIndex(repo, trees, now, reversal.hidden);
   if (now.inProgress) await runInternal(repo, [now.inProgress, '--quit']);
   await restoreRefs(repo, point);
   if (point.stashes) await restoreStashes(repo, point.stashes.after, point.stashes.before);
@@ -82,12 +96,6 @@ async function restoreStashes(repo: Repository, from: readonly StashRef[], to: r
   for (const { oid, message } of to.slice(0, to.length - same).reverse()) {
     await runInternal(repo, ['stash', 'store', '--message', message, oid]);
   }
-}
-
-export async function diffTrees(repo: Repository, from: string, to: string): Promise<TreeChange[]> {
-  if (from === to) return [];
-  const { stdout } = await repo.read(['diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', from, to]);
-  return parseRawDiff(stdout);
 }
 
 /** Paths in `changes` that are also in `others`, counting a file and a folder of the same name. */
@@ -118,13 +126,20 @@ async function blockedByHiddenFiles(repo: Repository, files: readonly TreeChange
   return created.filter((_, index) => exists[index]).map((file) => file.path);
 }
 
-async function restoreFiles(repo: Repository, tree: string, files: readonly TreeChange[]): Promise<void> {
+async function restoreFiles(repo: Repository, tree: string, { files, hidden }: Reversal): Promise<void> {
   const root = await realpath(repo.root);
+  // An empty folder is how Git shows a submodule that isn’t downloaded. Without it, it looks deleted.
+  for (const file of files) {
+    if (file.mode === SUBMODULE && file.oldMode === ABSENT) await mkdir(join(root, file.path), { recursive: true });
+    if (file.mode === ABSENT && file.oldMode === SUBMODULE) await rmdir(join(root, file.path)).catch(() => undefined);
+  }
   const relevant = files.filter((file) => file.mode !== SUBMODULE && file.oldMode !== SUBMODULE);
   for (const file of relevant) {
-    if (file.mode === ABSENT) await removeFile(root, file.path);
+    // A conflict can put a hidden file on disk, and then it has to go again.
+    const goesAway = file.mode === ABSENT || (hidden.has(file.path) && file.oldMode !== ABSENT);
+    if (goesAway) await removeFile(root, file.path);
   }
-  const written = relevant.filter((file) => file.mode !== ABSENT);
+  const written = relevant.filter((file) => file.mode !== ABSENT && !hidden.has(file.path));
   if (written.length === 0) return;
   await withTemporaryIndex(
     repo,
@@ -157,10 +172,29 @@ async function removeFile(root: string, path: string): Promise<void> {
   }
 }
 
-async function restoreIndex(repo: Repository, trees: PointTrees, now: Moment): Promise<void> {
+async function restoreIndex(
+  repo: Repository,
+  trees: PointTrees,
+  now: Moment,
+  hidden: ReadonlySet<string>,
+): Promise<void> {
+  await restoreEntries(repo, trees, now);
+  if (hidden.size === 0) return;
+  // New entries start out as files that should be on disk.
+  const stdin = [...hidden].map((path) => `${path}\0`).join('');
+  await runInternal(repo, ['update-index', '--skip-worktree', '-z', '--stdin'], { stdin });
+}
+
+/** Takes back what’s staged, and leaves the files on disk alone. */
+export async function resetIndex(repo: Repository, tree: string): Promise<void> {
+  // Resetting keeps the marks on files that aren’t supposed to be on disk. Only reading loses them.
+  await runInternal(repo, ['read-tree', '--reset', '-i', tree]);
+}
+
+async function restoreEntries(repo: Repository, trees: PointTrees, now: Moment): Promise<void> {
   if (trees.beforeIndex === null) return;
   if (trees.afterIndex === null || now.indexTree === null || now.indexTree === trees.afterIndex) {
-    if (now.indexTree !== trees.beforeIndex) await runInternal(repo, ['read-tree', trees.beforeIndex]);
+    if (now.indexTree !== trees.beforeIndex) await resetIndex(repo, trees.beforeIndex);
     return;
   }
   // Something else was staged since. Put back only the entries the action changed.

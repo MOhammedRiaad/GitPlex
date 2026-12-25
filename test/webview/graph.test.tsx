@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
-import type { CommitSummary } from '../../src/shared/types';
+import type { CommitSummary, Signature } from '../../src/shared/types';
 import { App } from '../../webview/src/App';
 import { commit, local, OID, remote, repoState, tag } from '../helpers/state';
 import { agreeable, FakeHost, ready, show } from './fakeHost';
@@ -24,6 +24,7 @@ async function open(options: { list?: CommitSummary[]; hasMore?: boolean; mode?:
       body: 'Why it matters.',
       files: [{ path: 'src/new.ts', origPath: 'src/old.ts', kind: 'renamed' }],
       published: false,
+      signature: null,
       inHead: true,
     }),
     ...handlers,
@@ -184,5 +185,24 @@ describe('commit details', () => {
     await openCommit('Add search', { mode: 'expert' });
     const { violations } = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
     expect(violations.map((violation) => violation.id)).toEqual([]);
+  });
+});
+
+describe('signatures', () => {
+  it.each<[Signature | null, string | null]>([
+    [{ status: 'good', signer: 'Ada' }, 'Signed by Ada.'],
+    [{ status: 'expired', signer: null }, 'Signed, with a key that expired or was withdrawn.'],
+    [{ status: 'unchecked', signer: null }, 'Signed. This computer can’t check the signature.'],
+    [{ status: 'bad', signer: 'Ada' }, 'The signature doesn’t match. Someone may have changed this commit.'],
+    [null, null],
+  ])('are explained: %j', async (signature, text) => {
+    const { user } = await open({
+      handlers: { getCommit: () => ({ ...commits[0]!, body: '', files: [], published: false, inHead: true, signature }) },
+    });
+    await user.click(history().getAllByRole('option')[0]!);
+    const panel = within(await screen.findByRole('complementary', { name: 'Commit details' }));
+    await panel.findByText('0 files changed');
+    if (text) expect(panel.getByText(text)).toBeVisible();
+    else expect(panel.queryByText(/[Ss]igned|signature/)).toBeNull();
   });
 });

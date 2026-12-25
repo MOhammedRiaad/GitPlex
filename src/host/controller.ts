@@ -1,7 +1,9 @@
-import { isAbsolute, relative } from 'node:path';
+import { isAbsolute, join, relative } from 'node:path';
 import { GitError } from '../core/git/errors';
+import { hookFile } from '../core/git/hooks';
 import { Repository } from '../core/git/repository';
 import type { GitRunner } from '../core/git/runner';
+import { readSubmodules } from '../core/git/submodules';
 import { listWorktrees } from '../core/git/worktrees';
 import { OperationService, type PreviewSetting } from '../core/operations/service';
 import type { GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, ViewState } from '../shared/protocol';
@@ -22,8 +24,12 @@ export interface Editor {
   folders(): string[];
   openDiff(repository: Repository, params: Params<'openDiff'>): Promise<void>;
   openGraph(): Promise<void>;
+  /** Opens the tab for submodules, folders, large files, checks and signing. */
+  openSetup(): Promise<void>;
   /** Shows a tab to choose single lines of a file in. */
   openLines(target: LinesTarget): Promise<void>;
+  /** Opens a file to edit. */
+  openFile(path: string): Promise<void>;
   /** Opens a folder in a new window. */
   openFolder(path: string): Promise<void>;
   pickRepository(repositories: Repository[]): Promise<Repository | undefined>;
@@ -45,6 +51,9 @@ const NETWORK_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   fetch: 'Fetching…',
   pull: 'Pulling…',
   push: 'Pushing…',
+  updateSubmodules: 'Downloading repositories…',
+  addSubmodule: 'Downloading the repository…',
+  downloadLargeFiles: 'Downloading large files…',
 };
 
 /** More than anyone reads through. The interface asks for a more exact search instead. */
@@ -199,6 +208,19 @@ export class Controller {
     await this.editor.openFolder(tree.path);
   }
 
+  private async openSubmodule(path: string): Promise<void> {
+    const { repository } = this.session();
+    const module = (await readSubmodules(repository)).find((candidate) => candidate.path === path);
+    if (!module || module.status === 'missing') throw new Error('That repository isn’t downloaded.');
+    await this.editor.openFolder(join(repository.root, path));
+  }
+
+  private async openHook(name: string): Promise<void> {
+    const file = await hookFile(this.session().repository, name);
+    if (!file) throw new Error('That check doesn’t exist anymore.');
+    await this.editor.openFile(file);
+  }
+
   /** Answers one message from a view. Unknown messages are ignored. */
   async receive(raw: unknown, post: Post): Promise<void> {
     const message = parseWebviewMessage(raw);
@@ -225,6 +247,7 @@ export class Controller {
       getCommit: ({ oid }) => this.session().repository.commit(oid),
       searchHistory: (search) => this.searchHistory(search),
       getFileDiff: ({ path, side }) => this.session().service.fileDiff(path, side),
+      getSetup: () => this.session().service.setup(),
       getRecovery: () => this.session().service.recovery(),
       getRecoveryFiles: ({ entry }) => this.session().service.recoveryFiles(entry),
       plan: ({ operation }) => this.session().service.plan(operation, this.editor.settings()),
@@ -233,6 +256,9 @@ export class Controller {
       openGraph: ({ target }) => done(this.openGraph(target)),
       openLines: ({ path, side }) => done(this.editor.openLines({ root: this.session().repository.root, path, side })),
       openWorktree: ({ path }) => done(this.openWorktree(path)),
+      openSetup: () => done(this.editor.openSetup()),
+      openSubmodule: ({ path }) => done(this.openSubmodule(path)),
+      openHook: ({ name }) => done(this.openHook(name)),
       setMode: async ({ mode }) => {
         await this.editor.setMode(mode);
         return done(this.refresh());

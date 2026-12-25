@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CommitDetails, CommitSummary, Ref, RepoState } from '../../../src/shared/types';
+import type { CommitDetails, CommitSummary, Ref, RepoState, Signature } from '../../../src/shared/types';
 import { fullDate, plural } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
@@ -80,6 +80,7 @@ export function CommitPanel({
               {commit.oid.slice(0, 7)}
             </code>
           </div>
+          {commit.signature && <SignatureNote signature={commit.signature} />}
           <div className="button-row">
             <button
               type="button"
@@ -193,5 +194,21 @@ export function CommitPanel({
         </>
       )}
     </aside>
+  );
+}
+
+function SignatureNote({ signature: { status, signer } }: { signature: Signature }) {
+  const by = signer ? ` by ${signer}` : '';
+  const text = {
+    good: `Signed${by}.`,
+    bad: 'The signature doesn’t match. Someone may have changed this commit.',
+    expired: `Signed${by}, with a key that expired or was withdrawn.`,
+    unchecked: 'Signed. This computer can’t check the signature.',
+  }[status];
+  return (
+    <p className={`signature signature-${status}`}>
+      <Icon name={status === 'good' ? 'code:verified' : status === 'bad' ? 'code:error' : 'code:unverified'} />
+      <span>{text}</span>
+    </p>
   );
 }
