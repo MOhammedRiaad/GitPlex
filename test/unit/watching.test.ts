@@ -19,6 +19,10 @@ describe('deciding which file changes matter', () => {
     }
   });
 
+  it('notices when a whole folder goes away', () => {
+    for (const name of ['worktrees', 'worktrees/*', 'hooks', 'rebase-merge', 'rebase-apply']) expect(GIT_FILES.slice(1, -1).split(',')).toContain(name);
+  });
+
   it('ignores locks, temporary indexes and restore point refs', () => {
     expect(isOwnGitFile(join(root, '.git', 'index.lock'))).toBe(true);
     expect(isOwnGitFile(join(root, '.git', 'git-ui-index-123'))).toBe(true);

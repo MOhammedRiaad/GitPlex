@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { KeepChanges, MergeStrategy, OperationPlan, OperationRequest } from '../../../src/shared/types';
-import { patchLines, timeAgo } from '../lib/format';
+import { patchLines, timeAgo, versionName } from '../lib/format';
+import { notesText } from '../../../src/shared/releaseNotes';
 import { ignoreChoices } from '../../../src/shared/ignoreChoices';
 import { useClient } from '../lib/host';
 import type { FormLists } from '../lib/operations';
@@ -37,6 +38,7 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   renameBranch: 'Rename a branch',
   deleteBranches: 'Clean up branches',
   setUpstream: 'Link to a remote branch',
+  updateFork: 'Update a fork',
   copyCommits: 'Copy commits',
   revertCommits: 'Revert commits',
   removeFromHistory: 'Remove a file from the history',
@@ -55,6 +57,7 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   rebase: 'Edit commits',
   splitCommit: 'Split a commit',
   addToCommit: 'Add changes to a commit',
+  spreadChanges: 'Spread changes over older commits',
   moveCommits: 'Move commits to a new branch',
   applyPatch: 'Apply a patch',
   ignore: 'Ignore files',
@@ -82,6 +85,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   uncommit: 'undo',
   splitCommit: 'split-commit',
   addToCommit: 'add-to-commit',
+  spreadChanges: 'code:list-tree',
   moveCommits: 'move-branch',
   applyPatch: 'code:diff',
   ignore: 'code:eye-closed',
@@ -95,6 +99,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   deleteBranch: 'code:trash',
   deleteBranches: 'code:clear-all',
   updateBranch: 'pull',
+  updateFork: 'code:repo-forked',
   setUpstream: 'code:link',
   merge: 'merge',
   moveBranch: 'move-branch',
@@ -245,7 +250,7 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
       renderFields(operation, expert, lists, change)
     ) : null;
   // A form with only a checkbox has nothing to type, so Enter can confirm it.
-  const onlyCheckbox = ['applyStash', 'getFullHistory'].includes(operation.type) || (initial.type === 'removeFromHistory' && initial.path !== '');
+  const onlyCheckbox = ['applyStash', 'getFullHistory', 'spreadChanges'].includes(operation.type) || (initial.type === 'removeFromHistory' && initial.path !== '');
   const takesFocus = fields !== null && !onlyCheckbox;
   // Don't complain about an empty name before anything was typed.
   const showProblem = planning.status === 'refused' && !needsChoice(operation) && (edited || !startsEmpty(initial));
@@ -287,7 +292,7 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
           )}
           <div aria-live="polite">
             {showProblem && planning.status === 'refused' && (
-              <Message tone={operation.type === 'addToCommit' || (!edited && operation.type === 'rebase') ? 'info' : 'error'}>
+              <Message tone={operation.type === 'addToCommit' || operation.type === 'spreadChanges' || (!edited && operation.type === 'rebase') ? 'info' : 'error'}>
                 {planning.problem} {planning.suggestion}
               </Message>
             )}
@@ -321,7 +326,7 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
 
 type Rewriting = Extract<OperationRequest, { along?: boolean }>;
 
-const REWRITING: readonly OperationRequest['type'][] = ['merge', 'rebase', 'changeAuthor', 'addToCommit', 'splitCommit', 'pull'];
+const REWRITING: readonly OperationRequest['type'][] = ['merge', 'rebase', 'changeAuthor', 'addToCommit', 'spreadChanges', 'splitCommit', 'pull'];
 
 function canTakeAlong(operation: OperationRequest): operation is Rewriting {
   return REWRITING.includes(operation.type);
@@ -417,6 +422,25 @@ function Plan({ plan }: { plan: OperationPlan }) {
           <PlanFiles {...plan.files} />
         </section>
       )}
+      {plan.groups && (
+        <section aria-label={plan.groups.heading}>
+          <h2>{plan.groups.heading}</h2>
+          {plan.groups.items.map(({ title, detail, lines }, index) => (
+            <details key={index} open={plan.groups!.items.length < 4}>
+              <summary>
+                {title} <span className="hint">{detail}</span>
+              </summary>
+              <pre className="plan-todo plan-patch" tabIndex={0} role="region" aria-label={`Changes for ${title}`}>
+                {lines.map((line, at) => (
+                  <span key={at} className={line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-deleted' : undefined}>
+                    {line}
+                  </span>
+                ))}
+              </pre>
+            </details>
+          ))}
+        </section>
+      )}
       {plan.commits && plan.commits.total > 0 && (
         <section>
           <h2>{plan.commits.heading}</h2>
@@ -495,7 +519,7 @@ const canPrefer = (strategy: MergeStrategy) => strategy !== 'rebase' && strategy
 function renderFields(
   operation: OperationRequest,
   expert: boolean,
-  { files = [], commits = [], more = 0, upstreams = [], remotes = [] }: FormLists,
+  { files = [], commits = [], more = 0, upstreams = [], remotes = [], branches = [] }: FormLists,
   change: (operation: OperationRequest, silent?: boolean) => void,
 ): ReactNode {
   switch (operation.type) {
@@ -613,6 +637,20 @@ function renderFields(
           )}
         </>
       );
+    case 'spreadChanges':
+      return <Checkbox label="Also change commits that are on a remote" checked={operation.pushed} onChange={(pushed) => change({ ...operation, pushed })} />;
+    case 'updateFork':
+      return (
+        <>
+          {remotes.length > 2 && (
+            <Choice label="Original project" value={operation.from} onChange={(from) => change({ ...operation, from })} options={remotes.map((name) => [name, name] as const)} />
+          )}
+          {branches.length > 1 && (
+            <Choice label="Branch to update" value={operation.branch} onChange={(branch) => change({ ...operation, branch })} options={branches.map((name) => [name, name] as const)} />
+          )}
+          <Checkbox label="Send it to your fork too" checked={operation.push} onChange={(push) => change({ ...operation, push })} />
+        </>
+      );
     case 'addWorktree':
       return (
         <>
@@ -674,11 +712,13 @@ function renderFields(
         <>
           <TextField label="Tag name" value={operation.name} onChange={(name) => change({ ...operation, name })} />
           <p className="hint">Often a version, such as v1.2.0.</p>
-          <TextField
+          <TextArea
             label="Message (optional)"
             value={operation.message}
+            rows={Math.min(10, operation.message.split('\n').length + 1)}
             onChange={(message) => change({ ...operation, message })}
           />
+          <NotesForTag commit={operation.commit} onNotes={(text) => change({ ...operation, message: [operation.message.trim(), text].filter(Boolean).join('\n\n') })} />
         </>
       );
     case 'deleteTag':
@@ -902,6 +942,36 @@ function TextArea({ label, value, rows = 2, onChange }: { label: string; value: 
       <label htmlFor={id}>{label}</label>
       <textarea id={id} rows={rows} value={value} onChange={(event) => onChange(event.target.value)} />
     </div>
+  );
+}
+
+/** Fills in what changed since the last version. */
+function NotesForTag({ commit, onNotes }: { commit: string; onNotes: (text: string) => void }) {
+  const client = useClient();
+  const [note, setNote] = useState<string | null>(null);
+  const fill = async () => {
+    setNote('Collecting the changes…');
+    try {
+      const notes = await client.request('getReleaseNotes', { left: null, right: commit });
+      if (notes.since === null) return setNote('There’s no earlier version to compare it with.');
+      const since = versionName(notes.since);
+      if (notes.groups.length === 0) return setNote(`Nothing is new since ${since}.`);
+      onNotes(notesText(notes, { markdown: false, names: false }));
+      setNote(`Added what changed since ${since}.`);
+    } catch (error) {
+      setNote((error as Error).message);
+    }
+  };
+  return (
+    <>
+      <button type="button" className="link" onClick={() => void fill()}>
+        <Icon name="code:list-unordered" />
+        Add what’s new since the last version
+      </button>
+      <p className="hint" role="status">
+        {note}
+      </p>
+    </>
   );
 }
 

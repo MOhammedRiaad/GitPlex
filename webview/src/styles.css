@@ -827,6 +827,54 @@ button .count {
 
 /* Two versions of the same commits */
 
+.found-line code {
+  white-space: pre-wrap;
+}
+
+.found-line .row-detail {
+  flex: none;
+  min-width: 4ch;
+  text-align: end;
+}
+
+.found-line mark {
+  color: inherit;
+  background: var(--vscode-editor-findMatchHighlightBackground, transparent);
+  outline: 1px solid var(--vscode-editor-findMatchHighlightBorder, transparent);
+}
+
+.notes {
+  display: grid;
+  gap: 8px;
+  margin-block: 6px;
+}
+
+.notes .button-row {
+  align-items: center;
+  gap: 6px 16px;
+}
+
+.notes-text {
+  width: 100%;
+  resize: vertical;
+  font-family: var(--vscode-editor-font-family);
+}
+
+.whereabouts {
+  display: grid;
+  gap: 6px;
+  margin-block: 6px;
+}
+
+.whereabouts-has .codicon,
+.whereabouts-copy .git-icon {
+  color: var(--vscode-charts-green);
+}
+
+.whereabouts-undone .git-icon {
+  color: var(--vscode-charts-red);
+}
+
 .rewrite-list {
   display: grid;
   gap: 2px;

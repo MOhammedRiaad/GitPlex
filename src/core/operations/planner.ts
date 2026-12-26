@@ -25,6 +25,8 @@ import { planKeepToYourself } from './planKept';
 import { planGetPullRequest } from './planPullRequest';
 import { takeAlong } from './takeAlong';
 import { planRevertCommits } from './planRevertCommits';
+import { planUpdateFork } from './planFork';
+import { planSpreadChanges } from './planSpread';
 import { planFullHistory } from './planFullHistory';
 import { planGoBack } from './planGoBack';
 import { planIgnore } from './planIgnore';
@@ -118,6 +120,8 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planDeleteBranches(request, context);
     case 'updateBranch':
       return planUpdateBranch(request, context);
+    case 'updateFork':
+      return planUpdateFork(request, context);
     case 'setUpstream':
       return planSetUpstream(request, context);
     case 'merge':
@@ -158,6 +162,8 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planRebase(request, context);
     case 'splitCommit':
       return planSplit(request, context);
+    case 'spreadChanges':
+      return planSpreadChanges(request, context);
     case 'addToCommit':
       return planAddToCommit(request, context);
     case 'moveCommits':

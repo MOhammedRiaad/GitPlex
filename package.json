@@ -114,8 +114,18 @@
         "icon": "$(git-compare)"
       },
       {
+        "command": "gitUi.searchFiles",
+        "title": "Search the Files of Any Version",
+        "category": "Git UI"
+      },
+      {
         "command": "gitUi.addToCommit",
         "title": "Add Staged Changes to an Older Commit",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.spreadChanges",
+        "title": "Spread Staged Changes over Older Commits",
         "category": "Git UI"
       },
       {

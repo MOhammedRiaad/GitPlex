@@ -40,7 +40,7 @@ export interface PastFacts {
 
 const LITERAL = { GIT_LITERAL_PATHSPECS: '1' };
 /** Nobody sees this one. Git needs a name while it builds commits. */
-const WORKPLACE = 'refs/worktree/git-ui-rebuild/commits';
+export const WORKPLACE = 'refs/worktree/git-ui-rebuild/commits';
 
 const lines = (output: string) => output.split('\n').filter(Boolean);
 const list = (names: Iterable<string>) => [...names, ''].join('\n');
@@ -193,7 +193,7 @@ async function rebuildTag(repo: Repository, oid: string, moved: ReadonlyMap<stri
 }
 
 /** Objects as Git stores them, with one character per byte, because they can have any encoding. */
-async function readObjects(repo: Repository, type: 'commit' | 'tag', oids: readonly string[], signal?: AbortSignal): Promise<Map<string, string>> {
+export async function readObjects(repo: Repository, type: 'commit' | 'tag' | 'blob', oids: readonly string[], signal?: AbortSignal): Promise<Map<string, string>> {
   const text = (await repo.readBuffer(['cat-file', '--batch'], { stdin: list(oids), signal })).toString('latin1');
   const objects = new Map<string, string>();
   let at = 0;
@@ -207,13 +207,13 @@ async function readObjects(repo: Repository, type: 'commit' | 'tag', oids: reado
   return objects;
 }
 
-function splitObject(raw: string): { header: string[]; message: string } {
+export function splitObject(raw: string): { header: string[]; message: string } {
   const end = raw.indexOf('\n\n');
   if (end === -1) return { header: raw.trimEnd().split('\n'), message: '' };
   return { header: raw.slice(0, end).split('\n'), message: raw.slice(end + 2) };
 }
 
 /** The way that `git fast-import` takes any name. Its bytes go out as latin1, like everything else there. */
-function quotePath(path: string): string {
+export function quotePath(path: string): string {
   return `"${Buffer.from(path, 'utf8').toString('latin1').replace(/["\\]/g, '\\$&').replaceAll('\n', '\\n')}"`;
 }

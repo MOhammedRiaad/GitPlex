@@ -2,7 +2,7 @@ import { basename, join } from 'node:path';
 import * as vscode from 'vscode';
 import type { Repository } from '../core/git/repository';
 import type { Editor, HostSettings } from '../host/controller';
-import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, Params } from '../shared/protocol';
+import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, Params, SearchTarget } from '../shared/protocol';
 import type { Mode } from '../shared/types';
 import { BlobProvider } from './blobs';
 
@@ -95,6 +95,16 @@ export class VsCodeEditor implements Editor {
 
   async openCompare(target: CompareTarget): Promise<void> {
     await vscode.commands.executeCommand('gitUi.openCompare', target);
+  }
+
+  async openSearch(target: SearchTarget): Promise<void> {
+    await vscode.commands.executeCommand('gitUi.openSearch', target);
+  }
+
+  async openVersion(repository: Repository, commit: string, path: string, line: number): Promise<void> {
+    if (!(await repository.blobExists(commit, path))) throw new Error(`“${basename(path)}” isn’t in that version.`);
+    const at = new vscode.Position(line - 1, 0);
+    await vscode.window.showTextDocument(BlobProvider.uri(repository, commit, path), { preview: true, selection: new vscode.Range(at, at) });
   }
 
   async openSetup(): Promise<void> {

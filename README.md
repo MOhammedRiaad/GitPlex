@@ -11,6 +11,8 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Commit only the lines you mean.** Open a changed file and choose single lines to stage, unstage or discard.
 - **Find what broke.** Choose a commit that still worked. Git UI opens versions in between and asks you if each one works, until it finds the commit that broke it. If you have a command that fails when the problem is there, such as your tests, let that answer for you.
 - **Search the whole history.** Look for commits by message or author, by text that was added or removed, or by file.
+- **Search the files of any version.** Find text in a branch, tag or old commit without switching to it, and open the file as it was then.
+- **Did this fix ship?** Select a commit to see which versions and branches have it, whether someone copied it to another branch, and whether it was reverted later.
 - **See who changed each line.** Right-click a file and choose who changed it. Go back to the file before a change, or follow the history of just those lines. Skip commits that only changed the formatting.
 - **Work on two branches at once.** Open a branch in its own folder and window, without stashing first.
 - **Get through conflicts.** Git UI explains what happened to each file and names both sides. Use one side for the whole file, or open it and choose for each place: one side, the other, or both. A whole merge or rebase can be undone as one action.
@@ -29,12 +31,14 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Share a version as a zip file.** Save the files of any commit, without the history.
 - **Back up a project.** Save all branches and tags with their history in one file. Open it on any computer to get the project back.
 - **Fix an older commit.** Forgot something? Stage it and add it to the commit it belongs to. Git UI suggests the one that touched the same lines.
+- **Fix several older commits at once.** Stage your fixes and spread them over your commits. Git UI puts each line into the commit that last changed it, and shows you which before it starts. What doesn't clearly belong to one of them stays staged.
 - **Leave files out.** Tell Git to ignore a file, a kind of file or a folder. If a file with a password was committed by mistake, stop tracking it without deleting it from your computer.
 - **Keep changes to yourself.** Changed a shared file only for your computer, such as its settings? Git UI leaves those changes out of your commits and keeps them in place, and stops actions that would overwrite them.
 - **Try a pull request.** Enter its number or paste its link to get it as a branch. It works with GitHub, GitLab, Gitea, Bitbucket Server and Azure DevOps.
 - **Copy work between branches.** Compare two branches, then choose which commits to copy to yours. They become one action to undo, even if you had to settle conflicts on the way.
 - **Clean up branches.** Git UI lists the ones that are merged, or that were deleted on the remote, and says which still have commits that exist nowhere else. Delete them all at once.
 - **Keep other branches up to date.** Get the newest commits for a branch without switching to it. In expert mode, you can also choose which remote branch it belongs to.
+- **Keep a fork up to date.** Get the newest commits from the original project into your branch and send them to your copy, in one action.
 - **Wrong name or email on your commits?** Change the author of one commit, or of all your newer ones too.
 - **Committed on the wrong branch?** Move your latest commits to a new branch in one step. Your files stay as they are.
 - **Send work without a server.** Save commits or staged changes as a patch file, and apply one that you got. Commits keep their messages and authors.
@@ -43,7 +47,7 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Keep some commits to yourself.** Push everything up to a commit you choose. Newer ones stay on your computer.
 - **Every line shows as changed?** That's often because Windows ends lines in another way than Mac and Linux. Store them the same way for everyone, with one action.
 - **Rename files so that Git notices.** That includes changes of only upper and lower case, which Windows and Mac often miss. You can also mark a script as a program, even on Windows, so that Mac and Linux can run it.
-- **Tag versions.** Tag any commit, with or without a message, then push one tag or all of them, or delete a tag.
+- **Tag versions.** Tag any commit, with or without a message, then push one tag or all of them, or delete a tag. Git UI can write the release notes from the commits since the last version. Edit them, copy them, or put them into the tag's message.
 - **Recover lost work.** Bring back single files from before any recorded action, and find commits that no branch holds anymore. Files that a commit deleted long ago are listed too, and come back with one click.
 - **Get the full history.** If a project was downloaded without its older commits (a shallow clone), Git UI says so and downloads the rest. Until then, it stops you from changing the oldest commit you have, because Git would cut your branch off from its history.
 - **Set up a project.** The setup page covers what you do once per project:

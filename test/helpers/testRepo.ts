@@ -108,7 +108,7 @@ export class TestRepo {
     return rm(join(this.root, path), { recursive: true });
   }
 
-  async commitFile(path: string, content: string, message = `Change ${path}`): Promise<string> {
+  async commitFile(path: string, content: string | Buffer, message = `Change ${path}`): Promise<string> {
     await this.write(path, content);
     await this.git('add', '--all', '--', path);
     await this.git('commit', '--quiet', '-m', message);

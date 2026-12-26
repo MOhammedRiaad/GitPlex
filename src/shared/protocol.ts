@@ -8,6 +8,7 @@ import type {
   FileChange,
   FileDiff,
   FinishedBranches,
+  FoundInFiles,
   Health,
   Identity,
   Person,
@@ -19,6 +20,7 @@ import type {
   OperationRequest,
   OperationResult,
   PatchSource,
+  ReleaseNotes,
   Rewrite,
   PlanResult,
   ProjectSetup,
@@ -26,6 +28,7 @@ import type {
   RepoState,
   SearchKind,
   StashedFile,
+  Whereabouts,
 } from './types';
 
 export type DiffSide = 'staged' | 'unstaged' | 'conflicted';
@@ -59,6 +62,14 @@ export interface CompareTarget {
   right: string;
   /** Starts with the commits side by side. */
   commits?: boolean;
+  /** Starts with the release notes. */
+  notes?: boolean;
+}
+
+/** The version whose files a tab searches first, by its full name or ID. */
+export interface SearchTarget {
+  root: string;
+  version: string;
 }
 
 /** What the webview shows. `none` covers a workspace without a repository. */
@@ -74,8 +85,12 @@ export interface Methods {
   getState: [Record<string, never>, ViewState];
   getLog: [{ limit: number }, LogPage];
   getCommit: [{ oid: string }, CommitDetails];
+  /** Which branches and versions have a commit. */
+  getWhereabouts: [{ oid: string }, Whereabouts];
   /** Looks through the whole history. A new search stops the one before it. */
   searchHistory: [{ kind: SearchKind; query: string }, LogPage];
+  /** Finds text in the files of a version. */
+  searchFiles: [{ version: string; query: string; matchCase: boolean; pattern: boolean }, FoundInFiles];
   getFileDiff: [{ path: string; side: LineSide }, FileDiff];
   /** What a commit changed in one file. */
   getCommitDiff: [{ commit: string; path: string }, FileDiff];
@@ -87,6 +102,8 @@ export interface Methods {
   /** `download` also gets the history from every remote again. */
   repairProject: [{ download: boolean }, Health | null];
   /** Compares two versions of the same work commit by commit. `left` is the older one. */
+  /** Without `left`, since the version before. */
+  getReleaseNotes: [{ left: string | null; right: string }, ReleaseNotes];
   getRewrite: [{ left: string; right: string }, Rewrite];
   getComparison: [{ left: string; right: string; whole: boolean }, Comparison];
   getOlderCommits: [Record<string, never>, OlderCommits];
@@ -117,6 +134,12 @@ export interface Methods {
   openLines: [{ path: string; side: LineSide }, null];
   /** Shows a file with conflicts, to settle them place by place. */
   openConflict: [{ path: string }, null];
+  /** Opens the tab that searches the files of a version. */
+  openSearch: [{ version: string }, null];
+  /** Opens a file as it was in a commit. */
+  openVersion: [{ commit: string; path: string; line: number }, null];
+  /** Compares a tag with the version before it. */
+  openWhatsNew: [{ tag: string }, null];
   openCompare: [{ left: string; right: string; commits?: boolean }, null];
   /** Saves a patch where the user wants it. */
   savePatch: [{ source: PatchSource }, null];

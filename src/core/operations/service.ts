@@ -42,6 +42,7 @@ import { readHealth } from '../git/health';
 import { repairProject } from '../git/repair';
 import { hasPatchCommits, type PatchFile, readPatchFile, writePatch } from '../git/patchFiles';
 import { removeFromHistory } from '../git/pastFile';
+import { spreadChanges } from '../git/spread';
 import { resolveContained } from '../git/safePath';
 import { captureMoment, type Moment } from '../undo/moment';
 import {
@@ -92,7 +93,7 @@ const LITERAL_PATHS = { GIT_LITERAL_PATHSPECS: '1' };
 const PARTLY_FILE_ACTIONS = new Set<OperationRequest['type']>(['stash', 'splitCommit', 'pickFiles']);
 
 /** Actions that can build commits again. */
-const REWRITING = new Set<OperationRequest['type']>(['rebase', 'merge', 'pull', 'changeAuthor', 'splitCommit', 'addToCommit', 'combineCommits', 'removeFromHistory', 'continue', 'skip']);
+const REWRITING = new Set<OperationRequest['type']>(['rebase', 'merge', 'pull', 'changeAuthor', 'splitCommit', 'addToCommit', 'spreadChanges', 'combineCommits', 'removeFromHistory', 'continue', 'skip']);
 
 type Prepared =
   | { ok: true; plan: OperationPlan; run: (signal?: AbortSignal) => Promise<OperationResult> }
@@ -345,9 +346,10 @@ export class OperationService {
     let failure: unknown = null;
     let message = operation.doneMessage;
     try {
-      const { rebuild, check } = operation;
+      const { rebuild, spread, check } = operation;
       // Building the history can fail or be cancelled, and then this shouldn’t have changed either.
       if (rebuild) await removeFromHistory(this.repo, rebuild, signal);
+      if (spread) await spreadChanges(this.repo, spread.rebuild, spread.refs, signal);
       if (operation.writes) await this.write(operation.writes);
       const { steps } = operation.plan;
       if (operation.aside === 'new') await putAside(this.repo, steps[0]!.args, signal);
@@ -360,7 +362,7 @@ export class OperationService {
         await this.repo.run(['update-index', '-q', '--refresh'], { okCodes: [0, 1] });
       }
       if (check) message = await runCheck(this.repo, check, signal);
-      for (const { args } of rebuild || check ? [] : actions) {
+      for (const { args } of rebuild || spread || check ? [] : actions) {
         if (operation.script && args[0] === 'rebase' && args.includes('--interactive')) await prepareScript(this.repo, operation.script);
         const literal = PARTLY_FILE_ACTIONS.has(request.type) && args.includes('--') ? LITERAL_PATHS : {};
         const stdin = args.at(-1) === '-' ? operation.input : undefined;
@@ -433,7 +435,7 @@ export class OperationService {
     }
     const replanned = operation.aside ? null : await this.planAlong(request, failure);
     if (replanned) return { status: 'changed', plan: replanned };
-    return (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeEmptyHalf(request, failure) ??
+    return (await this.stoppedAtFork(request, failure)) ?? (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeEmptyHalf(request, failure) ??
       describeAdding(request, failure) ?? describePatch(request, failure) ??
       (request.type === 'pickFiles' && request.as === 'commit' ? await this.describePart(failure) : null) ??
       describeUpdating(request, failure) ?? describePullRequest(request, failure) ?? (await this.stoppedByKept(failure)) ?? describeCheck(failure) ?? describeFailure(failure);
@@ -530,6 +532,19 @@ export class OperationService {
     // Stashing some files unstages the others for a moment.
     const unstaged = request.type === 'stash' && (await this.repo.stashes())[0]?.oid === before.stashes[0]?.oid;
     if (stagedAll || unstaged || request.type === 'removeFromHistory') await resetIndex(this.repo, before.indexTree);
+  }
+
+  /** The push comes last, so everything else worked by then. */
+  private async stoppedAtFork(request: OperationRequest, error: unknown): Promise<OperationResult | null> {
+    if (request.type !== 'updateFork' || !request.push || !(error instanceof GitError) || !error.args.includes('push') || error.args.includes('stash')) return null;
+    const result = (await this.stoppedByHook({ type: 'push', force: false }, error)) ?? describeFailure(error);
+    if (result.status !== 'failed') return result;
+    const rejected = error.kind === 'non-fast-forward';
+    return {
+      ...result,
+      message: `“${request.branch}” is up to date on this computer, but it didn’t get to your fork. ${rejected ? 'The fork has commits that the original project doesn’t.' : result.message}`,
+      ...(rejected ? { suggestion: 'Look at them in the commit graph. If you don’t need them, switch to the branch and force push.' } : {}),
+    };
   }
 
   /** What a check said when it stopped an action. Git only passes on its output, without a reason. */
@@ -780,6 +795,9 @@ function describePatch(request: OperationRequest, error: unknown): OperationResu
 
 /** Git only says that the push or fetch isn’t a fast-forward, and what to do then depends on the branch. */
 function describeUpdating(request: OperationRequest, error: unknown): OperationResult | null {
+  if (request.type === 'updateFork' && error instanceof GitError && (error.kind === 'non-fast-forward' || error.kind === 'diverged')) {
+    return failed(`“${request.branch}” has commits that the original project doesn’t, so it can’t just move forward.`, 'Move them to a new branch first, or merge the original project into this one.', error.stderr);
+  }
   if (request.type !== 'updateBranch' || !(error instanceof GitError) || error.kind !== 'non-fast-forward') return null;
   return failed(`“${request.branch}” has commits that the remote doesn’t, so it can’t just move forward.`, 'Switch to it, then pull to combine them.', error.stderr);
 }

@@ -64,6 +64,7 @@ export async function arrivingPaths(repo: Repository, head: string, request: Ope
     case 'goBack':
     case 'merge':
     case 'pull':
+    case 'updateFork':
       return newIn(target?.oid);
     case 'moveBranch':
       return ['uncommitted', 'nothing', ...(every ? ['unstaged'] : [])].includes(request.keep) ? newIn(target?.oid) : [];

@@ -1,6 +1,9 @@
 import { basename, relative } from 'node:path';
 
-/** Files in the Git folder that say something about the state we show, as a glob pattern. */
+/**
+ * Files in the Git folder that say something about the state we show, as a glob pattern. When a whole folder
+ * goes away, VS Code only mentions that folder, so those that can are here too.
+ */
 export const GIT_FILES = `{${[
   'HEAD',
   'index',
@@ -9,6 +12,7 @@ export const GIT_FILES = `{${[
   'config',
   'config.worktree',
   'info/sparse-checkout',
+  'hooks',
   'hooks/*',
   'modules/**/HEAD',
   'MERGE_HEAD',
@@ -19,6 +23,7 @@ export const GIT_FILES = `{${[
   'rebase-apply',
   'refs/**',
   'logs/refs/stash',
+  'worktrees',
   'worktrees/*',
   'worktrees/*/HEAD',
   'worktrees/*/gitdir',

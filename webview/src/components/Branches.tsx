@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { forkChoice } from '../../../src/shared/fork';
 import type { Ref, RepoState, Worktree } from '../../../src/shared/types';
 import { useClient } from '../lib/host';
 import { currentVersion } from '../lib/format';
@@ -21,6 +22,7 @@ export function Branches({ repo, expert }: { repo: RepoState; expert: boolean })
   // Remote branches you already work on are listed under your own.
   const remote = all.filter((ref) => ref.kind === 'remote' && matches(ref) && !localNames.has(withoutRemote(repo, ref)));
   const upstreams = all.filter((ref) => ref.kind === 'remote');
+  const fork = forkChoice(repo);
 
   return (
     <section aria-label="Branches">
@@ -58,6 +60,23 @@ export function Branches({ repo, expert }: { repo: RepoState; expert: boolean })
         >
           <Icon name="code:git-pull-request" />
           Get a pull request
+        </button>
+      )}
+      {fork && repo.head.oid && (
+        <button
+          type="button"
+          className="link"
+          disabled={busy}
+          title={`Get what’s new in the original project (${fork.from}), and send it to your fork`}
+          onClick={() =>
+            void start(
+              { type: 'updateFork', ...fork, push: true },
+              { remotes: repo.remotes, branches: repo.refs.filter((ref) => ref.kind === 'local').map((ref) => ref.name) },
+            )
+          }
+        >
+          <Icon name="code:repo-forked" />
+          Update your fork
         </button>
       )}
       {all.length > FILTER_FROM && (

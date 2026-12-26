@@ -24,9 +24,14 @@ First version.
 - Conflict guide that names both sides, explains each file and can use one side as a whole
 - Settle conflicts place by place: one side, the other, or both
 - See what a rebase or force push changed, commit by commit (range-diff)
+- See which branches and versions have a commit, and whether it was reverted or copied
+- Write release notes from the commits since the last version, and put them into a tag
+- Search the files of any branch, tag or commit
+- Update a fork from the project it came from, and send the result to your copy
 - Get someone's pull request as a branch, by its number or link
 - Compare two branches, tags or commits, and get single files from another version
 - Add staged changes to an older commit (fixup), with a suggestion for the right one
+- Put staged fixes into the commits that last changed the same lines, all at once (absorb)
 - Keep ignored files that another branch would replace
 - Keep changes to a shared file to yourself, such as your own settings
 - Ignore files, for everyone or only on your computer, and stop tracking ones that were committed by mistake

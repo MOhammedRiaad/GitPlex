@@ -11,15 +11,18 @@ import { Repository } from '../core/git/repository';
 import { isRunnable } from '../core/git/renaming';
 import type { GitRunner } from '../core/git/runner';
 import { readComparison } from '../core/git/compare';
+import { previousVersion, readReleaseNotes } from '../core/git/releaseNotes';
 import { readRewrite } from '../core/git/rewrite';
+import { searchFiles } from '../core/git/searchFiles';
 import { readTemplate } from '../core/git/template';
+import { readWhereabouts } from '../core/git/whereabouts';
 import { readOlderCommits } from '../core/git/olderCommits';
 import { identityFrom, readSettings } from '../core/git/settings';
 import { readSubmodules } from '../core/git/submodules';
 import { listWorktrees } from '../core/git/worktrees';
 import { OperationService, type PreviewSetting } from '../core/operations/service';
-import type { BlameTarget, CompareTarget, ConflictTarget, GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, ViewState } from '../shared/protocol';
-import type { LogPage, Mode, OperationRequest, OperationResult, PatchSource } from '../shared/types';
+import type { BlameTarget, CompareTarget, ConflictTarget, GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, SearchTarget, ViewState } from '../shared/protocol';
+import type { Mode, OperationRequest, OperationResult, PatchSource } from '../shared/types';
 import { ignoreChoices } from '../shared/ignoreChoices';
 import { parseWebviewMessage } from './validate';
 
@@ -47,6 +50,10 @@ export interface Editor {
   openConflict(target: ConflictTarget): Promise<void>;
   /** Shows a tab with the differences between two branches, tags or commits. */
   openCompare(target: CompareTarget): Promise<void>;
+  /** Shows a tab to search the files of a version in. */
+  openSearch(target: SearchTarget): Promise<void>;
+  /** Opens a file as it was in a commit, to read. */
+  openVersion(repository: Repository, commit: string, path: string, line: number): Promise<void>;
   /** Asks where to save a file, and saves it there. */
   saveFile(name: string, content: Buffer, root?: string): Promise<void>;
   /** Asks where to save a zip file. */
@@ -85,6 +92,7 @@ const SLOW_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   pull: 'Pulling…',
   push: 'Pushing…',
   updateBranch: 'Updating the branch…',
+  updateFork: 'Updating the fork…',
   updateSubmodules: 'Downloading repositories…',
   addSubmodule: 'Downloading the repository…',
   downloadLargeFiles: 'Downloading large files…',
@@ -95,6 +103,7 @@ const SLOW_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   removeFromHistory: 'Building the history again…',
   bisectRun: 'Running your command on each version…',
   fixLineEndings: 'Fixing line endings…',
+  spreadChanges: 'Building the commits again…',
   getPullRequest: 'Getting the pull request…',
 };
 
@@ -123,7 +132,7 @@ export class Controller {
   private readonly views = new Map<Post, View & { ready: boolean }>();
   private pending: OperationRequest | null = null;
   private pendingTarget: GraphTarget | null = null;
-  private search: AbortController | null = null;
+  private readonly searches = new Map<string, AbortController>();
   private discovering: Promise<void> | null = null;
   private discoverAgain = false;
   private refreshing: Promise<void> | null = null;
@@ -169,13 +178,12 @@ export class Controller {
     return () => {
       const removed = this.views.get(post);
       this.views.delete(post);
-      if (removed?.graph) this.search?.abort();
+      if (removed?.graph) this.searches.get('history')?.abort();
     };
   }
 
   dispose(): void {
-    this.search?.abort();
-    this.search = null;
+    this.stopSearching();
     this.views.clear();
     this.repositoryListeners.clear();
   }
@@ -285,6 +293,23 @@ export class Controller {
     await this.editor.openCompare({ root: repository.root, left: current, right: head.upstream && !head.upstreamGone ? `refs/remotes/${head.upstream}` : current });
   }
 
+  /** Searches the files of the current branch, or of whatever is chosen in the tab. */
+  async showSearch(): Promise<void> {
+    const { repository } = this.session();
+    const { head } = await repository.status();
+    if (!head.oid) throw new Error('There’s nothing to search yet. Make your first commit.');
+    await this.editor.openSearch({ root: repository.root, version: head.branch === null ? head.oid : `refs/heads/${head.branch}` });
+  }
+
+  /** Compares a tag with the version before it. */
+  private async openWhatsNew(tag: string, { repository }: Session): Promise<void> {
+    const commit = await repository.resolve(`refs/tags/${tag}`);
+    if (!commit) throw new Error(`The tag “${tag}” doesn’t exist anymore.`);
+    const left = await previousVersion(repository, commit);
+    if (!left) throw new Error(`${tag} is the first version, so there’s no older one to compare it with.`);
+    await this.editor.openCompare({ root: repository.root, left, right: `refs/tags/${tag}`, notes: true });
+  }
+
   /** Plans to ignore a file or folder on disk, in the repository it belongs to. */
   async startIgnoring(path: string, isFolder: boolean): Promise<void> {
     const file = `${await this.fileInRepository(path)}${isFolder ? '/' : ''}`;
@@ -386,15 +411,21 @@ export class Controller {
     }
   }
 
-  private async searchHistory({ kind, query }: Params<'searchHistory'>): Promise<LogPage> {
-    this.search?.abort();
+  /** Only the newest search of a kind matters, so a new one stops the one before. */
+  private async latest<T>(kind: 'history' | 'files', find: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    this.searches.get(kind)?.abort();
     const search = new AbortController();
-    this.search = search;
+    this.searches.set(kind, search);
     try {
-      return await this.session().repository.search(kind, query, MAX_FOUND, search.signal);
+      return await find(search.signal);
     } finally {
-      if (this.search === search) this.search = null;
+      if (this.searches.get(kind) === search) this.searches.delete(kind);
     }
+  }
+
+  private stopSearching(): void {
+    for (const search of this.searches.values()) search.abort();
+    this.searches.clear();
   }
 
   private async openWorktree(path: string): Promise<void> {
@@ -441,7 +472,9 @@ export class Controller {
       getState: async () => this.view,
       getLog: ({ limit }) => session().repository.log(limit),
       getCommit: ({ oid }) => session().repository.commit(oid),
-      searchHistory: (search) => this.searchHistory(search),
+      getWhereabouts: ({ oid }) => readWhereabouts(session().repository, oid),
+      searchHistory: ({ kind, query }) => this.latest('history', (signal) => this.session().repository.search(kind, query, MAX_FOUND, signal)),
+      searchFiles: (search) => this.latest('files', (signal) => searchFiles(session().repository, search, signal)),
       getFileDiff: ({ path, side }) => session().service.fileDiff(path, side),
       getCommitDiff: ({ commit, path }) => session().service.commitDiff(commit, path),
       getConflict: ({ path }) => session().service.conflict(path),
@@ -450,6 +483,7 @@ export class Controller {
         const result = await this.cancellable('Repairing the project…', (signal) => session().service.repair(options, signal)).finally(() => this.refresh());
         return result ?? null;
       },
+      getReleaseNotes: (versions) => readReleaseNotes(session().repository, versions),
       getRewrite: (versions) => readRewrite(session().repository, versions),
       getComparison: (versions) => readComparison(session().repository, versions),
       getOlderCommits: () => readOlderCommits(session().repository),
@@ -472,6 +506,9 @@ export class Controller {
       openGraph: ({ target }) => done(this.openGraph(target)),
       openLines: ({ path, side }) => done(this.editor.openLines({ root: session().repository.root, path, side })),
       openConflict: ({ path }) => done(this.editor.openConflict({ root: session().repository.root, path })),
+      openSearch: ({ version }) => done(this.editor.openSearch({ root: session().repository.root, version })),
+      openVersion: ({ commit, path, line }) => done(this.editor.openVersion(session().repository, commit, path, line)),
+      openWhatsNew: ({ tag }) => done(this.openWhatsNew(tag, session())),
       openCompare: (versions) => done(this.editor.openCompare({ root: session().repository.root, ...versions })),
       savePatch: ({ source }) => done(this.savePatch(source, session())),
       saveArchive: ({ commit }) => done(this.saveArchive(commit, session())),
@@ -548,7 +585,7 @@ export class Controller {
 
   private activate(session: Session | null): void {
     if (session === this.active) return;
-    this.search?.abort();
+    this.stopSearching();
     this.active = session;
     for (const listener of this.repositoryListeners) listener(session?.repository ?? null);
   }

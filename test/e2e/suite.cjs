@@ -127,6 +127,43 @@ const tests = {
     git('reset', '--quiet', '--keep', start);
   },
 
+  async 'searches an old version, writes release notes and spreads a fix'({ ask, requests, states }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    git('tag', 'e2e-1');
+    for (const [name, text] of [['one', 'alpha\n'], ['two', 'alpha\nbeta\n']]) {
+      writeFileSync(join(root, 'versions.txt'), text);
+      git('add', 'versions.txt');
+      git('commit', '--quiet', '--message', `Add ${name}`);
+    }
+    git('tag', 'e2e-2');
+    await until('the new tag is noticed', () => states.at(-1)?.repo?.refs.some((ref) => ref.name === 'e2e-2'));
+
+    await vscode.commands.executeCommand('gitUi.searchFiles');
+    await until('the search tab opens', () => vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputWebview);
+    const found = await ask('searchFiles', { version: 'refs/tags/e2e-2', query: 'BETA', matchCase: false, pattern: false });
+    assert.ok(JSON.stringify(found).includes('versions.txt'));
+    const two = git('rev-parse', 'e2e-2');
+    await ask('openVersion', { commit: two, path: 'versions.txt', line: 2 });
+    assert.deepEqual(vscode.window.activeTextEditor.document.getText().trim().split(/\r?\n/), ['alpha', 'beta']);
+    assert.equal(vscode.window.activeTextEditor.selection.active.line, 1);
+
+    requests.length = 0;
+    await ask('openWhatsNew', { tag: 'e2e-2' });
+    await until('the tab asks for the release notes', () => requests.includes('getReleaseNotes'));
+
+    writeFileSync(join(root, 'versions.txt'), 'ALPHA\nBETA\n');
+    git('add', 'versions.txt');
+    await performWith(ask, { type: 'spreadChanges', pushed: false });
+    assert.equal(git('show', 'HEAD~1:versions.txt'), 'ALPHA');
+    assert.equal(git('show', 'HEAD:versions.txt'), 'ALPHA\nBETA');
+    await performWith(ask, { type: 'undo' });
+    assert.equal(git('rev-parse', 'HEAD'), two);
+    git('restore', '--staged', '--worktree', 'versions.txt');
+    git('reset', '--quiet', '--keep', start);
+    git('tag', '--delete', 'e2e-1', 'e2e-2');
+  },
+
   async 'shows the history of a file in the graph'({ requests }) {
     requests.length = 0;
     await vscode.commands.executeCommand('gitUi.fileHistory', vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md'));
@@ -515,7 +552,7 @@ const tests = {
     );
   },
 
-  async 'notices folders made and removed elsewhere'({ states }) {
+  async 'notices folders made and removed elsewhere'({ controller, states }) {
     const folder = join(vscode.workspace.workspaceFolders[0].uri.fsPath, '..', 'second');
     git('worktree', 'add', '--quiet', '-b', 'second', folder);
     await until('both folders are listed', () => states.at(-1)?.repo?.worktrees.length === 2);
@@ -524,6 +561,16 @@ const tests = {
       const last = states.at(-1);
       throw new Error(`${error.message}. Last seen: ${JSON.stringify(last?.repo?.worktrees ?? last)}. Git says: ${git('worktree', 'list')}`);
     });
+
+    // Git removes the folder with all of them after the last one, and then VS Code only mentions that one.
+    git('worktree', 'add', '--quiet', folder, 'second');
+    await until('the folder is listed again', () => states.at(-1)?.repo?.worktrees.length === 2);
+    rmSync(folder, { recursive: true });
+    await controller.refresh();
+    await until('the folder is missing', () => states.at(-1)?.repo?.worktrees.some((tree) => tree.missing));
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    git('worktree', 'prune');
+    await until('the missing folder is gone', () => states.at(-1)?.repo?.worktrees.length === 0);
   },
 
   async 'opens the setup page, and notices a check made elsewhere'({ ask, requests }) {
@@ -584,7 +631,10 @@ exports.run = async function run() {
   };
 
   let failures = 0;
+  // Part of a name runs only the tests that have it.
+  const only = process.env.GIT_UI_E2E ?? '';
   for (const [name, test] of Object.entries(tests)) {
+    if (!name.includes(only)) continue;
     try {
       await test({ extension, controller, requests, states, ask });
       console.log(`  ✓ ${name}`);

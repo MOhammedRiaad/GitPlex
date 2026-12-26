@@ -77,6 +77,73 @@ export interface CommitSummary {
   subject: string;
 }
 
+/** Whether a branch has a change: the commit itself, a copy of it, or neither. */
+export interface WhereaboutsBranch {
+  name: string;
+  kind: 'local' | 'remote';
+  /** “Undone” means the branch has the commit, and a later one that reverts it. */
+  state: 'has' | 'copy' | 'undone' | 'no';
+  /** The copy, or the commit that reverts it. */
+  commit: string | null;
+  main: boolean;
+  current: boolean;
+}
+
+export interface Whereabouts {
+  /** The main branch first, then the current one. */
+  branches: WhereaboutsBranch[];
+  /** Tags with this change, the oldest first. */
+  versions: string[];
+  /** How many tags there are. */
+  tags: number;
+}
+
+export interface LineMatch {
+  line: number;
+  /** Part of the line when it’s long. */
+  text: string;
+  /** Where the match is in the text. Left out when that isn’t known. */
+  start?: number;
+  end?: number;
+}
+
+export interface FileMatches {
+  path: string;
+  matches: LineMatch[];
+}
+
+export interface FoundInFiles {
+  version: CommitSummary;
+  files: FileMatches[];
+  /** All lines with a match, also those that aren’t listed. */
+  lines: number;
+  more: boolean;
+}
+
+export interface NoteItem {
+  oid: string;
+  author: string;
+  text: string;
+}
+
+export interface NoteGroup {
+  title: string;
+  items: NoteItem[];
+}
+
+/** What a version has that an earlier one doesn’t, for people who use the project. */
+export interface ReleaseNotes {
+  /** The version it’s compared with, by its full name. Null when there’s no earlier one. */
+  since: string | null;
+  groups: NoteGroup[];
+  /** Authors and co-authors. */
+  people: string[];
+  /** Commits left out because one of them reverts the other. */
+  takenBack: number;
+  /** There are more commits than a list has room for. */
+  more: boolean;
+}
+
 export interface CommitDetails extends CommitSummary {
   body: string;
   files: FileChange[];
@@ -624,6 +691,8 @@ export type OperationRequest =
   | { type: 'deleteBranches'; branches: string[] }
   /** Gets new commits for a branch that isn’t checked out. */
   | { type: 'updateBranch'; branch: string }
+  /** Gets what’s new in the project that a fork was made from. `push` also sends it to the fork. */
+  | { type: 'updateFork'; from: string; branch: string; push: boolean }
   /** `upstream` is a remote branch such as origin/topic, or null for none. */
   | { type: 'setUpstream'; branch: string; upstream: string | null }
   /** `prefer` settles conflicts by itself, always with the same side. */
@@ -651,6 +720,8 @@ export type OperationRequest =
   | { type: 'combineCommits'; commit: string; message: string }
   /** Adds what’s staged to a commit that’s already there. Empty until one is chosen. */
   | { type: 'addToCommit'; commit: string; along?: boolean }
+  /** Puts each staged change into the commit that last changed the same lines. `pushed` also allows commits on a remote. */
+  | { type: 'spreadChanges'; pushed: boolean; along?: boolean }
   /** Moves `commit` and everything newer to a new branch. Empty until one is chosen. */
   | { type: 'moveCommits'; commit: string; name: string }
   /** `file` is one that was picked before. Commits keep their messages and authors. */
@@ -771,6 +842,8 @@ export interface OperationPlan {
   commits?: { heading: string; items: CommitSummary[]; total: number };
   /** Files worth listing next to the plan, with a heading that says why. */
   files?: { heading: string; paths: string[] };
+  /** What goes into each commit. */
+  groups?: { heading: string; items: { title: string; detail: string; lines: string[] }[] };
   /** Branches built on these commits, which can come along. */
   stacked?: string[];
   /** The instructions Git gets for a rebase, oldest commit first. */

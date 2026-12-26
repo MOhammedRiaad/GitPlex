@@ -14,6 +14,8 @@ export interface FormLists {
   /** Names of remote branches. */
   upstreams?: readonly string[];
   remotes?: readonly string[];
+  /** Names of your own branches. */
+  branches?: readonly string[];
 }
 
 interface Operations {
@@ -37,6 +39,7 @@ const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
   'renameBranch',
   'deleteBranches',
   'setUpstream',
+  'updateFork',
   'copyCommits',
   'pickFiles',
   'revertCommits',
@@ -56,6 +59,7 @@ const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
   'rebase',
   'splitCommit',
   'addToCommit',
+  'spreadChanges',
   'moveCommits',
   'applyPatch',
   'ignore',

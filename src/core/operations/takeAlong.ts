@@ -17,7 +17,7 @@ export interface AlongFacts {
 }
 
 /** Actions that move to other commits, and that take uncommitted changes along where they can. */
-const MOVING = ['switchBranch', 'trackBranch', 'createBranch', 'checkoutCommit', 'getPullRequest', 'pull', 'merge'] as const satisfies readonly OperationRequest['type'][];
+const MOVING = ['switchBranch', 'trackBranch', 'createBranch', 'checkoutCommit', 'getPullRequest', 'pull', 'merge', 'updateFork'] as const satisfies readonly OperationRequest['type'][];
 
 export function canTakeAlong(request: OperationRequest): boolean {
   // A squash ends with staged changes, which would get mixed up with the user’s own.

@@ -1,5 +1,5 @@
 import { Component, type ReactNode, useState } from 'react';
-import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, ViewState } from '../../src/shared/protocol';
+import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, SearchTarget, ViewState } from '../../src/shared/protocol';
 import { Blame } from './components/Blame';
 import { Compare } from './components/Compare';
 import { ConflictEditor } from './components/ConflictEditor';
@@ -7,13 +7,14 @@ import { Graph } from './components/Graph';
 import { Icon } from './components/Icon';
 import { Lines } from './components/Lines';
 import { HealthProvider, ProjectHealth } from './components/ProjectHealth';
+import { SearchFiles } from './components/SearchFiles';
 import { Setup } from './components/Setup';
 import { Sidebar } from './components/Sidebar';
 import { useClient, useViewState } from './lib/host';
 import { OperationsProvider } from './lib/operations';
 
-export type ViewKind = 'sidebar' | 'graph' | 'setup' | 'lines' | 'blame' | 'conflict' | 'compare';
-export type Target = LinesTarget | BlameTarget | ConflictTarget | CompareTarget;
+export type ViewKind = 'sidebar' | 'graph' | 'setup' | 'lines' | 'blame' | 'conflict' | 'compare' | 'search';
+export type Target = LinesTarget | BlameTarget | ConflictTarget | CompareTarget | SearchTarget;
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
   override state = { error: null as string | null };
@@ -38,7 +39,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: string |
   }
 }
 
-/** `target` says what the last four views are about. */
+/** `target` says what the last five views are about. */
 export function App(props: { view: ViewKind; target?: Target | null }) {
   const state = useViewState();
   return (
@@ -63,6 +64,8 @@ function View({ view, target = null, state }: { view: ViewKind; target?: Target 
           <ConflictEditor repo={repo} target={target as ConflictTarget} />
         ) : view === 'compare' && target ? (
           <Compare repo={repo} target={target as CompareTarget} />
+        ) : view === 'search' && target ? (
+          <SearchFiles repo={repo} mode={mode} target={target as SearchTarget} />
         ) : view === 'lines' && target && 'side' in target ? (
           <Lines repo={repo} mode={mode} target={target} />
         ) : view === 'blame' && target ? (

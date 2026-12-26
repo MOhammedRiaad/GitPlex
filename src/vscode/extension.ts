@@ -8,7 +8,7 @@ import { debounce } from '../host/debounce';
 import { GIT_FILES, isInsideGitFolder, isOwnGitFile } from '../host/watching';
 import { BlobProvider } from './blobs';
 import { VsCodeEditor } from './editor';
-import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget } from '../shared/protocol';
+import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, SearchTarget } from '../shared/protocol';
 import type { OperationRequest } from '../shared/types';
 import { Views } from './views';
 
@@ -82,10 +82,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     command('openCompare', (target: CompareTarget) => {
       if (target && typeof target.left === 'string' && typeof target.right === 'string') views.openCompare(target);
     }),
+    command('openSearch', (target: SearchTarget) => {
+      if (target && typeof target.version === 'string') views.openSearch(target);
+    }),
+    command('searchFiles', () => controller.showSearch().catch((error: Error) => vscode.window.showInformationMessage(error.message))),
     command('compare', () =>
       controller.showCompare().catch((error: Error) => vscode.window.showInformationMessage(error.message)),
     ),
     command('addToCommit', () => startInSidebar({ type: 'addToCommit', commit: '' })),
+    command('spreadChanges', () => startInSidebar({ type: 'spreadChanges', pushed: false })),
     command('moveCommits', () => startInSidebar({ type: 'moveCommits', commit: '', name: '' })),
     command('cleanUpBranches', () => startInSidebar({ type: 'deleteBranches', branches: [] })),
     command('ignore', (uri?: vscode.Uri) =>

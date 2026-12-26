@@ -448,6 +448,18 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
           Add to an older commit
         </button>
       )}
+      {repo.staged.length > 0 && repo.head.oid && repo.inProgress === null && !amending && (
+        <button
+          type="button"
+          className="link"
+          disabled={busy}
+          title="Put each change into the commit that last changed the same lines"
+          onClick={() => void start({ type: 'spreadChanges', pushed: false })}
+        >
+          <Icon name="code:list-tree" />
+          Spread over older commits
+        </button>
+      )}
       {hasChanges && (
         <p className="command-preview">
           <span className="visually-hidden">Git command: </span>

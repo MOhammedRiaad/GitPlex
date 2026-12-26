@@ -13,7 +13,7 @@ const TAG_COLLATOR = new Intl.Collator('en', { numeric: true });
 /** Tags, with the highest version first. New ones start from a commit in the graph. */
 export function Tags({ repo }: { repo: RepoState }) {
   const client = useClient();
-  const { start, busy } = useOperations();
+  const { start, busy, report } = useOperations();
   const [filter, setFilter] = useState('');
   const sorted = useMemo(
     () => repo.refs.filter((ref) => ref.kind === 'tag').sort((a, b) => TAG_COLLATOR.compare(b.name, a.name)),
@@ -63,6 +63,11 @@ export function Tags({ repo }: { repo: RepoState }) {
                 <span className="row-name">{name}</span>
               </button>
               <span className="row-actions">
+                <IconButton
+                  icon="code:list-unordered"
+                  label={`What’s new in ${name}`}
+                  onClick={() => void client.request('openWhatsNew', { tag: name }).catch(report)}
+                />
                 {hasRemote && (
                   <IconButton
                     icon="push"

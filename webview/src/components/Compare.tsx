@@ -1,6 +1,6 @@
-import { useId, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { CompareTarget } from '../../../src/shared/protocol';
-import type { CommitPage, Comparison, Ref, RepoState } from '../../../src/shared/types';
+import type { CommitPage, Comparison, RepoState } from '../../../src/shared/types';
 import { currentVersion, plural, timeAgo, versionName } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
@@ -9,12 +9,8 @@ import { Count } from './Count';
 import { FileList } from './FileList';
 import { Icon, IconButton } from './Icon';
 import { RewriteSection } from './RewriteList';
-
-const GROUPS: readonly (readonly [Ref['kind'], string])[] = [
-  ['local', 'Your branches'],
-  ['remote', 'On the remote'],
-  ['tag', 'Tags'],
-];
+import { VersionSelect } from './VersionSelect';
+import { WhatsNew } from './WhatsNew';
 
 /** A tab that shows what one branch, tag or commit has that another one doesn’t. */
 export function Compare({ repo, target }: { repo: RepoState; target: CompareTarget }) {
@@ -30,47 +26,21 @@ export function Compare({ repo, target }: { repo: RepoState; target: CompareTarg
           Compare
         </h1>
         <div className="compare-choice">
-          <Version label="What’s new in" value={right} refs={repo.refs} onChange={(next) => setVersions({ ...target, left, right: next })} />
+          <VersionSelect label="What’s new in" value={right} refs={repo.refs} onChange={(next) => setVersions({ ...target, left, right: next })} />
           <IconButton icon="code:arrow-swap" label="Swap" onClick={() => setVersions({ ...target, left: right, right: left })} />
-          <Version label="Compared with" value={left} refs={repo.refs} onChange={(next) => setVersions({ ...target, left: next, right })} />
+          <VersionSelect label="Compared with" value={left} refs={repo.refs} onChange={(next) => setVersions({ ...target, left: next, right })} />
         </div>
       </header>
       {left === right ? (
         <p className="empty">Choose two different versions to compare.</p>
       ) : (
-        <Differences key={`${left} ${right}`} repo={repo} left={left} right={right} commits={target.commits ?? false} />
+        <Differences key={`${left} ${right}`} repo={repo} left={left} right={right} commits={target.commits ?? false} notes={target.notes ?? false} />
       )}
     </main>
   );
 }
 
-function Version({ label, value, refs, onChange }: { label: string; value: string; refs: Ref[]; onChange: (value: string) => void }) {
-  const id = useId();
-  return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
-        {!refs.some((ref) => ref.fullName === value) && <option value={value}>{versionName(value)}</option>}
-        {GROUPS.map(([kind, title]) => {
-          const group = refs.filter((ref) => ref.kind === kind);
-          return (
-            group.length > 0 && (
-              <optgroup key={kind} label={title}>
-                {group.map((ref) => (
-                  <option key={ref.fullName} value={ref.fullName}>
-                    {ref.name}
-                  </option>
-                ))}
-              </optgroup>
-            )
-          );
-        })}
-      </select>
-    </div>
-  );
-}
-
-function Differences({ repo, left, right, commits }: { repo: RepoState; left: string; right: string; commits: boolean }) {
+function Differences({ repo, left, right, commits, notes }: { repo: RepoState; left: string; right: string; commits: boolean; notes: boolean }) {
   const client = useClient();
   const { start, busy, report } = useOperations();
   const [whole, setWhole] = useState(false);
@@ -134,6 +104,7 @@ function Differences({ repo, left, right, commits }: { repo: RepoState; left: st
         </div>
       )}
       {onlyRight.total > 0 && onlyLeft.total > 0 && <RewriteSection left={left} right={right} names={names} refs={repo.refs} open={commits} />}
+      {onlyRight.total > 0 && <WhatsNew left={left} right={right} refs={repo.refs} open={notes} />}
       <Commits title={`Only in ${names.right}`} page={onlyRight} open={!commits} />
       <Commits title={`Only in ${names.left}`} page={onlyLeft} />
       <section aria-label="Files">

@@ -22,6 +22,8 @@ function fakeEditor(folders: string[]) {
     openBlame: vi.fn(async () => undefined),
     openConflict: vi.fn(async () => undefined),
     openCompare: vi.fn(async () => undefined),
+    openSearch: vi.fn(async () => undefined),
+    openVersion: vi.fn(async () => undefined),
     openFolder: vi.fn(async () => undefined),
     saveFile: vi.fn(async () => undefined),
     pickArchive: vi.fn(async (): Promise<string | undefined> => undefined),
@@ -349,6 +351,23 @@ describe('answering a view', () => {
     expect(editor.openCompare).toHaveBeenLastCalledWith({ root, ...versions });
     await controller.showCompare();
     expect(editor.openCompare).toHaveBeenLastCalledWith({ root, left: versions.left, right: versions.left });
+    await controller.showSearch();
+    expect(editor.openSearch).toHaveBeenLastCalledWith({ root, version: 'refs/heads/main' });
+    const head = await test.git('rev-parse', 'HEAD');
+    await ask('openSearch', { version: head });
+    expect(editor.openSearch).toHaveBeenLastCalledWith({ root, version: head });
+    expect(await ask('searchFiles', { version: head, query: 'ours', matchCase: true, pattern: false })).toMatchObject({ result: { files: [{ path: 'shared.txt' }] } });
+    await ask('openVersion', { commit: head, path: 'shared.txt', line: 1 });
+    expect(editor.openVersion).toHaveBeenLastCalledWith(expect.objectContaining({ root }), head, 'shared.txt', 1);
+    expect(await ask('getWhereabouts', { oid: head })).toMatchObject({ result: { branches: [{ name: 'main', state: 'has' }, { name: 'other', state: 'no' }] } });
+    expect(await ask('getReleaseNotes', { left: 'refs/heads/other', right: 'refs/heads/main' })).toMatchObject({ result: { groups: [{ items: [{ text: 'Ours' }] }] } });
+    await test.git('tag', 'v1', 'HEAD~1');
+    expect(await ask('openWhatsNew', { tag: 'v1' })).toMatchObject({ error: { message: 'v1 is the first version, so there’s no older one to compare it with.' } });
+    await test.git('tag', 'v2');
+    await ask('openWhatsNew', { tag: 'v2' });
+    expect(editor.openCompare).toHaveBeenLastCalledWith({ root, left: 'refs/tags/v1', right: 'refs/tags/v2', notes: true });
+    expect(await ask('openWhatsNew', { tag: 'v3' })).toMatchObject({ error: { message: 'The tag “v3” doesn’t exist anymore.' } });
+    await test.git('tag', '--delete', 'v1', 'v2');
     expect(await ask('getOlderCommits')).toMatchObject({ result: { commits: { length: 3 }, suggested: null } });
     expect(await ask('getFinishedBranches')).toMatchObject({ result: { main: 'main', branches: [], others: 1 } });
     await test.write('new.txt', '1\n');
@@ -484,6 +503,7 @@ describe('answering a view', () => {
     const empty = start([(await TestRepo.create({ commit: false })).root]);
     await empty.controller.discover();
     await expect(empty.controller.showCompare()).rejects.toThrow('Make your first commit');
+    await expect(empty.controller.showSearch()).rejects.toThrow('Make your first commit');
   });
 
   it('serves the setup page, and only opens what’s listed there', async () => {

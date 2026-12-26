@@ -5,6 +5,7 @@ import type { HookChange } from '../git/hooks';
 import { type CommitList, findMergeable, type PlanContext } from './context';
 import type { RebaseScript } from './rebaseScript';
 import type { Rebuild } from '../git/pastFile';
+import type { SpreadRebuild } from '../git/spread';
 
 /** Building blocks for plans. */
 
@@ -21,6 +22,8 @@ export interface PlannedOperation {
   script?: RebaseScript;
   /** Commits to build again without a file. The steps show the commands for it, and don’t run by themselves. */
   rebuild?: Rebuild;
+  /** Commits to build again with changes in them, and the branches that come along. The steps don’t run by themselves here either. */
+  spread?: { rebuild: SpreadRebuild; refs: { fullName: string; oid: string }[] };
   /** What a step that ends with “-” reads from standard input. */
   input?: Buffer;
   /** Exit codes that count as success. Defaults to only 0. */
@@ -70,6 +73,7 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
   restorePoint?: boolean;
   script?: RebaseScript;
   rebuild?: Rebuild;
+  spread?: PlannedOperation['spread'];
   input?: Buffer;
   okCodes?: readonly number[];
   hook?: HookChange;
@@ -87,7 +91,7 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
 }
 
 export function accept(draft: Draft): Planned {
-  const { label, doneMessage, restorePoint = true, script, rebuild, input, okCodes, hook, deletes, rollback, returnTo, writes, check, marks, staysOnDisk, skipCapture, seal, state, warnings = [], ...rest } = draft;
+  const { label, doneMessage, restorePoint = true, script, rebuild, spread, input, okCodes, hook, deletes, rollback, returnTo, writes, check, marks, staysOnDisk, skipCapture, seal, state, warnings = [], ...rest } = draft;
   const plan = { ...rest, warnings };
   return {
     ok: true,
@@ -98,6 +102,7 @@ export function accept(draft: Draft): Planned {
       restorePoint,
       ...(script ? { script } : {}),
       ...(rebuild ? { rebuild } : {}),
+      ...(spread ? { spread } : {}),
       ...(input ? { input } : {}),
       ...(okCodes ? { okCodes } : {}),
       ...(hook ? { hook } : {}),

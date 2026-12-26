@@ -128,6 +128,18 @@ export function Remotes({ remotes }: { remotes: Remote[] }) {
           <Icon name="code:add" />
           {remotes.length === 0 ? 'Connect to a remote' : 'Connect to another remote'}
         </button>
+        {remotes.length === 1 && remotes[0]!.name !== 'upstream' && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            title="So that you can get what’s new there"
+            onClick={() => void start({ type: 'addRemote', name: 'upstream', url: '' })}
+          >
+            <Icon name="code:repo-forked" />
+            Connect the project this is a fork of
+          </button>
+        )}
       </div>
     </>
   );

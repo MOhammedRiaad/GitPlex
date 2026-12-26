@@ -75,6 +75,7 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('deleteBranch'), branch: revision, force: z.boolean() }),
   z.strictObject({ type: z.literal('deleteBranches'), branches: z.array(revision).max(500) }),
   z.strictObject({ type: z.literal('updateBranch'), branch: revision }),
+  z.strictObject({ type: z.literal('updateFork'), from: revision, branch: revision, push: z.boolean() }),
   z.strictObject({ type: z.literal('setUpstream'), branch: revision, upstream: revision.nullable() }),
   z.strictObject({
     type: z.literal('merge'),
@@ -129,6 +130,7 @@ export const operationSchema = z.discriminatedUnion('type', [
     second: text,
     along,
   }),
+  z.strictObject({ type: z.literal('spreadChanges'), pushed: z.boolean(), along }),
   z.strictObject({ type: z.literal('addToCommit'), commit: oid.or(z.literal('')), along }),
   z.strictObject({ type: z.literal('moveCommits'), commit: oid.or(z.literal('')), name: text }),
   // Only files that were picked before get read.
@@ -216,6 +218,7 @@ const messageSchema = z.discriminatedUnion('method', [
   request('getState', empty),
   request('getLog', z.strictObject({ limit: z.number().int().min(1).max(100_000) })),
   request('getCommit', z.strictObject({ oid })),
+  request('getWhereabouts', z.strictObject({ oid })),
   request(
     'searchHistory',
     z.strictObject({
@@ -223,11 +226,23 @@ const messageSchema = z.discriminatedUnion('method', [
       query: z.string().min(1).max(1000).refine((value) => !/[\0\n]/.test(value)),
     }),
   ),
+  request(
+    'searchFiles',
+    z.strictObject({
+      version: revision,
+      query: z.string().min(1).max(1000).refine((value) => !/[\0\r\n]/.test(value)),
+      matchCase: z.boolean(),
+      pattern: z.boolean(),
+    }),
+  ),
+  request('openSearch', z.strictObject({ version: revision })),
+  request('openVersion', z.strictObject({ commit: oid, path, line: z.number().int().min(1).max(100_000_000) })),
   request('getFileDiff', z.strictObject({ path, side })),
   request('getCommitDiff', z.strictObject({ commit: oid, path })),
   request('getConflict', z.strictObject({ path })),
   request('checkProject', empty),
   request('repairProject', z.strictObject({ download: z.boolean() })),
+  request('getReleaseNotes', z.strictObject({ left: revision.nullable(), right: revision })),
   request('getRewrite', z.strictObject({ left: revision, right: revision })),
   request('getComparison', z.strictObject({ left: revision, right: revision, whole: z.boolean() })),
   request('getOlderCommits', empty),
@@ -264,6 +279,7 @@ const messageSchema = z.discriminatedUnion('method', [
   ),
   request('openLines', z.strictObject({ path, side })),
   request('openConflict', z.strictObject({ path })),
+  request('openWhatsNew', z.strictObject({ tag: revision })),
   request('openCompare', z.strictObject({ left: revision, right: revision, commits: z.boolean().optional() })),
   request(
     'savePatch',

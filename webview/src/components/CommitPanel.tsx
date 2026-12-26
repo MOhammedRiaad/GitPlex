@@ -7,6 +7,7 @@ import { FileList } from './FileList';
 import { RefLabel } from './Graph';
 import { Avatar } from './Avatar';
 import { Icon, IconButton } from './Icon';
+import { Whereabouts } from './Whereabouts';
 
 /** The selected commit: its message, its files, and what can be done with it. */
 export function CommitPanel({
@@ -303,6 +304,15 @@ export function CommitPanel({
                   Add staged changes to it
                 </button>
               )}
+              <button
+                type="button"
+                className="secondary"
+                title="Finds text in the files as they were at this commit"
+                onClick={() => void client.request('openSearch', { version: oid }).catch(report)}
+              >
+                <Icon name="code:search" />
+                Search its files
+              </button>
               {!isHead && currentVersion(repo.head) && (
                 <button
                   type="button"
@@ -352,6 +362,7 @@ export function CommitPanel({
               )}
             </div>
           </details>
+          <Whereabouts oid={oid} refs={refs} />
           {branches.length > 0 && (
             <ul className="file-list" aria-label="Branches at this commit">
               {branches.map((ref) => (

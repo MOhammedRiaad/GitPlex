@@ -21,6 +21,7 @@ import { type IgnoreFacts, readIgnoring } from '../git/ignoring';
 import { type LineEndingFacts, readLineEndings } from '../git/lineEndings';
 import { type NamedFacts, readNamed } from '../git/renaming';
 import { type PartFacts, readPart } from '../git/part';
+import { readSpread, type SpreadFacts } from '../git/spread';
 import type { PatchFacts } from '../git/patchFiles';
 import { type PastFacts, readPast } from '../git/pastFile';
 import { type FilesInTheWay, findFilesInTheWay, NOTHING_IN_THE_WAY } from './filesInTheWay';
@@ -106,6 +107,10 @@ export interface PlanContext {
   patch: PatchFacts | null;
   /** What some files of the target would change here. */
   part: PartFacts | null;
+  /** Which commits the staged changes belong to. */
+  spread: SpreadFacts | null;
+  /** What a branch and the original project of a fork don’t have in common, or null before the first fetch. */
+  fork: { ahead: number; incoming: CommitList } | null;
   /** Whether the target is on the line of first parents, and didn’t come in with a merge. */
   onMainLine: boolean;
   /** The folder to create or remove. */
@@ -176,6 +181,8 @@ export function emptyContext(state: RepoState): PlanContext {
     named: null,
     patch: null,
     part: null,
+    spread: null,
+    fork: null,
     onMainLine: false,
     folder: null,
     huge: [],
@@ -305,6 +312,16 @@ export async function buildContext(
       ]);
       context.orphans = kept;
       context.rewritesPublished = notPublished.total < context.outgoing.total;
+      break;
+    }
+    case 'spreadChanges':
+      if (head && state.staged.length > 0 && state.conflicted.length === 0) context.spread = await readSpread(repo, state, request);
+      break;
+    case 'updateFork': {
+      const [mine, theirs] = [findRef(state, 'local', request.branch), findRef(state, 'remote', `${request.from}/${request.branch}`)];
+      if (!mine || !theirs) break;
+      const [{ ahead }, incoming] = await Promise.all([repo.distance(mine.oid, theirs.oid), repo.commits([theirs.oid, `^${mine.oid}`])]);
+      context.fork = { ahead, incoming };
       break;
     }
     case 'pull':
@@ -612,6 +629,9 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
     case 'pull':
     case 'push':
       return state.head.upstream && !state.head.upstreamGone ? upstreamRef(state)?.fullName ?? null : null;
+    case 'updateFork':
+      // Another branch doesn’t touch any file.
+      return state.head.branch === request.branch ? (findRef(state, 'remote', `${request.from}/${request.branch}`)?.fullName ?? null) : null;
     case 'createBranch':
       return request.startPoint ?? state.head.oid;
     case 'revert':

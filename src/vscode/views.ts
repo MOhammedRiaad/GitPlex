@@ -3,12 +3,12 @@ import { basename } from 'node:path';
 import * as vscode from 'vscode';
 import type { Controller } from '../host/controller';
 import { escapeAttribute } from '../host/html';
-import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget } from '../shared/protocol';
+import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, SearchTarget } from '../shared/protocol';
 
 /** Views about something, such as a file. */
-type TargetKind = 'lines' | 'blame' | 'conflict' | 'compare';
+type TargetKind = 'lines' | 'blame' | 'conflict' | 'compare' | 'search';
 type ViewKind = 'sidebar' | 'graph' | 'setup' | TargetKind;
-type Target = LinesTarget | BlameTarget | ConflictTarget | CompareTarget;
+type Target = LinesTarget | BlameTarget | ConflictTarget | CompareTarget | SearchTarget;
 
 /** Loads the web app into a sidebar view or an editor tab. */
 export class Views implements vscode.WebviewViewProvider, vscode.Disposable {
@@ -60,6 +60,10 @@ export class Views implements vscode.WebviewViewProvider, vscode.Disposable {
 
   openCompare(target: CompareTarget): void {
     this.openTab('compare', 'Compare', target);
+  }
+
+  openSearch(target: SearchTarget): void {
+    this.openTab('search', 'Search Files', target);
   }
 
   dispose(): void {
