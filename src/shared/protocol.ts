@@ -2,11 +2,13 @@ import type {
   Blame,
   CommitDetails,
   Comparison,
+  Connection,
   ConflictFile,
   DeletedFiles,
   FileChange,
   FileDiff,
   FinishedBranches,
+  Health,
   Identity,
   Person,
   LineRange,
@@ -17,6 +19,7 @@ import type {
   OperationRequest,
   OperationResult,
   PatchSource,
+  Rewrite,
   PlanResult,
   ProjectSetup,
   Recovery,
@@ -54,13 +57,16 @@ export interface CompareTarget {
   root: string;
   left: string;
   right: string;
+  /** Starts with the commits side by side. */
+  commits?: boolean;
 }
 
 /** What the webview shows. `none` covers a workspace without a repository. */
 export type ViewState =
   | { status: 'loading' }
   | { status: 'none'; hasFolder: boolean }
-  | { status: 'error'; message: string; suggestion?: string }
+  /** `canCheck` is true for a repository that Git can’t read, and not for a missing Git. */
+  | { status: 'error'; message: string; suggestion?: string; canCheck?: boolean }
   | { status: 'ready'; repo: RepoState; mode: Mode; repositoryCount: number };
 
 /** Requests the webview can make, as method name to [params, result]. */
@@ -76,6 +82,12 @@ export interface Methods {
   /** The places in a file that still need a decision. */
   getConflict: [{ path: string }, ConflictFile];
   /** Without `whole`, only what the right side changed since they went separate ways. */
+  /** Null when the user cancelled it. */
+  checkProject: [Record<string, never>, Health | null];
+  /** `download` also gets the history from every remote again. */
+  repairProject: [{ download: boolean }, Health | null];
+  /** Compares two versions of the same work commit by commit. `left` is the older one. */
+  getRewrite: [{ left: string; right: string }, Rewrite];
   getComparison: [{ left: string; right: string; whole: boolean }, Comparison];
   getOlderCommits: [Record<string, never>, OlderCommits];
   getFinishedBranches: [Record<string, never>, FinishedBranches];
@@ -84,12 +96,16 @@ export interface Methods {
   /** Others who made commits lately, the most active first. */
   getPeople: [Record<string, never>, Person[]];
   /** Without a commit, the file as it is on disk. */
-  getBlame: [{ path: string; commit: string | null }, Blame];
+  getBlame: [{ path: string; commit: string | null; skip?: boolean }, Blame];
+  /** What commit messages start from, when the project or the user has something for that. */
+  getTemplate: [Record<string, never>, string | null];
   getLineHistory: [{ lines: LineRange }, LogPage];
   getStashedFiles: [{ stash: string }, StashedFile[]];
   /** Files that commits on this branch deleted. The query is a part of the name, or empty. */
   getDeletedFiles: [{ query: string }, DeletedFiles];
   getSetup: [Record<string, never>, ProjectSetup];
+  /** Null when the user cancelled it. */
+  testConnection: [{ remote: string }, Connection | null];
   getRecovery: [Record<string, never>, Recovery];
   /** Files that can be brought back to how they were before a recorded action. */
   getRecoveryFiles: [{ entry: string }, FileChange[]];
@@ -101,7 +117,7 @@ export interface Methods {
   openLines: [{ path: string; side: LineSide }, null];
   /** Shows a file with conflicts, to settle them place by place. */
   openConflict: [{ path: string }, null];
-  openCompare: [{ left: string; right: string }, null];
+  openCompare: [{ left: string; right: string; commits?: boolean }, null];
   /** Saves a patch where the user wants it. */
   savePatch: [{ source: PatchSource }, null];
   /** Saves the files of a commit as a zip file, where the user wants it. */

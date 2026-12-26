@@ -7,13 +7,9 @@ import { resolveContained } from './safePath';
 const MAX_IGNORE_BYTES = 5 * 1024 * 1024;
 
 /** What a plan to ignore a file depends on. */
-export interface IgnoreFacts {
+export interface IgnoreFacts extends List {
   /** The file with the rules. Inside the repository’s own folder for rules that nobody else gets. */
   file: string;
-  /** Null when it doesn’t exist yet. */
-  content: Buffer | null;
-  /** Why the file can’t get another line. */
-  unusable: 'link' | 'encoding' | 'too-large' | null;
   /** Whether a rule for it is already there. */
   hasRule: boolean;
   /** Of the file, or in the folder, what Git tracks. */
@@ -32,28 +28,12 @@ export async function readIgnoring(repo: Repository, rawPath: string, shared: bo
   const checkArgs = shared
     ? ['-c', 'core.excludesFile=', 'check-ignore', '-v', '-z', '--no-index', '--stdin']
     : ['check-ignore', '--quiet', '--no-index', '--', path];
-  const [contained, info, rule, index] = await Promise.all([
-    resolveContained(base, onDisk, { noFollowLeaf: true }),
-    lstat(onDisk).catch(() => null),
+  const [{ content, unusable }, rule, index] = await Promise.all([
+    readList(base, onDisk),
     // Usually Git only says this about files that it doesn’t track.
     repo.read(checkArgs, { okCodes: [0, 1, 128], ...(shared ? { stdin: `${path}\0` } : {}) }),
     repo.read(['ls-files', '--stage', '-z']),
   ]);
-  const escaped = !contained.inside;
-  const tooLarge = !escaped && info?.isFile() && info.size > MAX_IGNORE_BYTES;
-  let content: Buffer | null = null;
-  if (!escaped && !tooLarge && info?.isFile()) {
-    let handle: Awaited<ReturnType<typeof open>> | null = null;
-    try {
-      handle = await open(onDisk, 'r');
-      const fdInfo = await handle.stat();
-      if (fdInfo.isFile() && fdInfo.size <= MAX_IGNORE_BYTES) content = await handle.readFile();
-    } catch {
-      content = null;
-    } finally {
-      await handle?.close().catch(() => undefined);
-    }
-  }
   const entries = index.stdout.split('\0').flatMap((entry) => {
     const tab = entry.indexOf('\t');
     return tab === -1 ? [] : [{ mode: entry.slice(0, 6), path: entry.slice(tab + 1) }];
@@ -72,13 +52,41 @@ export async function readIgnoring(repo: Repository, rawPath: string, shared: bo
   return {
     file,
     content,
-    // Git doesn’t follow links here, and Windows tools like to write files in UTF-16.
-    unusable: escaped || (info && !info.isFile()) ? 'link' : tooLarge ? 'too-large' : content && isUtf16(content) ? 'encoding' : null,
+    unusable,
     hasRule: shared ? hasSharedRule : rule.code === 0,
     tracked: files.filter((candidate) => candidate === plain || candidate.startsWith(`${plain}/`)),
     all: files,
     nested: untrackedNested || entries.some((entry) => entry.mode === '160000' && (plain === entry.path || plain.startsWith(`${entry.path}/`))),
   };
+}
+
+/** A file with one thing on each line. */
+export interface List {
+  /** Null when it doesn’t exist yet. */
+  content: Buffer | null;
+  /** Why the file can’t get another line. */
+  unusable: 'link' | 'encoding' | 'too-large' | null;
+}
+
+export async function readList(base: string, file: string): Promise<List> {
+  const [contained, info] = await Promise.all([resolveContained(base, file, { noFollowLeaf: true }), lstat(file).catch(() => null)]);
+  const escaped = !contained.inside;
+  const tooLarge = !escaped && info?.isFile() && info.size > MAX_IGNORE_BYTES;
+  let content: Buffer | null = null;
+  if (!escaped && !tooLarge && info?.isFile()) {
+    let handle: Awaited<ReturnType<typeof open>> | null = null;
+    try {
+      handle = await open(file, 'r');
+      const fdInfo = await handle.stat();
+      if (fdInfo.isFile() && fdInfo.size <= MAX_IGNORE_BYTES) content = await handle.readFile();
+    } catch {
+      content = null;
+    } finally {
+      await handle?.close().catch(() => undefined);
+    }
+  }
+  // Git doesn’t follow links here, and Windows tools like to write files in UTF-16.
+  return { content, unusable: escaped || (info && !info.isFile()) ? 'link' : tooLarge ? 'too-large' : content && isUtf16(content) ? 'encoding' : null };
 }
 
 function isUtf16(content: Buffer): boolean {

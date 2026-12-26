@@ -58,6 +58,7 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   moveCommits: 'Move commits to a new branch',
   applyPatch: 'Apply a patch',
   ignore: 'Ignore files',
+  skipInBlame: 'Skip a commit when you look who changed something',
   bisectStart: 'Find the commit that broke something',
   addWorktree: 'Open a branch in its own folder',
   addSubmodule: 'Add a repository inside this one',
@@ -84,6 +85,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   moveCommits: 'move-branch',
   applyPatch: 'code:diff',
   ignore: 'code:eye-closed',
+  skipInBlame: 'code:debug-step-over',
   takeVersion: 'code:insert',
   createBranch: 'branch',
   switchBranch: 'branch',
@@ -98,6 +100,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   moveBranch: 'move-branch',
   revert: 'revert',
   revertCommits: 'revert',
+  pickFiles: 'copy-commit',
   removeFromHistory: 'code:eraser',
   fixLineEndings: 'code:whitespace',
   renameFile: 'code:edit',
@@ -272,11 +275,11 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
           <span className="title-icon">
             <Icon name={operation.type === 'push' && danger ? 'force-push' : operation.type === 'merge' && operation.strategy === 'rebase' ? 'on-top' : ICONS[operation.type]} />
           </span>
-          {shown?.title ?? TITLES[operation.type] ?? 'Review'}
+          {shown?.title ?? (operation.type === 'pickFiles' ? `${operation.reverse ? 'Revert' : 'Copy'} some files of a commit` : TITLES[operation.type]) ?? 'Review'}
         </h1>
         <div className="dialog-body">
           {outdated && (
-            <Message tone="warning">The repository changed, so nothing ran. Check the updated plan.</Message>
+            <Message tone="warning">The repository changed, so your files stayed as they were. Check the updated plan.</Message>
           )}
           {fields}
           {canTakeAlong(operation) && stacked.length > 0 && (
@@ -346,7 +349,7 @@ function needsChoice(operation: OperationRequest): boolean {
   if (operation.type === 'deleteBranches') return operation.branches.length === 0;
   if (operation.type === 'copyCommits') return operation.commits.length === 0;
   if (operation.type === 'revertCommits') return operation.commits.length === 0;
-  return (operation.type === 'stash' || operation.type === 'splitCommit') && operation.paths?.length === 0;
+  return (operation.type === 'stash' || operation.type === 'splitCommit' || operation.type === 'pickFiles') && operation.paths?.length === 0;
 }
 
 function startsEmpty(operation: OperationRequest): boolean {
@@ -533,6 +536,29 @@ function renderFields(
       );
     case 'copyCommits':
       return <CopyForm operation={operation} commits={commits} more={more} onChange={change} />;
+    case 'pickFiles':
+      return (
+        <>
+          <FileChoice
+            label={operation.reverse ? 'Files to revert' : 'Files to copy'}
+            files={files}
+            chosen={operation.paths}
+            onToggle={(path, yes) => change({ ...operation, paths: withFile(files, operation.paths, path, yes) })}
+          />
+          <Choice
+            label="What to do with the changes"
+            value={operation.as}
+            onChange={(as) => change({ ...operation, as })}
+            options={[
+              ['commit', 'Add them as a new commit'],
+              ['changes', 'Only change the files, and commit later'],
+            ]}
+          />
+          {operation.as === 'commit' && (
+            <TextArea label="Message" value={operation.message} onChange={(message) => change({ ...operation, message })} />
+          )}
+        </>
+      );
     case 'revertCommits':
       return <RevertForm operation={operation} commits={commits} onChange={change} />;
     case 'changeAuthor':

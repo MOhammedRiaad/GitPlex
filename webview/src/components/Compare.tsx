@@ -8,6 +8,7 @@ import { useLoaded } from '../lib/useLoaded';
 import { Count } from './Count';
 import { FileList } from './FileList';
 import { Icon, IconButton } from './Icon';
+import { RewriteSection } from './RewriteList';
 
 const GROUPS: readonly (readonly [Ref['kind'], string])[] = [
   ['local', 'Your branches'],
@@ -37,7 +38,7 @@ export function Compare({ repo, target }: { repo: RepoState; target: CompareTarg
       {left === right ? (
         <p className="empty">Choose two different versions to compare.</p>
       ) : (
-        <Differences key={`${left} ${right}`} repo={repo} left={left} right={right} />
+        <Differences key={`${left} ${right}`} repo={repo} left={left} right={right} commits={target.commits ?? false} />
       )}
     </main>
   );
@@ -69,7 +70,7 @@ function Version({ label, value, refs, onChange }: { label: string; value: strin
   );
 }
 
-function Differences({ repo, left, right }: { repo: RepoState; left: string; right: string }) {
+function Differences({ repo, left, right, commits }: { repo: RepoState; left: string; right: string; commits: boolean }) {
   const client = useClient();
   const { start, busy, report } = useOperations();
   const [whole, setWhole] = useState(false);
@@ -132,7 +133,8 @@ function Differences({ repo, left, right }: { repo: RepoState; left: string; rig
           )}
         </div>
       )}
-      <Commits title={`Only in ${names.right}`} page={onlyRight} open />
+      {onlyRight.total > 0 && onlyLeft.total > 0 && <RewriteSection left={left} right={right} names={names} refs={repo.refs} open={commits} />}
+      <Commits title={`Only in ${names.right}`} page={onlyRight} open={!commits} />
       <Commits title={`Only in ${names.left}`} page={onlyLeft} />
       <section aria-label="Files">
         <div className="title-row">

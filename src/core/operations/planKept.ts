@@ -1,4 +1,5 @@
 import type { OperationRequest, RepoState } from '../../shared/types';
+import { SKIP_LIST } from '../git/blame';
 import type { PlanContext } from './context';
 import { accept, type Planned, refuse, step } from './planning';
 
@@ -56,6 +57,8 @@ export function namedPaths(request: OperationRequest, state: RepoState): readonl
     case 'ignore':
     case 'removeFromHistory':
       return [request.path];
+    case 'skipInBlame':
+      return [SKIP_LIST];
     case 'showFolders':
       // Hiding folders uses the same mark, and would mix them up.
       return state.kept;

@@ -67,7 +67,8 @@ function Version({
   onStep: (step: Step) => void;
 }) {
   const client = useClient();
-  const { value: blame, error } = useLoaded<BlameResult>(() => client.request('getBlame', { path, commit }), reason);
+  const [skip, setSkip] = useState(true);
+  const { value: blame, error } = useLoaded<BlameResult>(() => client.request('getBlame', { path, commit, ...(skip ? {} : { skip }) }), reason, skip);
   const [selected, setSelected] = useState<number | null>(null);
   const toggleSelect = useCallback((first: number) => {
     setSelected((prev) => (prev === first ? null : first));
@@ -86,13 +87,22 @@ function Version({
   if (error) return <p className="empty">{error}</p>;
   if (!blame) return <p className="empty">Loading…</p>;
   if (blame.status === 'unsupported') return <p className="empty">{blame.reason}</p>;
-  const { blocks, commits } = blame;
+  const { blocks, commits, skips } = blame;
   const block = blocks.find(({ first }) => first === selected) ?? null;
   const { oldest, newest } = dateRange;
   // Between 0 for the oldest change in this file and 1 for the newest.
   const freshness = (date: number) => (newest === oldest ? 1 : (date - oldest) / (newest - oldest));
   return (
     <>
+      {skips !== undefined && (
+        <div className="blame-skips">
+          <label className="checkbox">
+            <input type="checkbox" checked={skip} onChange={(event) => setSkip(event.target.checked)} />
+            Skip commits that only changed the formatting
+          </label>
+          {skips === 'broken' && <p className="hint">Git can’t read the project’s list of them, so this shows every commit. It needs one full commit ID on each line.</p>}
+        </div>
+      )}
       <Actions block={block} commit={block?.commit ? commits[block.commit]! : null} onStep={onStep} />
       <ol className="blame-blocks">
         {blocks.map((item) => {
@@ -180,7 +190,7 @@ function Actions({
   onStep: (step: Step) => void;
 }) {
   const client = useClient();
-  const { report } = useOperations();
+  const { report, start, busy } = useOperations();
   if (!block) {
     return (
       <div className="lines-toolbar">
@@ -223,6 +233,16 @@ function Actions({
           >
             <Icon name="code:history" />
             History of {plural(lines.length, 'line')}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            title="For a commit that only changed the formatting. Its lines then show who wrote them before."
+            onClick={() => void start({ type: 'skipInBlame', commit: commit.oid })}
+          >
+            <Icon name="code:debug-step-over" />
+            Skip this commit
           </button>
         </>
       )}

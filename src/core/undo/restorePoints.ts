@@ -88,6 +88,14 @@ export function sameMoment(a: Moment, b: Moment): boolean {
   );
 }
 
+/** The stashes before the first step and after the last one. One can wait in between, and be used up at the end. */
+function extendStashes(known: RestorePoint['stashes'], before: StashRef[], after: StashRef[]): Pick<RestorePoint, 'stashes'> {
+  // Someone changed them in the meantime, and undo shouldn’t reverse that.
+  if (known && !sameStashes(known.after, before)) return { stashes: known };
+  const start = known?.before ?? before;
+  return sameStashes(start, after) ? {} : { stashes: { before: start, after } };
+}
+
 export function sameStashes(a: readonly StashRef[], b: readonly StashRef[]): boolean {
   return a.length === b.length && a.every((stash, index) => stash.oid === b[index]!.oid);
 }
@@ -207,7 +215,7 @@ export class RestorePointStore {
       changes.set(change.ref, { ...change, before: changes.get(change.ref)?.before ?? change.before });
     }
     await this.keepTags([...changes.values()], (await this.list()).filter((other) => other.id !== point.id));
-    const { id, commit: _commit, hidden: known, ...metadata } = point;
+    const { id, commit: _commit, hidden: known, stashes: used, ...metadata } = point;
     const trees = { ...point.trees, afterWorktree: after.worktreeTree, afterIndex: after.indexTree };
     const hidden = await this.hiddenChanges(trees, new Set([...(known?.before ?? []), ...before.hidden]), after.hidden);
     await this.write(id, {
@@ -215,6 +223,7 @@ export class RestorePointStore {
       after: pickStored(after),
       refs: [...changes.values()].filter((change) => change.before !== change.after),
       ...(hidden ? { hidden } : {}),
+      ...extendStashes(used, before.stashes, after.stashes),
       trees,
     });
   }

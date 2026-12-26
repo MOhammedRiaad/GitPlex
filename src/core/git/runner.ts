@@ -111,6 +111,9 @@ export class GitRunner {
     const okCodes = options.okCodes ?? [0];
     const maxBuffer = options.maxBuffer ?? DEFAULT_MAX_BUFFER;
 
+    if (options.signal?.aborted) {
+      return Promise.reject(new GitError({ kind: 'cancelled', message: 'Cancelled.' }, args, null, ''));
+    }
     return new Promise((resolve, reject) => {
       const stdout: Buffer[] = [];
       let stdoutBytes = 0;
@@ -141,8 +144,7 @@ export class GitRunner {
       };
       const onAbort = () => stop('cancelled');
       const timer = options.timeoutMs ? setTimeout(() => stop('timeout'), options.timeoutMs) : undefined;
-      if (options.signal?.aborted) onAbort();
-      else options.signal?.addEventListener('abort', onAbort, { once: true });
+      options.signal?.addEventListener('abort', onAbort, { once: true });
 
       const finish = (code: number | null, spawnError?: NodeJS.ErrnoException) => {
         if (settled) return;

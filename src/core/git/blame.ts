@@ -1,7 +1,10 @@
+import { join } from 'node:path';
 import type { Blame, BlameBlock, CommitSummary, LineRange, LogPage } from '../../shared/types';
 import { GitError } from './errors';
+import { type List, readList } from './ignoring';
 import { LOG_FORMAT, parseLog } from './parsers';
 import type { Repository } from './repository';
+import type { RunResult } from './runner';
 import { assertSafeRef } from './safePath';
 
 /** Who changed each line of a file, and when. Git calls this blame. */
@@ -12,28 +15,62 @@ const TIMEOUT = 60_000;
 const MAX_LINES = 20_000;
 const MAX_BLAME_BYTES = 25 * 1024 * 1024;
 
+/** Commits to look past, because they only changed the formatting. GitHub and GitLab use the same name. */
+export const SKIP_LIST = '.git-blame-ignore-revs';
+
+export interface SkipList extends List {
+  commits: string[];
+}
+
+export async function readSkipList(repo: Repository): Promise<SkipList> {
+  const list = await readList(repo.root, join(repo.root, SKIP_LIST));
+  const lines = (list.content?.toString('utf8') ?? '').split('\n').map((line) => line.replace(/#.*$/, '').trim());
+  return { ...list, commits: lines.filter((line) => /^[0-9a-f]{40,64}$/i.test(line)).map((line) => line.toLowerCase()) };
+}
+
+/** Git uses the list from its settings by itself, but not the one that only has the usual name. */
+async function skipOptions(repo: Repository): Promise<string[] | null> {
+  const [{ content, unusable }, { stdout }] = await Promise.all([
+    readList(repo.root, join(repo.root, SKIP_LIST)),
+    repo.read(['config', '--get-all', 'blame.ignoreRevsFile'], { okCodes: [0, 1] }),
+  ]);
+  const configured = stdout.split('\n').filter(Boolean);
+  if (content && !unusable) return configured.includes(SKIP_LIST) ? [] : [`--ignore-revs-file=${SKIP_LIST}`];
+  return configured.length > 0 ? [] : null;
+}
+
+const BROKEN_LIST = /invalid object name|could not open object name list/i;
+
+/** An empty name clears the list, also the one from the settings. */
+const SKIP_NOTHING = ['--ignore-revs-file='];
+
 /** As the file is on disk, or as it was in `commit`. */
-export async function readBlame(repo: Repository, path: string, commit: string | null): Promise<Blame> {
+export async function readBlame(repo: Repository, path: string, commit: string | null, skip = true): Promise<Blame> {
   if (commit !== null) assertSafeRef(commit, 'commit');
   const normalized = path.replaceAll('\\', '/');
-  let stdout: string;
-  let stderr: string;
-  let code: number;
+  const options = await skipOptions(repo);
+  const run = (skipping: string[]) =>
+    repo.read(['blame', '--porcelain', ...skipping, ...(commit ? [commit] : []), '--', normalized], { okCodes: [0, 128], timeoutMs: TIMEOUT, maxBuffer: MAX_BLAME_BYTES });
+  let result: RunResult;
+  let broken = false;
   try {
-    ({ stdout, stderr, code } = await repo.read(['blame', '--porcelain', ...(commit ? [commit] : []), '--', normalized], {
-      okCodes: [0, 128],
-      timeoutMs: TIMEOUT,
-      maxBuffer: MAX_BLAME_BYTES,
-    }));
+    result = await run(options && skip ? options : SKIP_NOTHING);
+    if (result.code !== 0 && options && skip && BROKEN_LIST.test(result.stderr)) {
+      broken = true;
+      result = await run(SKIP_NOTHING);
+    }
   } catch (error) {
     if (error instanceof GitError && error.kind === 'too-large') {
       return unsupported('This file is too large to show.');
     }
     throw error;
   }
+  const { stdout, stderr, code } = result;
   if (code !== 0) {
     if (/no such path/i.test(stderr)) return unsupported('This file isn’t in any commit yet, so there’s nobody to show.');
     if (/cannot l?stat/i.test(stderr)) return unsupported('This file isn’t on your disk anymore.');
+    // Git reads that one even when it’s told not to use it.
+    if (BROKEN_LIST.test(stderr)) return unsupported('Git’s setting blame.ignoreRevsFile names a list of commits that’s missing or can’t be read. Fix that file, or remove the setting.');
     return unsupported('Git can’t say who changed this file.');
   }
   if (/^\t.*\0/m.test(stdout)) return unsupported('This isn’t a text file, so it has no lines to show.');
@@ -41,7 +78,7 @@ export async function readBlame(repo: Repository, path: string, commit: string |
   const count = blame.blocks.reduce((sum, block) => sum + block.lines.length, 0);
   if (count === 0) return unsupported('This file is empty.');
   if (count > MAX_LINES) return unsupported(`This file has more than ${MAX_LINES.toLocaleString('en')} lines, which is too many to show.`);
-  return { status: 'lines', ...blame };
+  return { status: 'lines', ...blame, ...(options ? { skips: broken ? ('broken' as const) : skip } : {}) };
 }
 
 function unsupported(reason: string): Blame {

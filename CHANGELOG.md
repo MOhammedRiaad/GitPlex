@@ -15,12 +15,15 @@ First version.
 - Stash all changes or only some files, bring them back and delete them, with undo for each
 - See what's in a stash, get single files out of it, or bring it back on a new branch
 - Copy a commit to the current branch (cherry-pick)
+- Copy or revert only some files of a commit
+- Take uncommitted changes along when you switch, merge or pull
 - Edit recent commits: move, combine, rename or remove them (interactive rebase)
 - Stop at an older commit to change its files, then let Git redo the newer ones
 - Combine a commit and all newer ones into one (squash)
 - Go back to an earlier version with a new commit
 - Conflict guide that names both sides, explains each file and can use one side as a whole
 - Settle conflicts place by place: one side, the other, or both
+- See what a rebase or force push changed, commit by commit (range-diff)
 - Get someone's pull request as a branch, by its number or link
 - Compare two branches, tags or commits, and get single files from another version
 - Add staged changes to an older commit (fixup), with a suggestion for the right one
@@ -61,7 +64,11 @@ First version.
 - Put your commits on top of another branch (rebase)
 - Move a branch to another commit, and choose what happens to the changes (reset)
 - See who changed each line of a file (blame), and the history of chosen lines
+- Skip commits that only changed the formatting when you look who changed a line
+- Start commit messages from the project's template
 - Set your name and email, and turn on helpful Git settings
+- Test the connection to a remote, with an explanation when it fails
+- Check a project for damage, and repair it
 - Free up disk space: tidy up the history and delete ignored files
 - Beginner and Expert modes
 - Getting started guide

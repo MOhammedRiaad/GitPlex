@@ -537,3 +537,30 @@ describe('answering a view', () => {
     expect(lastState()).toMatchObject({ status: 'error' });
   });
 });
+
+it('tests a connection, and says nothing when that’s cancelled', async () => {
+  const { local } = await TestRepo.withRemote();
+  const { controller, ask, editor } = start([local.root]);
+  await controller.discover();
+  expect(await ask('testConnection', { remote: 'origin' })).toMatchObject({ ok: true, result: { reads: true, pushes: true, problem: null } });
+  expect(editor.withProgress).toHaveBeenLastCalledWith('Testing the connection…', expect.anything());
+  editor.withProgress.mockImplementationOnce((_title, task) => task(AbortSignal.abort()));
+  expect(await ask('testConnection', { remote: 'origin' })).toMatchObject({ ok: true, result: null });
+  expect(await ask('testConnection', { remote: 'nowhere' })).toMatchObject({ ok: false });
+});
+
+it('checks and repairs a project that can’t even be opened', async () => {
+  const test = await TestRepo.create();
+  const { controller, ask, editor } = start([test.root]);
+  await controller.discover();
+  await writeFile(join(test.root, '.git/index'), 'garbage');
+  await controller.refresh();
+  expect(await ask('getState', {})).toMatchObject({ ok: true, result: { status: 'error', canCheck: true } });
+  expect(await ask('checkProject', {})).toMatchObject({ ok: true, result: { problems: ['The list of staged files, which can’t be read'], fixed: [] } });
+  editor.withProgress.mockImplementationOnce((_title, task) => task(AbortSignal.abort()));
+  expect(await ask('checkProject', {})).toMatchObject({ ok: true, result: null });
+  editor.withProgress.mockImplementationOnce((_title, task) => task(AbortSignal.abort()));
+  expect(await ask('repairProject', { download: false })).toMatchObject({ ok: true, result: null });
+  expect(await ask('repairProject', { download: false })).toMatchObject({ ok: true, result: { problems: [], fixed: [expect.any(String)] } });
+  expect(await ask('getState', {})).toMatchObject({ ok: true, result: { status: 'ready' } });
+});

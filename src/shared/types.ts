@@ -46,6 +46,8 @@ export interface HeadState {
   replaced?: number;
   /** The upstream is configured but no longer exists. */
   upstreamGone: boolean;
+  /** Of the commits to push, how many were on the remote before its history changed. Left out when there are none. */
+  dropped?: number;
 }
 
 export type RefKind = 'local' | 'remote' | 'tag';
@@ -257,6 +259,64 @@ export interface Comparison {
   files: FileChange[];
 }
 
+/** What’s damaged or missing in the data that Git keeps. */
+export interface Health {
+  /** What’s affected, in words. */
+  problems: string[];
+  /** How many more there are. */
+  more: number;
+  /** Git can stop at some damage, and then there may be more. */
+  complete: boolean;
+  /** Oddities that don’t hurt. */
+  harmless: number;
+  /** Where missing parts could come from. */
+  remotes: string[];
+  /** What a repair did. */
+  fixed: string[];
+  /** The folder with the damaged files, after a repair. */
+  kept: string | null;
+  /** Why a repair couldn’t do more. */
+  trouble: string | null;
+  /** What Git said. */
+  details: string;
+}
+
+/** A line that only one version of a commit adds or removes, or has in its message. */
+export interface RewriteLine {
+  side: 'before' | 'after';
+  text: string;
+}
+
+/** What two versions of a commit do differently in one file, or in the message when `path` is null. */
+export interface RewritePart {
+  path: string | null;
+  lines: RewriteLine[];
+  /** How many more lines there are. */
+  more: number;
+  /** A file without lines, such as a picture. */
+  binary: boolean;
+}
+
+/** `around`: the same change, in a file that’s different around it. */
+export interface RewritePair {
+  kind: 'same' | 'around' | 'changed' | 'added' | 'gone';
+  before: CommitSummary | null;
+  after: CommitSummary | null;
+  parts: RewritePart[];
+}
+
+/** Two versions of the same work, commit by commit. */
+export interface Rewrite {
+  /** Newest first. */
+  pairs: RewritePair[];
+  /** How many commits one of them has, when that’s too many to compare. */
+  tooMany: number | null;
+  /** Whether there are merges, which aren’t compared. */
+  merges: boolean;
+  /** Commits that the newer version only has because it starts from a newer main branch. */
+  main: { name: string; commits: number } | null;
+}
+
 /** Commits that staged changes can be added to. */
 export interface OlderCommits {
   /** Newest first. */
@@ -290,6 +350,18 @@ export interface FinishedBranches {
 
 /** What a patch is made from. `after` is the commit before the first one. Without it, only `last`. */
 export type PatchSource = { staged: true } | { last: string; after: string | null };
+
+/** What a test of a remote found. Never has a password in it. */
+export interface Connection {
+  reads: boolean;
+  /** Null when that couldn’t be tested. */
+  pushes: boolean | null;
+  problem: string | null;
+  /** What to do about it, one step each. */
+  advice: string[];
+  /** What Git said. */
+  details: string;
+}
 
 /** Another repository inside this one, which Git calls a submodule. */
 export interface Submodule {
@@ -437,7 +509,13 @@ export interface FileVersion {
 
 /** Who changed each line of a file last. */
 export type Blame =
-  | { status: 'lines'; blocks: BlameBlock[]; commits: Record<string, Omit<CommitSummary, 'parents'>> }
+  | {
+      status: 'lines';
+      blocks: BlameBlock[];
+      commits: Record<string, Omit<CommitSummary, 'parents'>>;
+      /** Whether Git looked past the commits on the project’s list. Missing when there’s no list. */
+      skips?: boolean | 'broken';
+    }
   | { status: 'unsupported'; reason: string };
 
 /** Some lines of a file, as they are in a commit. */
@@ -458,6 +536,8 @@ export interface RepoState {
   refs: Ref[];
   remotes: string[];
   inProgress: InProgressKind | null;
+  /** Uncommitted changes from before wait in a stash until it’s finished. */
+  aside?: boolean;
   /** Set while something is in progress or files have conflicts. */
   sides: ConflictSides | null;
   /** Set while a rebase waits at a commit, so that the user can change it. */
@@ -478,6 +558,8 @@ export interface RepoState {
   missingSubmodules: string[];
   undo: UndoEntry | null;
   redo: UndoEntry | null;
+  /** The current branch has lost its commit, which looks like a new project. */
+  damaged?: boolean;
 }
 
 export interface LogPage {
@@ -491,6 +573,8 @@ export interface RecoveryEntry extends UndoEntry {
   /** What was checked out before the action. */
   branch: string | null;
   commit: string | null;
+  /** The latest commit after it. */
+  after: string | null;
 }
 
 export interface Recovery {
@@ -553,6 +637,8 @@ export type OperationRequest =
   /** Makes the files the same as in `commit`, with a new commit. */
   | { type: 'goBack'; commit: string; message: string }
   | { type: 'cherryPick'; commit: string }
+  /** Copies or, with `reverse`, takes back what `commit` changed in only some of its files. */
+  | { type: 'pickFiles'; commit: string; paths: string[]; reverse: boolean; as: 'commit' | 'changes'; message: string }
   /** In any order. The oldest one gets copied first. */
   | { type: 'copyCommits'; commits: string[] }
   /** With `newer`, also changes the newer commits from the same person. `along` takes other branches with it, here and below. */
@@ -571,6 +657,8 @@ export type OperationRequest =
   | { type: 'applyPatch'; file: string; as: 'commits' | 'changes' }
   /** `pattern` is one of the choices for the path. Without `shared`, only this computer gets the rule. Folders end with a slash. */
   | { type: 'ignore'; path: string; pattern: string; shared: boolean }
+  /** Looks past a commit when showing who changed a line. */
+  | { type: 'skipInBlame'; commit: string }
   /** Stores every text file with the same line endings, and keeps it that way. */
   | { type: 'fixLineEndings' }
   /** Paths from the top of the project. Also for folders. */
@@ -703,7 +791,8 @@ export type PlanResult =
   | { ok: false; problem: string; suggestion?: string };
 
 export type OperationResult =
-  | { status: 'done'; message: string; undoable: boolean }
+  /** `rewrote` has the latest commit from before and after, when the action replaced commits. */
+  | { status: 'done'; message: string; undoable: boolean; rewrote?: { from: string; to: string } }
   | { status: 'conflicts'; message: string; files: string[] }
   | { status: 'changed'; plan: OperationPlan }
   /** `output` is what a check in the repository said, for the user to read. */

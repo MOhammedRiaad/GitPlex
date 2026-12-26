@@ -11,7 +11,7 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Commit only the lines you mean.** Open a changed file and choose single lines to stage, unstage or discard.
 - **Find what broke.** Choose a commit that still worked. Git UI opens versions in between and asks you if each one works, until it finds the commit that broke it. If you have a command that fails when the problem is there, such as your tests, let that answer for you.
 - **Search the whole history.** Look for commits by message or author, by text that was added or removed, or by file.
-- **See who changed each line.** Right-click a file and choose who changed it. Go back to the file before a change, or follow the history of just those lines.
+- **See who changed each line.** Right-click a file and choose who changed it. Go back to the file before a change, or follow the history of just those lines. Skip commits that only changed the formatting.
 - **Work on two branches at once.** Open a branch in its own folder and window, without stashing first.
 - **Get through conflicts.** Git UI explains what happened to each file and names both sides. Use one side for the whole file, or open it and choose for each place: one side, the other, or both. A whole merge or rebase can be undone as one action.
 - **Compare branches.** See which commits and files one branch, tag or commit has that another one doesn't, as in a pull request. Get a single file from there without merging.
@@ -19,6 +19,9 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones. Split a commit that has too much in it, by file or by line, or copy one from another branch.
 - **Change an older commit.** Git UI stops at the commit you choose. Change its files, try them out, and continue. Git then puts the newer commits back on top.
 - **Combine commits.** Turn a commit and everything after it into one, even across merges. Your files don't change, so nothing can conflict.
+- **Switch without stashing first.** When you have uncommitted changes, Git UI can put them aside before it switches, merges or pulls, and bring them back at the end.
+- **Take only part of a commit.** Copy or revert just the files you choose, as a new commit or as changes to look at first.
+- **See what a rewrite changed.** After a rebase, or when someone replaced commits on the remote, compare the old and new version commit by commit.
 - **Go back to an earlier version.** Make your files the same as in any older commit, with a new commit. The history stays, so it's safe on shared branches.
 - **Take back several commits.** Revert everything since a commit, or only the ones you choose. One undo covers them all.
 - **Committed a password or a huge file?** Remove it from every commit, branch and tag, as if it had never been there. Your copy stays on your computer. The preview says what to do if others already have it.
@@ -53,6 +56,8 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
   - Run your tests before each commit or push, and read what went wrong when they stop it (hooks).
   - Sign your commits with an SSH or GPG key.
   - Free up disk space. Tidy up the history, or choose ignored files to delete.
+  - Test the connection to a remote. If it fails, Git UI says why and what to do about it.
+  - Check whether the history is damaged, for example after a power cut, and repair it. Missing parts come from your own files or from the remote.
 - **Choose your level.** Beginner mode explains each step and previews every action. Expert mode adds more options and previews only the risky ones.
 
 ## Getting started
@@ -73,6 +78,7 @@ You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for mer
 - **Ignored files.** Restore points leave out files that `.gitignore` excludes. If you delete them to free up space, they're gone. When another branch or commit would replace one, such as a file with your own settings, Git UI warns you and keeps your copy in the restore point. It can't know that for commits that only arrive during a pull, so fetch first if you have such files.
 - **Backups.** A backup is a file outside your project, so delete it yourself if you don't need it. It doesn't have stashes, uncommitted changes or restore points. Git UI tells you when it leaves something out.
 - **Files you keep to yourself.** Undo doesn't touch them. If it would have to, it stops and names them, so that you can show their changes again first.
+- **Repairs.** Undo can't take back a repair of a damaged project. The repair deletes nothing, though: it moves damaged files to a folder inside `.git` and tells you which one. If a branch has lost its place, it points it to the newest version that's still complete.
 - **Large new files.** Untracked files over 10 MB are left out. Git UI warns you before discarding one, and you can change the limit.
 - **Removing a folder.** Its branch stays, but its undo history and any ignored files in it are gone. The preview lists those files first, and Git UI never removes a folder with changes you haven't committed.
 - **Other repositories inside this one.** Undo brings back which version your project uses, not files or commits inside the other repository.
@@ -93,7 +99,7 @@ Restore points are stored inside your repository under `refs/worktree/git-ui/`. 
 
 ## Privacy
 
-Git UI has no telemetry. It runs the Git on your computer, and only uses the network when you fetch, pull, push, get a pull request, clone, delete something on a remote, or download other repositories or large files. Passwords inside remote addresses are hidden in the interface and in the log.
+Git UI has no telemetry. It runs the Git on your computer, and only uses the network when you fetch, pull, push, get a pull request, clone, delete something on a remote, test a connection, let a repair download missing parts, or download other repositories or large files. Passwords inside remote addresses are hidden in the interface and in the log.
 
 ## Development
 

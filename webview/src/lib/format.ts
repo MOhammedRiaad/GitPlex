@@ -53,6 +53,11 @@ export function goBackMessage({ subject, oid }: { subject: string; oid: string }
   return `Go back to "${subject || oid.slice(0, 7)}"\n\nThis makes the files the same as in commit ${oid}.`;
 }
 
+/** Says that a commit only takes back a part of another one. */
+export function partlyRevertedMessage({ subject, oid }: { subject: string; oid: string }): string {
+  return `Revert part of "${subject || oid.slice(0, 7)}"\n\nThis takes back some of the changes from commit ${oid}.`;
+}
+
 /** Shortens a commit ID, and leaves the name of a branch or tag as it is. */
 export function shortVersion(version: string): string {
   return /^[0-9a-f]{40,}$/.test(version) ? version.slice(0, 7) : version;
@@ -93,6 +98,11 @@ export function describeSync(head: HeadState, hasRemote: boolean): string {
   const { ahead, behind } = head;
   if (behind > 0 && head.replaced === behind) {
     return `You changed the history of this branch. The remote still has the old version, with ${plural(behind, 'commit')} that yours doesn’t have. Force push to replace it.`;
+  }
+  const { dropped = 0 } = head;
+  if (dropped > 0 && behind > 0) {
+    const which = dropped === ahead ? `You still have ${plural(dropped, 'commit')} from the old version` : `Of your ${plural(ahead, 'commit')} to push, ${dropped === 1 ? '1 is' : `${dropped} are`} from the old version`;
+    return `Someone changed the history of this branch on the remote. ${which}, and pulling would bring ${dropped === 1 ? 'it' : 'them'} back.`;
   }
   if (ahead > 0 && behind > 0) {
     return `You have ${plural(ahead, 'commit')} to push, and the remote has ${plural(behind, 'new commit')}.`;

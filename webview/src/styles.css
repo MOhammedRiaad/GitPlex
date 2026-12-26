@@ -800,6 +800,73 @@ button .count {
   min-width: 0;
 }
 
+/* Damage and repairs */
+
+/* Without room for an icon in front, unlike below a problem. */
+.health .advice {
+  padding-left: 22px;
+}
+
+.empty-title {
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.health,
+.health-note,
+.health-repair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.empty .health {
+  width: 100%;
+  text-align: start;
+}
+
+/* Two versions of the same commits */
+
+.rewrite-list {
+  display: grid;
+  gap: 2px;
+}
+
+.rewrite-pair summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.rewrite-kind {
+  flex: none;
+  min-width: 90px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.rewrite-changed .rewrite-kind,
+.rewrite-changed summary .codicon {
+  color: var(--vscode-gitDecoration-modifiedResourceForeground);
+}
+
+.rewrite-added .rewrite-kind,
+.rewrite-added summary .codicon {
+  color: var(--vscode-gitDecoration-addedResourceForeground);
+}
+
+.rewrite-gone .rewrite-kind,
+.rewrite-gone summary .codicon {
+  color: var(--vscode-gitDecoration-deletedResourceForeground);
+}
+
+.rewrite-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 4px 0 12px 24px;
+}
+
 .compare-body,
 .compare-body section {
   display: grid;
@@ -821,6 +888,10 @@ button .count {
 
 .compare-body summary {
   font-weight: 600;
+}
+
+.compare-body .rewrite-pair summary {
+  font-weight: 400;
 }
 
 /* Choosing lines */
@@ -976,6 +1047,10 @@ summary {
 
 .blame-step {
   align-items: center;
+}
+
+.blame-skips {
+  padding: 0 14px 6px;
 }
 
 .blame-about {
@@ -1138,6 +1213,42 @@ summary {
 .setup-problem .codicon {
   margin-top: 2px;
   color: var(--vscode-notificationsWarningIcon-foreground);
+}
+
+.connection {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.connection:empty {
+  display: none;
+}
+
+.connection-good {
+  display: flex;
+  gap: 8px;
+}
+
+.connection-good .codicon {
+  margin-top: 2px;
+  color: var(--vscode-charts-green);
+}
+
+:is(.connection, .health) .advice {
+  margin: 6px 0;
+  padding-left: 42px;
+  list-style: disc;
+}
+
+:is(.connection, .health) .advice li {
+  display: list-item;
+}
+
+:is(.connection, .health) pre {
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .setup-form {

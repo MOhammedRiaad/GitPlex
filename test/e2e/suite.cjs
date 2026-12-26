@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
+const { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vscode = require('vscode');
 
@@ -462,6 +462,51 @@ const tests = {
     if (dirty) git('stash', 'pop', '--quiet');
   },
 
+  async 'takes changes along, copies part of a commit, compares a rewrite, and repairs damage'({ ask }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    const dirty = git('status', '--porcelain') !== '';
+    if (dirty) git('stash', 'push', '--quiet', '--include-untracked');
+    writeFileSync(join(root, 'shared.txt'), '1\n2\n3\n4\n5\n6\n7\n8\n9\n');
+    git('add', 'shared.txt');
+    git('commit', '--quiet', '-m', 'Shared');
+    git('switch', '--quiet', '-c', 'side');
+    writeFileSync(join(root, 'shared.txt'), 'one\n2\n3\n4\n5\n6\n7\n8\n9\n');
+    writeFileSync(join(root, 'other.txt'), 'other\n');
+    git('add', 'shared.txt', 'other.txt');
+    git('commit', '--quiet', '-m', 'Two things');
+    const both = git('rev-parse', 'HEAD');
+    git('switch', '--quiet', 'main');
+
+    writeFileSync(join(root, 'shared.txt'), '1\n2\n3\n4\n5\n6\n7\n8\nnine\n');
+    await performWith(ask, { type: 'switchBranch', branch: 'side' });
+    assert.equal(readFileSync(join(root, 'shared.txt'), 'utf8').replaceAll('\r', ''), 'one\n2\n3\n4\n5\n6\n7\n8\nnine\n');
+    assert.equal(git('stash', 'list').split('\n').filter(Boolean).length, dirty ? 1 : 0);
+    git('checkout', '--quiet', '--', 'shared.txt');
+    git('switch', '--quiet', 'main');
+
+    await performWith(ask, { type: 'pickFiles', commit: both, paths: ['other.txt'], reverse: false, as: 'commit', message: 'Only one of them' });
+    assert.equal(git('show', '--name-only', '--format=%s', 'HEAD'), 'Only one of them\n\nother.txt');
+
+    const before = git('rev-parse', 'side');
+    git('switch', '--quiet', 'side');
+    git('commit', '--quiet', '--amend', '-m', 'Two better things');
+    const { pairs } = await ask('getRewrite', { left: before, right: git('rev-parse', 'HEAD') });
+    assert.deepEqual(pairs.map(({ kind, after }) => [kind, after.subject]), [['changed', 'Two better things']]);
+    git('switch', '--quiet', 'main');
+
+    assert.deepEqual((await ask('checkProject', {})).problems, []);
+    const blob = git('rev-parse', 'HEAD:other.txt');
+    renameSync(join(root, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), join(root, '..', 'lost'));
+    assert.equal((await ask('checkProject', {})).problems.length, 1);
+    assert.deepEqual((await ask('repairProject', { download: false })).problems, []);
+    assert.equal(git('cat-file', '-p', blob), 'other');
+
+    git('reset', '--quiet', '--hard', start);
+    git('branch', '-D', 'side');
+    if (dirty) git('stash', 'pop', '--quiet');
+  },
+
   async 'opens the getting started guide'({ extension }) {
     assert.equal(extension.packageJSON.contributes.walkthroughs[0].id, 'start');
     await vscode.commands.executeCommand('gitUi.openGuide');
@@ -475,7 +520,10 @@ const tests = {
     git('worktree', 'add', '--quiet', '-b', 'second', folder);
     await until('both folders are listed', () => states.at(-1)?.repo?.worktrees.length === 2);
     git('worktree', 'remove', folder);
-    await until('the list is gone', () => states.at(-1)?.repo?.worktrees.length === 0);
+    await until('the list is gone', () => states.at(-1)?.repo?.worktrees.length === 0).catch((error) => {
+      const last = states.at(-1);
+      throw new Error(`${error.message}. Last seen: ${JSON.stringify(last?.repo?.worktrees ?? last)}. Git says: ${git('worktree', 'list')}`);
+    });
   },
 
   async 'opens the setup page, and notices a check made elsewhere'({ ask, requests }) {

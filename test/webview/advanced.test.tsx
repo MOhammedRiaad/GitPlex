@@ -136,8 +136,8 @@ describe('conflicts', () => {
 
 describe('recovering lost work', () => {
   const entries = [
-    { id: '2', label: 'Discard changes in 2 files', time: Date.now(), undone: false, branch: 'main', commit: OID('b') },
-    { id: '1', label: 'Create branch x', time: Date.now(), undone: true, branch: 'main', commit: OID('a') },
+    { id: '2', label: 'Discard changes in 2 files', time: Date.now(), undone: false, branch: 'main', commit: OID('b'), after: OID('a') },
+    { id: '1', label: 'Create branch x', time: Date.now(), undone: true, branch: 'main', commit: OID('a'), after: OID('a') },
   ];
   const files: FileChange[] = [
     { path: 'dir/a.txt', kind: 'modified' },

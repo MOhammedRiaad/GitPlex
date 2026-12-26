@@ -16,9 +16,11 @@ import { commitsToRevert } from './planRevertCommits';
 import { cleanPath, pathProblem } from './planPastFile';
 import type { StashFacts } from './planStash';
 import type { VersionFacts } from './planVersion';
+import { readSkipList, type SkipList } from '../git/blame';
 import { type IgnoreFacts, readIgnoring } from '../git/ignoring';
 import { type LineEndingFacts, readLineEndings } from '../git/lineEndings';
 import { type NamedFacts, readNamed } from '../git/renaming';
+import { type PartFacts, readPart } from '../git/part';
 import type { PatchFacts } from '../git/patchFiles';
 import { type PastFacts, readPast } from '../git/pastFile';
 import { type FilesInTheWay, findFilesInTheWay, NOTHING_IN_THE_WAY } from './filesInTheWay';
@@ -26,6 +28,7 @@ import { defaultFolder, type FolderFacts, folderNameProblem } from './planWorktr
 import { splitRemoteBranch } from './planning';
 import { firstRewritten } from './rebaseRange';
 import { type FolderChoice, setupContext, type SigningFacts } from './setupContext';
+import { type AlongFacts, readAlong } from './takeAlong';
 import { splitBySize, untrackedPaths } from '../undo/moment';
 
 export interface CommitList {
@@ -90,13 +93,19 @@ export interface PlanContext {
   /** The file to settle conflicts in. */
   conflict: { result: ConflictResult; text: string } | null;
   inTheWay: FilesInTheWay;
+  /** Uncommitted changes to put aside while the action runs, or null when they aren’t in the way. */
+  along: AlongFacts | null;
   /** The files to get from another commit. */
   version: VersionFacts | null;
   ignoring: IgnoreFacts | null;
+  /** Commits that “Who changed this?” looks past. */
+  skipList: SkipList | null;
   lineEndings: LineEndingFacts | null;
   /** The file or folder to rename or mark. */
   named: NamedFacts | null;
   patch: PatchFacts | null;
+  /** What some files of the target would change here. */
+  part: PartFacts | null;
   /** Whether the target is on the line of first parents, and didn’t come in with a merge. */
   onMainLine: boolean;
   /** The folder to create or remove. */
@@ -159,11 +168,14 @@ export function emptyContext(state: RepoState): PlanContext {
     lines: null,
     conflict: null,
     inTheWay: NOTHING_IN_THE_WAY,
+    along: null,
     version: null,
     ignoring: null,
+    skipList: null,
     lineEndings: null,
     named: null,
     patch: null,
+    part: null,
     onMainLine: false,
     folder: null,
     huge: [],
@@ -321,6 +333,12 @@ export async function buildContext(
         context.pick = summary.parents[0] ? await repo.predictPick(head, summary.oid, summary.parents[0]) : null;
       }
       break;
+    case 'pickFiles': {
+      if (!head || !summary) break;
+      const { files } = await repo.commit(summary.oid);
+      context.part = await readPart(repo, state, { commit: summary.oid, parent: summary.parents[0], files, chosen: request.paths, reverse: request.reverse });
+      break;
+    }
     case 'copyCommits':
       if (head && request.commits.length > 0) context.copying = await commitsToCopy(repo, head, request.commits);
       break;
@@ -449,6 +467,9 @@ export async function buildContext(
     case 'ignore':
       context.ignoring = await readIgnoring(repo, request.path, request.shared);
       break;
+    case 'skipInBlame':
+      context.skipList = await readSkipList(repo);
+      break;
     case 'takeVersion': {
       if (!summary) break;
       const untracked = untrackedPaths(state.unstaged).filter((path) => request.paths.includes(path));
@@ -477,7 +498,10 @@ export async function buildContext(
     }
   }
   if (state.shallow) context.cutOff = await repo.cutOff();
-  context.inTheWay = await findFilesInTheWay(repo, request, context, maxFileSize);
+  [context.inTheWay, context.along] = await Promise.all([
+    findFilesInTheWay(repo, request, context, maxFileSize),
+    readAlong(repo, request, context),
+  ]);
   return context;
 }
 
@@ -592,6 +616,8 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
       return request.startPoint ?? state.head.oid;
     case 'revert':
     case 'cherryPick':
+    case 'pickFiles':
+    case 'skipInBlame':
     case 'checkoutCommit':
     case 'moveBranch':
     case 'splitCommit':

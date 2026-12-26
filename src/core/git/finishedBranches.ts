@@ -28,7 +28,7 @@ export async function readFinishedBranches(repo: Repository): Promise<FinishedBr
 }
 
 /** The branch that finished work goes to, and its latest commits here and on the remote. */
-async function findMain(repo: Repository, refs: readonly Ref[], current: string | null): Promise<{ name: string | null; tips: string[] }> {
+export async function findMain(repo: Repository, refs: readonly Ref[], current: string | null): Promise<{ name: string | null; tips: string[] }> {
   const locals = refs.filter((ref) => ref.kind === 'local');
   const remotes = await repo.remotes();
   const remote = remotes.includes('origin') ? 'origin' : remotes[0];

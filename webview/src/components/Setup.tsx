@@ -17,12 +17,14 @@ import { useOperations } from '../lib/operations';
 import { useLoaded } from '../lib/useLoaded';
 import { FolderPicker } from './FolderPicker';
 import { Icon, IconButton, type IconName } from './Icon';
+import { ProjectHealth } from './ProjectHealth';
 import { Backup, LineEndings, Preferences, Remotes, Space, Who } from './SetupBasics';
 
 /** A tab for what you set up once, and not with every commit. */
 export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
   const client = useClient();
   const { value: setup, error } = useLoaded<ProjectSetup>(() => client.request('getSetup', {}), repo);
+  const { busy } = useOperations();
   const beginner = mode === 'beginner';
   return (
     <main className="setup-view">
@@ -127,6 +129,17 @@ export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
             {(space) => <Space space={space} />}
           </Part>
         </>
+      )}
+      {/* Also when nothing above can be read, because that’s when it’s needed most. */}
+      {(setup || error) && (
+        <Part
+          icon="code:pulse"
+          title="Damage"
+          about="After a power cut or problems with a disk, check whether all of the project’s history is still there."
+          section={NOTHING_TO_READ}
+        >
+          {() => <ProjectHealth busy={busy} />}
+        </Part>
       )}
     </main>
   );

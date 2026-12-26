@@ -190,7 +190,7 @@ describe('the preview', () => {
     });
     await begin();
     await user.click(await screen.findByRole('button', { name: 'Do it now' }));
-    expect(await screen.findByText(/nothing ran/)).toBeInTheDocument();
+    expect(await screen.findByText(/files stayed as they were/)).toBeInTheDocument();
     expect(screen.getByText('Now does more.')).toBeInTheDocument();
     await user.click(button('Do it now'));
     await screen.findByText('Done.');
@@ -200,7 +200,7 @@ describe('the preview', () => {
   it('opens when the repository changed under an action without a preview', async () => {
     const { begin } = setup({ type: 'uncommit' }, { ...agreeable, execute: () => ({ status: 'changed', plan: plan() }) });
     await begin();
-    expect(await screen.findByText(/nothing ran/)).toBeInTheDocument();
+    expect(await screen.findByText(/files stayed as they were/)).toBeInTheDocument();
   });
 
   it('has no accessibility problems', async () => {

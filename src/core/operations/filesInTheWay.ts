@@ -48,7 +48,7 @@ export async function findFilesInTheWay(
 }
 
 /** Files that will be on disk afterwards and may not be there now. With `every`, also those that only change. */
-async function arrivingPaths(repo: Repository, head: string, request: OperationRequest, context: PlanContext, every: boolean): Promise<string[]> {
+export async function arrivingPaths(repo: Repository, head: string, request: OperationRequest, context: PlanContext, every: boolean): Promise<string[]> {
   const { state, target } = context;
   const branch = (name: string) => state.refs.find((ref) => ref.kind !== 'tag' && ref.name === name)?.oid ?? null;
   const newIn = async (commit: string | null | undefined) =>
@@ -91,6 +91,9 @@ async function arrivingPaths(repo: Repository, head: string, request: OperationR
     case 'applyPatch':
       // For changes that don’t become commits, Git refuses by itself.
       return request.as === 'commits' || every ? (context.patch?.paths ?? []) : [];
+    case 'pickFiles':
+      // The plan already looked for files on disk that Git doesn’t track.
+      return every ? (context.part?.paths ?? []) : [];
     case 'applyStash':
       return context.stashFiles;
     case 'branchFromStash':

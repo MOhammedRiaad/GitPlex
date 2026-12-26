@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { formatCommand } from '../../../src/shared/quote';
 import type { DiffSide } from '../../../src/shared/protocol';
 import type { FileChange, LineSide, Mode, Person, RepoState, StoppedCommit } from '../../../src/shared/types';
@@ -6,6 +6,7 @@ import { ignoreChoices } from '../../../src/shared/ignoreChoices';
 import { describeSync, plural } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
+import { useLoaded } from '../lib/useLoaded';
 import { Bisect } from './Bisect';
 import { Branches } from './Branches';
 import { type FileAction, FileList } from './FileList';
@@ -13,6 +14,7 @@ import { Conflicts } from './Conflicts';
 import { CoAuthors } from './CoAuthors';
 import { Count } from './Count';
 import { Icon, IconButton } from './Icon';
+import { ProjectHealth, useHealth } from './ProjectHealth';
 import { Recover } from './Recover';
 import { Stashes } from './Stashes';
 import { SyncTrack } from './SyncTrack';
@@ -27,7 +29,7 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
       {repo.inProgress && <InProgress repo={repo} />}
       <Bisect repo={repo} beginner={beginner} />
       {/* A merge ends with a commit of your own, and a rebase can stop for more. The others have their own button to finish. */}
-      {(repo.inProgress === null || repo.inProgress === 'merge' || repo.editing) && !repo.bisect && (
+      {(repo.inProgress === null || repo.inProgress === 'merge' || repo.editing) && !repo.bisect && !repo.damaged && (
         <CommitBox repo={repo} beginner={beginner} />
       )}
       <Missing repo={repo} />
@@ -55,9 +57,12 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
   const { start, busy } = useOperations();
   const { head, remotes, undo, redo } = repo;
   const hasRemote = remotes.length > 0;
+  const [health, setHealth] = useHealth();
   const published = head.upstream !== null && !head.upstreamGone;
   // Pulling would bring back what the user changed, and a normal push doesn’t work.
   const rewritten = published && head.behind > 0 && head.replaced === head.behind;
+  const dropped = published && !rewritten && head.behind > 0 && head.dropped !== undefined;
+  const remote = repo.refs.find((ref) => ref.kind === 'remote' && ref.name === head.upstream);
   return (
     <header>
       <div className="title-row">
@@ -75,8 +80,45 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
       <SyncTrack head={head} hasRemote={hasRemote} />
       {/* The search explains where you are. */}
       {/* A rebase leaves the branch for a while, and says so itself. */}
-      {!repo.bisect && !(repo.inProgress === 'rebase' && head.branch === null) && (
+      {!repo.bisect && !repo.damaged && !(repo.inProgress === 'rebase' && head.branch === null) && (
         <p className="hint">{head.oid ? describeSync(head, hasRemote) : 'No commits yet. Stage some files to make the first one.'}</p>
+      )}
+      {remote && head.branch && head.ahead > 0 && head.behind > 0 && (
+        <div className="button-row">
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              const [mine, theirs] = [`refs/heads/${head.branch}`, remote.fullName];
+              // The older version goes first.
+              void client.request('openCompare', { ...(rewritten ? { left: theirs, right: mine } : { left: mine, right: theirs }), commits: rewritten || dropped });
+            }}
+          >
+            {rewritten || dropped ? 'See what changed' : 'See what’s different'}
+          </button>
+          {dropped && head.dropped === head.ahead && (
+            <button type="button" className="link" disabled={busy} onClick={() => void start({ type: 'moveBranch', commit: remote.oid, keep: 'uncommitted' })}>
+              Use the remote’s version
+            </button>
+          )}
+        </div>
+      )}
+      {repo.damaged && (
+        <section className="health-note" aria-label="Damaged branch">
+          <p className="setup-problem">
+            <Icon name="code:error" />
+            <span>“{head.branch}” has lost its place in the history, so it looks empty. Your files are still there. You can commit again once this is repaired.</span>
+          </p>
+          <ProjectHealth busy={busy} />
+        </section>
+      )}
+      {!repo.damaged && health && health.fixed.length > 0 && (
+        <section className="health-note" aria-label="After the repair">
+          <ProjectHealth busy={busy} />
+          <button type="button" className="link" onClick={() => setHealth(null)}>
+            Close
+          </button>
+        </section>
       )}
       {!hasRemote && head.oid && !repo.bisect && (
         <button
@@ -284,6 +326,7 @@ function InProgress({ repo }: { repo: RepoState }) {
         {left > 0
           ? `${plural(left, 'file')} ${left === 1 ? 'needs' : 'need'} your decision below.`
           : `All conflicts are resolved. ${more ? 'Continue' : 'Finish'} when you’re ready.`}
+        {repo.aside && ' The changes you had before are put aside, and come back when you finish or abort.'}
       </p>
       <div className="button-row">
         <button
@@ -311,10 +354,12 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
   const client = useClient();
   const { start, busy } = useOperations();
   const [message, setMessage] = useState(() => client.loadDraft(repo.root));
+  const messageRef = useRef<HTMLTextAreaElement>(null);
   const [amend, setAmend] = useState(false);
   const [skipHooks, setSkipHooks] = useState(false);
   const [coAuthors, setCoAuthors] = useState<Person[]>([]);
   const skipping = skipHooks && !beginner;
+  const { value: template } = useLoaded(() => client.request('getTemplate', {}), repo.root);
 
   const canAmend = !beginner && repo.head.oid !== null && (repo.inProgress === null || repo.editing !== undefined);
   const amending = amend && canAmend;
@@ -352,7 +397,9 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
       <label htmlFor="commit-message">Commit message</label>
       <textarea
         id="commit-message"
-        rows={3}
+        ref={messageRef}
+        // A template needs more room.
+        rows={Math.min(10, Math.max(3, message.split('\n').length))}
         value={message}
         placeholder={amending ? 'Leave empty to keep the current message' : 'What did you change, and why?'}
         onChange={(event) => update(event.target.value)}
@@ -360,6 +407,18 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) void commit();
         }}
       />
+      {template && message.trim() === '' && !amending && (
+        <button
+          type="button"
+          className="link"
+          onClick={() => {
+            update(template);
+            messageRef.current?.focus();
+          }}
+        >
+          Start from the project’s template
+        </button>
+      )}
       <CoAuthors chosen={coAuthors} disabled={busy} onChange={setCoAuthors} />
       {canAmend && (
         <label className="checkbox">

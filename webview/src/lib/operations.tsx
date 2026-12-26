@@ -38,6 +38,7 @@ const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
   'deleteBranches',
   'setUpstream',
   'copyCommits',
+  'pickFiles',
   'revertCommits',
   'removeFromHistory',
   'renameFile',
@@ -120,7 +121,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
         if (result.status === 'done') {
           // Staging is visible in the lists, so a message would only be noise.
           const quiet = ['stage', 'unstage', 'stageLines', 'unstageLines'].includes(operation.type);
-          if (!quiet) notify({ tone: 'success', message: result.message, canUndo: result.undoable });
+          if (!quiet) notify({ tone: 'success', message: result.message, canUndo: result.undoable, rewrote: result.rewrote });
         } else if (result.status === 'conflicts') {
           notify({ tone: 'warning', message: result.message });
         } else if (result.status === 'failed') {
@@ -211,6 +212,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
         notices={notices}
         onDismiss={() => setNotices([])}
         onUndo={() => void start({ type: 'undo' })}
+        onCompare={({ from, to }) => void client.request('openCompare', { left: from, right: to, commits: true }).catch(() => undefined)}
         onShowLog={() => void client.request('showLog', {}).catch(() => undefined)}
       />
       {dialog && (

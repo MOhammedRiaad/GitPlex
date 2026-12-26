@@ -3,6 +3,7 @@ import { GitError } from '../core/git/errors';
 import { readFinishedBranches } from '../core/git/finishedBranches';
 import { archiveName, saveArchive } from '../core/git/archive';
 import { backupName, openBackup, saveBackup } from '../core/git/backup';
+import { testConnection } from '../core/git/connection';
 import { readDeletedFiles } from '../core/git/deletedFiles';
 import { readPeople } from '../core/git/people';
 import { hookFile } from '../core/git/hooks';
@@ -10,6 +11,8 @@ import { Repository } from '../core/git/repository';
 import { isRunnable } from '../core/git/renaming';
 import type { GitRunner } from '../core/git/runner';
 import { readComparison } from '../core/git/compare';
+import { readRewrite } from '../core/git/rewrite';
+import { readTemplate } from '../core/git/template';
 import { readOlderCommits } from '../core/git/olderCommits';
 import { identityFrom, readSettings } from '../core/git/settings';
 import { readSubmodules } from '../core/git/submodules';
@@ -442,16 +445,25 @@ export class Controller {
       getFileDiff: ({ path, side }) => session().service.fileDiff(path, side),
       getCommitDiff: ({ commit, path }) => session().service.commitDiff(commit, path),
       getConflict: ({ path }) => session().service.conflict(path),
+      checkProject: async () => (await this.cancellable('Checking the project…', (signal) => session().service.check(signal))) ?? null,
+      repairProject: async (options) => {
+        const result = await this.cancellable('Repairing the project…', (signal) => session().service.repair(options, signal)).finally(() => this.refresh());
+        return result ?? null;
+      },
+      getRewrite: (versions) => readRewrite(session().repository, versions),
       getComparison: (versions) => readComparison(session().repository, versions),
       getOlderCommits: () => readOlderCommits(session().repository),
       getFinishedBranches: () => readFinishedBranches(session().repository),
       getIdentity: async () => identityFrom(await readSettings(session().repository)),
       getPeople: () => readPeople(session().repository),
-      getBlame: ({ path, commit }) => session().service.blame(path, commit),
+      getBlame: ({ path, commit, skip }) => session().service.blame(path, commit, skip),
+      getTemplate: () => readTemplate(session().repository),
       getLineHistory: ({ lines }) => session().service.lineHistory(lines, MAX_FOUND),
       getStashedFiles: ({ stash }) => session().repository.stashContents(stash),
       getDeletedFiles: ({ query }) => readDeletedFiles(session().repository, query),
       getSetup: () => session().service.setup(),
+      testConnection: async ({ remote }) =>
+        (await this.cancellable('Testing the connection…', (signal) => testConnection(session().repository, remote, signal))) ?? null,
       getRecovery: () => session().service.recovery(),
       getRecoveryFiles: ({ entry }) => session().service.recoveryFiles(entry),
       plan: ({ operation }) => session().service.plan(operation, this.editor.settings()),
@@ -523,7 +535,7 @@ export class Controller {
       };
     } catch (error) {
       if (!(error instanceof GitError)) throw error;
-      return { status: 'error', message: error.message, suggestion: error.suggestion };
+      return { status: 'error', message: error.message, suggestion: error.suggestion, canCheck: true };
     }
   }
 

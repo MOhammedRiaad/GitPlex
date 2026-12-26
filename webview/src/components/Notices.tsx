@@ -9,6 +9,8 @@ export interface Notice {
   output?: string | undefined;
   canUndo?: boolean;
   hasLog?: boolean;
+  /** The version before and after, when commits got replaced. */
+  rewrote?: { from: string; to: string } | undefined;
 }
 
 const ICONS: Record<Notice['tone'], IconName> = {
@@ -24,11 +26,13 @@ export function Notices({
   onDismiss,
   onUndo,
   onShowLog,
+  onCompare,
 }: {
   notices: Notice[];
   onDismiss: () => void;
   onUndo: () => void;
   onShowLog: () => void;
+  onCompare: (versions: { from: string; to: string }) => void;
 }) {
   return (
     <div className="notices" role="status">
@@ -43,11 +47,16 @@ export function Notices({
                 {notice.output}
               </pre>
             )}
-            {(notice.canUndo || notice.hasLog) && (
+            {(notice.canUndo || notice.hasLog || notice.rewrote) && (
               <p>
                 {notice.canUndo && (
                   <button type="button" className="link" onClick={onUndo}>
                     Undo
+                  </button>
+                )}
+                {notice.rewrote && (
+                  <button type="button" className="link" onClick={() => onCompare(notice.rewrote!)}>
+                    See what changed
                   </button>
                 )}
                 {notice.hasLog && (

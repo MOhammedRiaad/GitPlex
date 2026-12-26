@@ -39,7 +39,7 @@ describe('staging', () => {
 });
 
 describe('running actions', () => {
-  it('refuses to overwrite local changes, and leaves everything as it was', async () => {
+  it('never overwrites local changes, and undo leaves everything as it was', async () => {
     const test = await TestRepo.create();
     await test.git('switch', '--quiet', '-c', 'side');
     await test.commitFile('README.md', 'side\n');
@@ -47,11 +47,13 @@ describe('running actions', () => {
     await test.write('README.md', 'unsaved work\n');
     const before = await test.fingerprint();
     expect(await test.perform({ type: 'switchBranch', branch: 'side' })).toMatchObject({
-      status: 'failed',
-      message: expect.stringContaining('would overwrite'),
+      status: 'conflicts',
+      message: expect.stringContaining('Your own changes overlap'),
     });
+    expect(await test.git('show', 'stash@{0}:README.md')).toBe('unsaved work');
+    expect(await test.read('README.md')).toContain('unsaved work');
+    await test.performOk({ type: 'undo' });
     expect(await test.fingerprint()).toBe(before);
-    expect((await test.service.state()).undo).toBeNull();
   });
 
   it('runs nothing when the repository changed after the preview', async () => {

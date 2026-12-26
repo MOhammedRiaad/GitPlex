@@ -239,6 +239,18 @@ export class Repository {
     return { commit, paths: stdout.split('\0').filter(Boolean) };
   }
 
+  /** The current branch when its file is damaged, because Git doesn’t even say which one it is then. */
+  async damagedBranch(): Promise<string | null> {
+    const head = await readFile(join(this.gitDir, 'HEAD'), 'utf8').catch(() => '');
+    const branch = /^ref: refs\/heads\/(.+?)\s*$/.exec(head)?.[1];
+    if (!branch || branch.split('/').includes('..')) return null;
+    // Before its first commit, a branch has no file.
+    return access(join(this.commonDir, 'refs/heads', branch)).then(
+      () => branch,
+      () => null,
+    );
+  }
+
   /** Whether older commits weren’t downloaded. */
   async shallow(): Promise<boolean> {
     return (await this.cutOff()).size > 0;
@@ -356,6 +368,18 @@ export class Repository {
     return { ahead: Number(ahead), behind: Number(behind) };
   }
 
+  /** Of the commits that only this branch has, how many were on the remote before someone pushed another history. */
+  async dropped({ branch, upstream, upstreamGone, ahead, behind, oid }: HeadState, refs: readonly Ref[]): Promise<number> {
+    const remote = refs.find((ref) => ref.kind === 'remote' && ref.name === upstream);
+    if (!branch || !oid || upstreamGone || ahead === 0 || behind === 0 || !remote) return 0;
+    // Looks at where the remote branch was at earlier times.
+    const { stdout, code } = await this.read(['merge-base', '--fork-point', remote.fullName, oid], { okCodes: [0, 1, 128] });
+    const split = stdout.trim();
+    if (code !== 0 || !split) return 0;
+    const { stdout: count } = await this.read(['rev-list', '--count', split, `^${remote.oid}`, '--']);
+    return Number(count);
+  }
+
   /**
    * Of the commits that only the remote has, how many this branch had before its history changed. Pulling would
    * bring those back. Versions that were taken back, such as a pull that was undone, don’t count, because their
@@ -427,9 +451,14 @@ export class Repository {
   }
 
   /** The commit that `revision` names, or null. */
-  async resolve(revision: string): Promise<string | null> {
+  resolve(revision: string): Promise<string | null> {
+    return this.objectAt(`${revision}^{commit}`);
+  }
+
+  /** Also for files and folders, as in “main:src”. Says so even when the object itself is gone. */
+  async objectAt(revision: string): Promise<string | null> {
     if (revision.startsWith('-') || /[\0\r\n]/.test(revision)) return null;
-    const { stdout, code } = await this.read(['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], {
+    const { stdout, code } = await this.read(['rev-parse', '--verify', '--quiet', revision], {
       okCodes: [0, 1, 128],
     });
     return code === 0 ? stdout.trim() : null;
@@ -490,7 +519,8 @@ export class Repository {
     if (merged.code === 128) return null;
     const [result, ...conflicts] = merged.stdout.split('\0').filter(Boolean);
     return {
-      conflicts: merged.code === 0 ? [] : [...new Set(conflicts)],
+      // Where a folder is in the way of a file, Git adds the commit to the name. That can be one nobody has seen.
+      conflicts: merged.code === 0 ? [] : [...new Set(conflicts.map((path) => path.replace(/~[0-9a-f]{40,64}(?:_\d+)?$/, '')))],
       changesNothing: merged.code === 0 && result === tree.stdout.trim(),
     };
   }

@@ -45,6 +45,11 @@ export interface PlannedOperation {
   skipCapture?: string[];
   /** Ignored files that the restore point needs too. */
   alsoCapture?: string[];
+  /**
+   * new: the first step puts uncommitted changes aside. waiting: an earlier action did.
+   * Either way, the last step brings them back, once nothing is in progress anymore.
+   */
+  aside?: 'new' | 'waiting';
 }
 
 export type Planned = { ok: true; operation: PlannedOperation } | { ok: false; problem: string; suggestion?: string };
@@ -209,10 +214,10 @@ export function defaultRemote(state: RepoState): string | null {
   return state.remotes.includes('origin') ? 'origin' : (state.remotes[0] ?? null);
 }
 
+export const CARRIES = ' Your uncommitted changes come along if they don’t clash.';
+
 export function carriesChanges(state: RepoState): string {
-  return state.staged.length + state.unstaged.length > 0
-    ? ' Your uncommitted changes come along if they don’t clash.'
-    : '';
+  return state.staged.length + state.unstaged.length > 0 ? CARRIES : '';
 }
 
 export function orphanNotice(

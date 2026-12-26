@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { DiskSpace, Identity, Preference, PreferenceName, Remote } from '../../../src/shared/types';
+import type { Connection, DiskSpace, Identity, Preference, PreferenceName, Remote } from '../../../src/shared/types';
 import { fileSize } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
@@ -51,42 +51,71 @@ export function Who({ identity }: { identity: Identity }) {
 }
 
 export function Remotes({ remotes }: { remotes: Remote[] }) {
-  const { start, busy } = useOperations();
+  const { start, busy, report } = useOperations();
+  const client = useClient();
+  const [testing, setTesting] = useState<string | null>(null);
+  // By name and address, because a result says nothing about another address.
+  const [results, setResults] = useState<ReadonlyMap<string, Connection>>(new Map());
+  const keyOf = ({ name, url, pushUrl }: Remote) => [name, url, pushUrl].join(' ');
+  const test = async (remote: Remote) => {
+    setTesting(remote.name);
+    const key = keyOf(remote);
+    setResults((known) => new Map([...known].filter(([other]) => other !== key)));
+    try {
+      const result = await client.request('testConnection', { remote: remote.name });
+      if (result) setResults((known) => new Map(known).set(key, result));
+    } catch (error) {
+      report(error);
+    } finally {
+      setTesting(null);
+    }
+  };
   return (
     <>
       {remotes.length === 0 ? (
         <p>This repository is only on your computer.</p>
       ) : (
         <ul className="setup-list" aria-label="Remotes">
-          {remotes.map(({ name, url, hasPassword, pushUrl }) => (
-            <li key={name}>
-              <div className="setup-item">
-                <strong>{name}</strong>
-                <span className="hint">{url || 'has no address'}</span>
-                {pushUrl && <span className="hint">Pushes go to {pushUrl}</span>}
-                {hasPassword && (
-                  <span className="setup-problem">
-                    <Icon name="code:warning" />
-                    <span>A password is saved in this address, where others may read it.</span>
-                  </span>
-                )}
-              </div>
-              <div className="button-row">
-                <IconButton
-                  icon="code:edit"
-                  label={`Change ${name}`}
-                  disabled={busy}
-                  onClick={() => void start({ type: 'editRemote', remote: name, name, url })}
-                />
-                <IconButton
-                  icon="code:debug-disconnect"
-                  label={`Disconnect from ${name}`}
-                  disabled={busy}
-                  onClick={() => void start({ type: 'removeRemote', remote: name })}
-                />
-              </div>
-            </li>
-          ))}
+          {remotes.map((remote) => {
+            const { name, url, hasPassword, pushUrl } = remote;
+            const result = results.get(keyOf(remote));
+            return (
+              <li key={name}>
+                <div className="setup-item">
+                  <strong>{name}</strong>
+                  <span className="hint">{url || 'has no address'}</span>
+                  {pushUrl && <span className="hint">Pushes go to {pushUrl}</span>}
+                  {hasPassword && (
+                    <span className="setup-problem">
+                      <Icon name="code:warning" />
+                      <span>A password is saved in this address, where others may read it.</span>
+                    </span>
+                  )}
+                </div>
+                <div className="button-row">
+                  <button type="button" className="secondary" aria-label={`Test ${name}`} title="Checks that you can get commits from there and upload yours" disabled={testing !== null} onClick={() => void test(remote)}>
+                    <Icon name="code:plug" />
+                    Test
+                  </button>
+                  <IconButton
+                    icon="code:edit"
+                    label={`Change ${name}`}
+                    disabled={busy}
+                    onClick={() => void start({ type: 'editRemote', remote: name, name, url })}
+                  />
+                  <IconButton
+                    icon="code:debug-disconnect"
+                    label={`Disconnect from ${name}`}
+                    disabled={busy}
+                    onClick={() => void start({ type: 'removeRemote', remote: name })}
+                  />
+                </div>
+                <div className="connection" role="status">
+                  {testing === name ? <p className="hint">Testing the connection. If a window opens, sign in there.</p> : result && <ConnectionResult name={name} result={result} />}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
       <div className="button-row">
@@ -100,6 +129,41 @@ export function Remotes({ remotes }: { remotes: Remote[] }) {
           {remotes.length === 0 ? 'Connect to a remote' : 'Connect to another remote'}
         </button>
       </div>
+    </>
+  );
+}
+
+function ConnectionResult({ name, result: { reads, pushes, problem, advice, details } }: { name: string; result: Connection }) {
+  if (!problem) {
+    return (
+      <p className="connection-good">
+        <Icon name="code:pass" />
+        <span>{pushes ? `The connection to ${name} works. You can get commits and upload yours.` : `The connection to ${name} works. Make a commit to test uploading too.`}</span>
+      </p>
+    );
+  }
+  return (
+    <>
+      <p className="setup-problem">
+        <Icon name="code:warning" />
+        <span>
+          {reads && 'You can get commits from there, but not upload yours. '}
+          {problem}
+        </span>
+      </p>
+      <ul className="advice">
+        {advice.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ul>
+      {details && (
+        <details>
+          <summary>What Git said</summary>
+          <pre tabIndex={0} aria-label="What Git said">
+            {details}
+          </pre>
+        </details>
+      )}
     </>
   );
 }

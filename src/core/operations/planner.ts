@@ -23,6 +23,7 @@ import { planCopyCommits } from './planCopyCommits';
 import { planRemoveFromHistory } from './planPastFile';
 import { planKeepToYourself } from './planKept';
 import { planGetPullRequest } from './planPullRequest';
+import { takeAlong } from './takeAlong';
 import { planRevertCommits } from './planRevertCommits';
 import { planFullHistory } from './planFullHistory';
 import { planGoBack } from './planGoBack';
@@ -30,8 +31,10 @@ import { planIgnore } from './planIgnore';
 import { planFixLineEndings } from './planLineEndings';
 import { planRenameFile, planSetRunnable } from './planNames';
 import { planMoveCommits } from './planMoveCommits';
+import { planPart } from './planPart';
 import { planApplyPatch } from './planPatch';
 import { planPlaces } from './planPlaces';
+import { planSkipInBlame } from './planSkip';
 import { planTakeVersion } from './planVersion';
 import { planCreateTag, planDeleteTag, planPushAllTags, planPushTag } from './planTags';
 import { openElsewhere, planAddWorktree, planRemoveWorktree } from './planWorktrees';
@@ -75,9 +78,12 @@ export type PlannableRequest = Exclude<OperationRequest, { type: 'undo' | 'redo'
 
 /** Decides what an action will do, or why it can’t be done. Doesn’t touch the repository. */
 export function planOperation(request: PlannableRequest, context: PlanContext): Planned {
+  if (context.state.damaged) {
+    return refuse('The current branch has lost its place in the history, so nothing can build on it.', 'Check the project for damage first, in the sidebar or under Project setup.');
+  }
   const blocked = blockedByProgress(request, context.state) ?? blockedByBisect(request, context) ?? blockedByCutOff(request, context);
   if (blocked) return blocked;
-  return mindFilesInTheWay(planRequest(request, context), context, context.state);
+  return takeAlong(request, mindFilesInTheWay(planRequest(request, context), context, context.state), context);
 }
 
 function planRequest(request: PlannableRequest, context: PlanContext): Planned {
@@ -142,6 +148,8 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planCombine(request, context);
     case 'cherryPick':
       return planCherryPick(request.commit, context);
+    case 'pickFiles':
+      return planPart(request, context);
     case 'copyCommits':
       return planCopyCommits(request, context);
     case 'changeAuthor':
@@ -158,6 +166,8 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planApplyPatch(request, context);
     case 'ignore':
       return planIgnore(request, context);
+    case 'skipInBlame':
+      return planSkipInBlame(request, context);
     case 'takeVersion':
       return planTakeVersion(request, context);
     case 'stash':
@@ -673,7 +683,7 @@ function planMerge(
     return refuse('You can’t merge a branch into itself.');
   }
   const into = state.head.branch ? `“${state.head.branch}”` : 'the current commit';
-  if (target.inHead) return refuse(`${into} already has everything from “${source.name}”.`);
+  if (target.inHead) return refuse(`${state.head.branch ? into : 'The current commit'} already has everything from “${source.name}”.`);
   if (request.strategy === 'ff-only' && !target.containsHead) {
     return refuse('Both branches have new commits, so a fast-forward isn’t possible.', 'Choose another way to merge.');
   }
@@ -724,7 +734,7 @@ function preferNotice(predicted: string[] | null, winner: string): Pick<Operatio
 function planRebaseOnto(source: Ref, context: PlanContext, along?: boolean): Planned {
   const { state, target, incoming, outgoing, predictedConflicts, rewritesPublished, hasMerges } = context;
   if (!state.head.branch) return refuse('You’re not on a branch.', 'Switch to a branch first.');
-  if (hasTrackedChanges(state)) return refuse('You have changes that aren’t committed.', 'Commit or stash them first.');
+  if (hasTrackedChanges(state) && !context.along) return refuse('You have changes that aren’t committed.', 'Commit or stash them first.');
   const notice = conflictNotice(predictedConflicts);
   const isOwn = !target!.containsHead;
   const stack = readStack(context, isOwn ? context.moving : new Set(), along);
@@ -802,7 +812,7 @@ function planPull({ strategy, along }: { strategy: PullStrategy; along?: boolean
   }[strategy];
   const rewrites = strategy === 'rebase' && outgoing.total > 0;
   const notice = conflictNotice(predictedConflicts);
-  const { replaced = 0, behind } = state.head;
+  const { replaced = 0, dropped = 0, behind } = state.head;
   const stack = readStack(context, rewrites ? context.moving : new Set(), along);
   // Pulling has no option for this, only a setting.
   const others = stack.stacked.length === 0 ? [] : ['-c', `rebase.updateRefs=${along ?? false}`];
@@ -810,13 +820,17 @@ function planPull({ strategy, along }: { strategy: PullStrategy; along?: boolean
     title: 'Pull',
     summary: `Gets new commits from “${state.head.upstream}” and combines them with yours.`,
     steps: [step([...others, 'pull', flag, ...(strategy === 'merge' ? ['--no-edit'] : [])], explanation)],
-    risk: replaced > 0 ? 'caution' : notice.risk,
+    risk: replaced + dropped > 0 ? 'caution' : notice.risk,
     warnings: [
       ...(replaced === 0
         ? []
         : replaced < behind
           ? [`This branch had ${replaced} of the ${behind} new commits before you changed its history. Pulling brings them back.`]
           : [`This branch had ${behind === 1 ? 'this commit' : 'these commits'} before you changed its history. Pulling brings ${behind === 1 ? 'it' : 'them'} back. To replace ${behind === 1 ? 'it' : 'them'} on the remote, force push instead.`]),
+      // With “rebase”, Git leaves these out by itself.
+      ...(replaced === 0 && dropped > 0 && strategy === 'merge'
+        ? [`Someone changed the history of this branch on the remote. Pulling brings back ${countCommits(dropped)} from the old version.${dropped < outgoing.total ? ' Replaying your commits instead leaves them out.' : ''}`]
+        : []),
       ...notice.warnings,
       ...(rewrites ? [`Your ${countCommits(outgoing.total)} not yet pushed will get new IDs.`] : []),
       ...stack.warnings,

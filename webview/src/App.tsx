@@ -6,6 +6,7 @@ import { ConflictEditor } from './components/ConflictEditor';
 import { Graph } from './components/Graph';
 import { Icon } from './components/Icon';
 import { Lines } from './components/Lines';
+import { HealthProvider, ProjectHealth } from './components/ProjectHealth';
 import { Setup } from './components/Setup';
 import { Sidebar } from './components/Sidebar';
 import { useClient, useViewState } from './lib/host';
@@ -38,9 +39,21 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: string |
 }
 
 /** `target` says what the last four views are about. */
-export function App({ view, target = null }: { view: ViewKind; target?: Target | null }) {
+export function App(props: { view: ViewKind; target?: Target | null }) {
   const state = useViewState();
-  if (state.status !== 'ready') return <NotReady state={state} />;
+  return (
+    <HealthProvider
+      root={state.status === 'ready' ? state.repo.root : null}
+      damaged={state.status === 'ready' ? state.repo.damaged === true : state.status === 'error'}
+    >
+      <View {...props} state={state} />
+    </HealthProvider>
+  );
+}
+
+function View({ view, target = null, state }: { view: ViewKind; target?: Target | null; state: ViewState }) {
+  // The other tabs have no place to show afterwards what a repair did.
+  if (state.status !== 'ready') return <NotReady state={state} canRepair={view === 'sidebar' || view === 'setup'} />;
   const { repo, mode, repositoryCount } = state;
   // The key starts over when another repository is chosen, so nothing carries across.
   return (
@@ -66,7 +79,7 @@ export function App({ view, target = null }: { view: ViewKind; target?: Target |
   );
 }
 
-function NotReady({ state }: { state: Exclude<ViewState, { status: 'ready' }> }) {
+function NotReady({ state, canRepair }: { state: Exclude<ViewState, { status: 'ready' }>; canRepair: boolean }) {
   const client = useClient();
   const [problem, setProblem] = useState<string | null>(null);
   switch (state.status) {
@@ -76,8 +89,9 @@ function NotReady({ state }: { state: Exclude<ViewState, { status: 'ready' }> })
       return (
         <main className="empty">
           <Icon name="code:error" />
-          <p>{state.message}</p>
-          {state.suggestion && <p className="hint">{state.suggestion}</p>}
+          <h1 className="empty-title">{state.message}</h1>
+          {state.suggestion && !(state.canCheck && canRepair) && <p className="hint">{state.suggestion}</p>}
+          {state.canCheck && canRepair && <ProjectHealth />}
           <button type="button" className="link" onClick={() => void client.request('showLog', {})}>
             Show log
           </button>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CommitDetails, CommitSummary, Ref, RepoState, Signature } from '../../../src/shared/types';
-import { combinedMessage, currentVersion, fullDate, goBackMessage, plural } from '../lib/format';
+import { combinedMessage, currentVersion, fullDate, goBackMessage, partlyRevertedMessage, plural } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { FileList } from './FileList';
@@ -159,6 +159,30 @@ export function CommitPanel({
                 >
                   <Icon name="split-commit" />
                   Split this commit
+                </button>
+              )}
+              {commit.files.length > 1 && (
+                <button
+                  type="button"
+                  className="secondary"
+                  title={commit.inHead ? 'Takes back what this commit did, but only in the files you choose' : 'Makes the same changes, but only in the files you choose'}
+                  disabled={busy}
+                  onClick={() =>
+                    void start(
+                      {
+                        type: 'pickFiles',
+                        commit: oid,
+                        paths: [],
+                        reverse: commit.inHead,
+                        as: 'commit',
+                        message: commit.inHead ? partlyRevertedMessage(commit) : [commit.subject, commit.body].filter(Boolean).join('\n\n'),
+                      },
+                      { files: commit.files },
+                    )
+                  }
+                >
+                  <Icon name={commit.inHead ? 'revert' : 'copy-commit'} />
+                  {commit.inHead ? 'Revert only some files' : 'Copy only some files'}
                 </button>
               )}
               {editable && !isHead && (

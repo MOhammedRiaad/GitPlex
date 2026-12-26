@@ -109,7 +109,7 @@ function EntryFiles({ entry, head }: { entry: RecoveryEntry; head: string | null
   if (error) return <p className="hint">{error}</p>;
   if (!files) return <p className="hint">Loading…</p>;
   const restore = (paths: string[]) => void start({ type: 'restoreFiles', entry: entry.id, paths });
-  const { commit } = entry;
+  const { commit, after } = entry;
   return (
     <div className="recover-entry">
       {files.length === 0 ? (
@@ -140,6 +140,17 @@ function EntryFiles({ entry, head }: { entry: RecoveryEntry; head: string | null
       {files.length > 1 && (
         <button type="button" className="secondary" disabled={busy} onClick={() => restore(files.map((file) => file.path))}>
           Bring back all {files.length} files
+        </button>
+      )}
+      {commit && after && commit !== after && (
+        <button
+          type="button"
+          className="secondary"
+          title="Compares the commits from before and after this action"
+          onClick={() => void client.request('openCompare', { left: commit, right: after, commits: true })}
+        >
+          <Icon name="code:git-compare" />
+          Compare before and after
         </button>
       )}
       {commit && commit !== head && (

@@ -7,6 +7,7 @@ import type {
   ConflictSides,
   FileChange,
   FileDiff,
+  Health,
   InProgressKind,
   LineRange,
   LineSide,
@@ -31,11 +32,14 @@ import { GitError } from '../git/errors';
 import { readConflict, toConflictFile } from '../git/conflictFile';
 import { readCommitPatch, readPatch, toFileDiff } from '../git/filePatch';
 import type { Repository } from '../git/repository';
+import { bringBack, putAside, type Return, waitingAside } from '../git/aside';
 import { describeKept } from '../git/kept';
 import { changeHook, readHooks } from '../git/hooks';
 import { missingSubmodules } from '../git/submodules';
 import { ABSENT, diffTrees, SUBMODULE } from '../git/trees';
 import { readWorktrees } from '../git/worktrees';
+import { readHealth } from '../git/health';
+import { repairProject } from '../git/repair';
 import { hasPatchCommits, type PatchFile, readPatchFile, writePatch } from '../git/patchFiles';
 import { removeFromHistory } from '../git/pastFile';
 import { resolveContained } from '../git/safePath';
@@ -51,6 +55,7 @@ import {
 } from '../undo/restorePoints';
 import { applyReversal, prepareReversal, resetIndex, type Reversal } from '../undo/transition';
 import { buildContext, type PlanContext } from './context';
+import { canTakeAlong } from './takeAlong';
 import { planOperation } from './planner';
 import { fingerprint, type PlannedOperation, shorten } from './planning';
 import { rejectedTags } from './planTags';
@@ -84,7 +89,10 @@ const FILE_ACTIONS = new Set<OperationRequest['type']>([
  */
 const LITERAL_PATHS = { GIT_LITERAL_PATHSPECS: '1' };
 /** The same, but only for those of their commands that name files. */
-const PARTLY_FILE_ACTIONS = new Set<OperationRequest['type']>(['stash', 'splitCommit']);
+const PARTLY_FILE_ACTIONS = new Set<OperationRequest['type']>(['stash', 'splitCommit', 'pickFiles']);
+
+/** Actions that can build commits again. */
+const REWRITING = new Set<OperationRequest['type']>(['rebase', 'merge', 'pull', 'changeAuthor', 'splitCommit', 'addToCommit', 'combineCommits', 'removeFromHistory', 'continue', 'skip']);
 
 type Prepared =
   | { ok: true; plan: OperationPlan; run: (signal?: AbortSignal) => Promise<OperationResult> }
@@ -131,18 +139,24 @@ export class OperationService {
       this.repo.kept(),
       this.repo.stoppedAt(),
     ]);
+    const damaged = status.head.oid === null ? await this.repo.damagedBranch() : null;
+    if (damaged) status.head.branch = damaged;
     // Only a hint, so never fail because of it.
-    const replaced = await this.repo.replaced(status.head, refs).catch(() => 0);
+    const [replaced, dropped] = await Promise.all([
+      this.repo.replaced(status.head, refs).catch(() => 0),
+      this.repo.dropped(status.head, refs).catch(() => 0),
+    ]);
     return {
       root: this.repo.root,
       name: this.repo.name,
       ...status,
-      ...(replaced > 0 ? { head: { ...status.head, replaced } } : {}),
+      ...(replaced + dropped > 0 ? { head: { ...status.head, ...(replaced > 0 ? { replaced } : {}), ...(dropped > 0 ? { dropped } : {}) } } : {}),
       refs,
       remotes,
       inProgress,
       sides: inProgress || status.conflicted.length > 0 ? await this.sides(inProgress, status.head.branch, refs) : null,
       ...(inProgress === 'rebase' && stopped ? { editing: { subject: (await this.repo.find(stopped))?.subject ?? '', moved: status.head.oid !== stopped } } : {}),
+      ...(inProgress && stashes.length > 0 && (await waitingAside(this.repo)) ? { aside: true } : {}),
       stashes: stashes.map(({ oid, name, branch, date }) => ({ oid, name, branch, date })),
       bisect,
       worktrees,
@@ -152,6 +166,7 @@ export class OperationService {
       missingSubmodules: missing,
       undo: toUndoEntry(nextUndo(points)),
       redo: toUndoEntry(nextRedo(points)),
+      ...(damaged ? { damaged: true } : {}),
     };
   }
 
@@ -197,8 +212,8 @@ export class OperationService {
   }
 
   /** Who changed each line of a file, as it is on disk or in a commit. */
-  blame(path: string, commit: string | null): Promise<Blame> {
-    return readBlame(this.repo, path, commit);
+  blame(path: string, commit: string | null, skip?: boolean): Promise<Blame> {
+    return readBlame(this.repo, path, commit, skip);
   }
 
   lineHistory(range: LineRange, limit: number): Promise<LogPage> {
@@ -238,6 +253,7 @@ export class OperationService {
           undone: !active.has(point),
           branch: point.before.headRef?.replace(/^refs\/heads\//, '') ?? null,
           commit: point.before.headOid,
+          after: point.after.headOid,
         }))
         .reverse(),
       lost: newestOfEachLine(lost),
@@ -287,6 +303,16 @@ export class OperationService {
     });
   }
 
+  /** Looks for damage in the data that Git keeps. */
+  check(signal?: AbortSignal): Promise<Health> {
+    return readHealth(this.repo, signal);
+  }
+
+  /** Repairs it. Undo needs an intact history, so this isn’t an action like the others, and it never deletes anything. */
+  repair(options: { download: boolean }, signal?: AbortSignal): Promise<Health> {
+    return this.exclusive(() => repairProject(this.repo, options, signal));
+  }
+
   private exclusive<T>(action: () => Promise<T>): Promise<T> {
     const result = this.queue.then(action, action);
     this.queue = result.catch(() => undefined);
@@ -323,18 +349,23 @@ export class OperationService {
       // Building the history can fail or be cancelled, and then this shouldn’t have changed either.
       if (rebuild) await removeFromHistory(this.repo, rebuild, signal);
       if (operation.writes) await this.write(operation.writes);
+      const { steps } = operation.plan;
+      if (operation.aside === 'new') await putAside(this.repo, steps[0]!.args, signal);
+      // The last step depends on how the others end, so it doesn’t belong to them.
+      const actions = operation.aside ? steps.slice(operation.aside === 'new' ? 1 : 0, -1) : steps;
       const env = await this.environment(request, operation);
       const { okCodes } = operation;
-      // This command takes files for edited that were only saved again, or that a merge has just written.
-      if (operation.plan.steps.some(({ args }) => args[0] === 'reset' && args.includes('--keep'))) {
+      // These commands take files for edited that were only saved again, or that a merge has just written.
+      if (operation.plan.steps.some(({ args }) => (args[0] === 'reset' && args.includes('--keep')) || (args[0] === 'apply' && args.includes('--3way')))) {
         await this.repo.run(['update-index', '-q', '--refresh'], { okCodes: [0, 1] });
       }
       if (check) message = await runCheck(this.repo, check, signal);
-      for (const { args } of rebuild || check ? [] : operation.plan.steps) {
+      for (const { args } of rebuild || check ? [] : actions) {
         if (operation.script && args[0] === 'rebase' && args.includes('--interactive')) await prepareScript(this.repo, operation.script);
         const literal = PARTLY_FILE_ACTIONS.has(request.type) && args.includes('--') ? LITERAL_PATHS : {};
         const stdin = args.at(-1) === '-' ? operation.input : undefined;
-        await this.repo.run(args, { signal, env: { ...env, ...literal }, stdin, okCodes });
+        // Nothing of it may still run when the changes come back.
+        await this.repo.run(args, { signal, env: { ...env, ...literal }, stdin, okCodes, wholeTree: operation.aside !== undefined });
       }
       // “force” only means that a missing file is fine. Folders are never in this list.
       for (const path of operation.deletes ?? []) {
@@ -357,44 +388,93 @@ export class OperationService {
     if (failure !== null && ['copyCommits', 'revert', 'revertCommits', 'continue', 'skip'].includes(request.type)) {
       failure = await this.carryOn(request, failure, signal);
     }
+    // The change can already be here in other words, which only shows after Git compared it.
+    if (request.type === 'pickFiles' && failure instanceof GitError && failure.kind === 'nothing-to-commit') failure = null;
     if (failure !== null && before) {
       await this.cleanUp(request, operation, before).catch(() => undefined);
     }
+    // Also when it failed or was cancelled, because then everything should be as before.
+    const own: Return = operation.aside ? await bringBack(this.repo).catch(() => 'stuck' as const) : 'nothing';
     let undoable = false;
     let unchanged = false;
     if (before) {
       try {
         const after = await this.capture({ before, stays: operation.staysOnDisk ?? [], skip });
         undoable = await this.record(request, operation.label, before, after);
-        unchanged = failure === null && ['applyPatch', 'copyCommits', 'revert', 'revertCommits'].includes(request.type) && sameMoment(before, after);
+        unchanged = failure === null && ['applyPatch', 'copyCommits', 'pickFiles', 'revert', 'revertCommits'].includes(request.type) && sameMoment(before, after);
       } catch {
         // The action already ran, so don’t report it as failed. But say that undo doesn’t cover it.
         message += ' Git UI couldn’t save a restore point for it, so you can’t undo this.';
       }
     }
     if (unchanged) {
-      const reason = request.type.startsWith('revert') ? 'These changes are already gone' : 'You already have these changes';
+      const reason = request.type.startsWith('revert') || (request.type === 'pickFiles' && request.reverse) ? 'These changes are already gone' : 'You already have these changes';
       return { status: 'done', message: `${reason}, so nothing is different.`, undoable };
     }
+    if (own === 'stuck' || own === 'conflicts') return this.describeReturn(own, failure === null ? message : null, failure);
     if (failure === null) {
       const stopped = ['rebase', 'continue', 'skip'].includes(request.type) ? await this.repo.stoppedAt() : null;
-      if (!stopped) return { status: 'done', message, undoable };
+      if (!stopped) {
+        const rewrote = undoable ? await this.rewrote(request).catch(() => null) : null;
+        return { status: 'done', message, undoable, ...(rewrote ? { rewrote } : {}) };
+      }
       const subject = shorten((await this.repo.find(stopped))?.subject || '(no message)');
       return { status: 'done', message: `Stopped at “${subject}”. Change your files, then continue in the sidebar.`, undoable: false };
     }
 
     const [{ conflicted }, inProgress] = await Promise.all([this.repo.status(), this.repo.inProgress()]);
     // Squash merges and stashes can conflict too, but Git doesn’t count them as in progress.
-    if (conflicted.length > 0 && (inProgress !== null || ['merge', 'applyStash', 'applyPatch'].includes(request.type))) {
+    if (conflicted.length > 0 && (inProgress !== null || ['merge', 'applyStash', 'applyPatch', 'pickFiles'].includes(request.type))) {
       return {
         status: 'conflicts',
-        message: 'Some files changed in both places. Choose what to keep in each one.',
+        message: `Some files changed in both places. Choose what to keep in each one.${own === 'waiting' ? ' Your other changes come back when you finish or abort.' : ''}`,
         files: conflicted.map((file) => file.path),
       };
     }
+    const replanned = operation.aside ? null : await this.planAlong(request, failure);
+    if (replanned) return { status: 'changed', plan: replanned };
     return (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeEmptyHalf(request, failure) ??
       describeAdding(request, failure) ?? describePatch(request, failure) ??
+      (request.type === 'pickFiles' && request.as === 'commit' ? await this.describePart(failure) : null) ??
       describeUpdating(request, failure) ?? describePullRequest(request, failure) ?? (await this.stoppedByKept(failure)) ?? describeCheck(failure) ?? describeFailure(failure);
+  }
+
+  /** The branch before and after the last action, when that replaced commits. */
+  private async rewrote(request: OperationRequest): Promise<{ from: string; to: string } | null> {
+    // Moving a branch is about other commits, and a corrected message is nothing to look up.
+    if (!REWRITING.has(request.type)) return null;
+    const point = nextUndo(await this.points.list());
+    if (!point) return null;
+    const { headOid: from, headRef } = point.before;
+    const { headOid: to } = point.after;
+    if (!from || !to || from === to || headRef !== point.after.headRef) return null;
+    const [added, removed] = await Promise.all([this.repo.isAncestor(from, to), this.repo.isAncestor(to, from)]);
+    return added || removed ? null : { from, to };
+  }
+
+  /** The user’s own changes didn’t come back as they were. */
+  private async describeReturn(own: 'stuck' | 'conflicts', message: string | null, failure: unknown): Promise<OperationResult> {
+    const { conflicted } = await this.repo.status();
+    if (own === 'conflicts') {
+      return {
+        status: 'conflicts',
+        message: `${message ? `${message} ` : ''}Your own changes overlap with this version. Choose what to keep in each file. The stash keeps a copy of your changes until you delete it.`,
+        files: conflicted.map((file) => file.path),
+      };
+    }
+    return failed(
+      `${message ? `${message} But your` : 'This didn’t work, and your'} other changes are still put aside, because Git couldn’t bring them back here.`,
+      'They’re safe under “Stashes”. Bring them back from there when you’re ready.',
+      failure instanceof GitError ? failure.stderr : undefined,
+    );
+  }
+
+  /** A pull can find commits that nobody knew of when it was planned. Then there’s a new plan that takes changes along. */
+  private async planAlong(request: OperationRequest, error: unknown): Promise<OperationPlan | null> {
+    if (!canTakeAlong(request) || !(error instanceof GitError) || error.kind !== 'would-overwrite') return null;
+    if ((await this.repo.inProgress()) !== null) return null;
+    const again = await this.prepare(request);
+    return again.ok && again.plan.steps[0]?.args[0] === 'stash' ? again.plan : null;
   }
 
   /**
@@ -468,6 +548,13 @@ export class OperationService {
       details: error.stderr,
       ...(output ? { output } : {}),
     };
+  }
+
+  /** The files are changed and staged by then, and that shouldn’t come as a surprise. */
+  private async describePart(error: unknown): Promise<OperationResult | null> {
+    if (!(error instanceof GitError) || (await this.repo.status()).staged.length === 0) return null;
+    const result = describeFailure(error);
+    return result.status === 'failed' ? { ...result, message: `${result.message} The changes are staged, so you can still commit them.` } : result;
   }
 
   /** Git says that there are changes in the way, but nobody sees any. */

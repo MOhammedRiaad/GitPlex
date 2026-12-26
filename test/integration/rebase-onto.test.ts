@@ -66,10 +66,15 @@ describe('putting commits on top of another branch', () => {
     expect(await local.plan(onto('main'))).toMatchObject({ plan: { warnings: [expect.stringContaining('already on a remote')] } });
   });
 
-  it('needs a clean start', async () => {
+  it('takes uncommitted changes along, and needs a branch', async () => {
     const test = await diverged();
     await test.write('mine.txt', 'edited');
-    expect(await test.plan(onto('main'))).toMatchObject({ ok: false, problem: 'You have changes that aren’t committed.' });
+    const main = await test.git('rev-parse', 'main');
+    await test.performOk(onto('main'));
+    expect(await test.git('merge-base', 'main', 'HEAD')).toBe(main);
+    expect(await test.read('mine.txt')).toBe('edited');
+    expect(await test.git('stash', 'list')).toBe('');
+    await test.performOk({ type: 'undo' });
     await test.git('checkout', '--', '.');
     await test.git('switch', '--quiet', '--detach');
     expect(await test.plan(onto('main'))).toMatchObject({ ok: false, problem: 'You’re not on a branch.' });

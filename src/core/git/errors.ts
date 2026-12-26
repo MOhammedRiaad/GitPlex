@@ -22,6 +22,7 @@ export type GitErrorKind =
   | 'remote-missing'
   | 'tag-exists'
   | 'git-missing'
+  | 'damaged'
   | 'too-large'
   | 'timeout'
   | 'cancelled'
@@ -137,7 +138,7 @@ const RULES: [RegExp, FriendlyError][] = [
     {
       kind: 'auth',
       message: 'The remote didn’t accept your sign-in.',
-      suggestion: 'Check that you have access, then sign in once from a terminal with “git fetch”.',
+      suggestion: 'Sign in once from a terminal with “git fetch”. Under Project setup, “Test” says more about what’s wrong.',
     },
   ],
   [
@@ -145,7 +146,7 @@ const RULES: [RegExp, FriendlyError][] = [
     {
       kind: 'network',
       message: 'The remote can’t be reached.',
-      suggestion: 'Check your connection, VPN or proxy, then try again.',
+      suggestion: 'Check your connection, VPN or proxy, then try again. Under Project setup, “Test” says more about what’s wrong.',
     },
   ],
   [
@@ -153,7 +154,7 @@ const RULES: [RegExp, FriendlyError][] = [
     {
       kind: 'remote-missing',
       message: 'The remote repository wasn’t found.',
-      suggestion: 'Check the remote address and that you have access to it.',
+      suggestion: 'Check the remote address and that you have access to it. Under Project setup, “Test” says more about what’s wrong.',
     },
   ],
   [
@@ -219,6 +220,14 @@ const RULES: [RegExp, FriendlyError][] = [
       kind: 'would-overwrite',
       message: 'This version of Git only hides folders, or shows them again, when there are no uncommitted changes.',
       suggestion: 'Commit or stash your changes first, or update Git.',
+    },
+  ],
+  [
+    /object file .+ is empty|corrupt loose object|\) is corrupt$|bad object HEAD|index file (?:corrupt|smaller than expected)|unable to read tree|pack checksum mismatch|cannot unpack [0-9a-f]+ from |missing object [0-9a-f]+ for |could not read [0-9a-f]{40,64}\b|failed to traverse parents of commit |^(?:fatal: |error: )?bad tag\b/im,
+    {
+      kind: 'damaged',
+      message: 'Some of the data that Git keeps for this project is damaged.',
+      suggestion: 'Under Project setup, “Check for damage” finds out what, and can often repair it.',
     },
   ],
   [

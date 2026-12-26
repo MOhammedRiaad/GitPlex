@@ -95,7 +95,7 @@ function decodeGpgUid(raw: string): string {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function sshKeys(): Promise<SigningKey[]> {
+export async function sshKeys(): Promise<SigningKey[]> {
   const folder = join(homedir(), '.ssh');
   const files = (await readdir(folder).catch((): string[] => [])).filter((name) => name.endsWith('.pub')).sort();
   const keys = await Promise.all(

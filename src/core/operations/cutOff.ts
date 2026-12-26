@@ -6,6 +6,7 @@ import { type Planned, refuse, shorten } from './planning';
 const NEED_PARENT: readonly OperationRequest['type'][] = [
   'revert',
   'cherryPick',
+  'pickFiles',
   'changeAuthor',
   'splitCommit',
   'addToCommit',
