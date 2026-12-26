@@ -295,6 +295,7 @@ export async function buildContext(
       context.rewritesPublished = notPublished.total < context.outgoing.total;
       break;
     }
+    case 'pull':
     case 'merge': {
       if (!head || !summary || request.strategy !== 'rebase') break;
       const own = [head, `^${summary.oid}`];
@@ -311,6 +312,7 @@ export async function buildContext(
     case 'switchBranch':
     case 'trackBranch':
     case 'checkoutCommit':
+    case 'getPullRequest':
       context.orphans = await leftBehindDetached(repo, state);
       break;
     case 'cherryPick':
@@ -527,8 +529,9 @@ async function existingFolder(repo: Repository, path: string): Promise<FolderFac
   const facts = { path, exists: !tree.missing, tree, changes: [], ignored: [], inProgress: null };
   if (tree.missing || tree.current || tree.main) return facts;
   const other = await repo.at(path);
-  const [status, inProgress, ignored] = await Promise.all([other.status(), other.inProgress(), other.ignored()]);
-  const changes = [...status.staged, ...status.unstaged, ...status.conflicted].map((file) => file.path);
+  const [status, inProgress, ignored, kept] = await Promise.all([other.status(), other.inProgress(), other.ignored(), other.kept()]);
+  // Git doesn’t count changes that someone keeps to themselves, and would delete them.
+  const changes = [...[...status.staged, ...status.unstaged, ...status.conflicted].map((file) => file.path), ...kept];
   return { ...facts, changes: [...new Set(changes)], ignored, inProgress };
 }
 

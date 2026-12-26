@@ -53,12 +53,12 @@ export function CommitPanel({
     };
   }, [client, oid, repo.head.oid]);
 
-  const edit = (line: CommitSummary[]) =>
+  const edit = (line: CommitSummary[], stopHere = false) =>
     void start(
       {
         type: 'rebase',
         base: line.at(-1)!.parents[0] ?? null,
-        items: line.map((item) => ({ commit: item.oid, action: 'pick' as const })).reverse(),
+        items: line.map((item) => ({ commit: item.oid, action: stopHere && item.oid === oid ? ('edit' as const) : ('pick' as const) })).reverse(),
       },
       { commits: line },
     );
@@ -159,6 +159,18 @@ export function CommitPanel({
                 >
                   <Icon name="split-commit" />
                   Split this commit
+                </button>
+              )}
+              {editable && !isHead && (
+                <button
+                  type="button"
+                  className="secondary"
+                  title="Goes back to this commit so that you can change its files, and then builds the newer ones again"
+                  disabled={busy}
+                  onClick={() => edit(editable, true)}
+                >
+                  <Icon name="code:debug-pause" />
+                  Stop here to change files
                 </button>
               )}
               {commit.inHead && !isHead && (

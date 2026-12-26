@@ -417,6 +417,51 @@ const tests = {
     if (dirty) git('stash', 'pop', '--quiet');
   },
 
+  async 'stops at a commit, keeps a file, gets a pull request, and makes a backup'({ controller, ask }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    const dirty = git('status', '--porcelain') !== '';
+    if (dirty) git('stash', 'push', '--quiet', '--include-untracked');
+    for (const name of ['one', 'two']) {
+      writeFileSync(join(root, `${name}.txt`), `${name}\n`);
+      git('add', `${name}.txt`);
+      git('commit', '--quiet', '-m', name);
+    }
+
+    const [two, one] = git('rev-list', '--max-count=2', 'HEAD').split('\n');
+    await performWith(ask, { type: 'rebase', base: start, items: [{ commit: one, action: 'edit' }, { commit: two, action: 'pick' }] });
+    assert.deepEqual((await ask('getState', {})).repo.editing, { subject: 'one', moved: false });
+    writeFileSync(join(root, 'one.txt'), 'better\n');
+    await performWith(ask, { type: 'continue' });
+    assert.equal(git('show', 'HEAD~1:one.txt'), 'better');
+    assert.equal(git('log', '-1', '--format=%s'), 'two');
+
+    writeFileSync(join(root, 'two.txt'), 'mine\n');
+    await performWith(ask, { type: 'keepToYourself', path: 'two.txt', keep: true });
+    assert.equal(git('status', '--porcelain'), '');
+    assert.deepEqual((await ask('getState', {})).repo.kept, ['two.txt']);
+    await performWith(ask, { type: 'keepToYourself', path: 'two.txt', keep: false });
+    git('checkout', '--quiet', '--', 'two.txt');
+
+    const handed = [];
+    controller.requestOperation = (operation) => handed.push(operation);
+    const file = join(root, '..', 'mine.bundle');
+    const pick = controller.editor.pickBackupTarget;
+    controller.editor.pickBackupTarget = async () => file;
+    try {
+      await vscode.commands.executeCommand('gitUi.getPullRequest');
+      await vscode.commands.executeCommand('gitUi.saveBackup');
+    } finally {
+      delete controller.requestOperation;
+      controller.editor.pickBackupTarget = pick;
+    }
+    assert.deepEqual(handed, [{ type: 'getPullRequest', which: '' }]);
+    assert.match(git('bundle', 'list-heads', file), new RegExp(`^${git('rev-parse', 'HEAD')} refs/heads/main$`, 'm'));
+    rmSync(file);
+    git('reset', '--quiet', '--hard', start);
+    if (dirty) git('stash', 'pop', '--quiet');
+  },
+
   async 'opens the getting started guide'({ extension }) {
     assert.equal(extension.packageJSON.contributes.walkthroughs[0].id, 'start');
     await vscode.commands.executeCommand('gitUi.openGuide');

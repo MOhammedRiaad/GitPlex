@@ -114,6 +114,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     ),
     command('fixLineEndings', () => startInSidebar({ type: 'fixLineEndings' })),
     command('saveArchive', () => controller.saveArchive().catch((error: Error) => vscode.window.showInformationMessage(error.message))),
+    command('saveBackup', () => controller.saveBackup().catch((error: Error) => vscode.window.showInformationMessage(error.message))),
+    command('openBackup', () => controller.openBackup().catch((error: Error) => vscode.window.showInformationMessage(error.message))),
+    command('getPullRequest', () => startInSidebar({ type: 'getPullRequest', which: '' })),
     command('applyPatch', async (uri?: vscode.Uri) => {
       if (uri && uri.scheme !== 'file') {
         await vscode.window.showInformationMessage('Choose a patch file on disk.');

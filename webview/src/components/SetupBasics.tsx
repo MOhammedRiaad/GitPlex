@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import type { DiskSpace, Identity, Preference, PreferenceName, Remote } from '../../../src/shared/types';
 import { fileSize } from '../lib/format';
+import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { Icon, IconButton } from './Icon';
 
@@ -188,6 +189,27 @@ export function LineEndings() {
         </button>
       </div>
       <p className="hint">You see which files change first, and commit the result yourself.</p>
+    </>
+  );
+}
+
+export function Backup({ hasCommits }: { hasCommits: boolean }) {
+  const client = useClient();
+  const { busy, report } = useOperations();
+  return (
+    <>
+      <p>A backup has every branch and tag, with the whole history. It doesn’t have uncommitted changes, stashes or settings.</p>
+      <div className="button-row">
+        <button type="button" className="secondary" disabled={busy || !hasCommits} onClick={() => void client.request('saveBackup', {}).catch(report)}>
+          <Icon name="code:save" />
+          Save a backup
+        </button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void client.request('openBackup', {}).catch(report)}>
+          <Icon name="code:folder-opened" />
+          Open a backup
+        </button>
+      </div>
+      <p className="hint">Opening one creates a new project from it. This one stays as it is.</p>
     </>
   );
 }

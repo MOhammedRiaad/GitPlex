@@ -8,6 +8,7 @@ type Rebase = Extract<OperationRequest, { type: 'rebase' }>;
 const ACTIONS: [RebaseAction, string][] = [
   ['pick', 'Keep'],
   ['reword', 'Change message'],
+  ['edit', 'Stop to change its files'],
   ['fixup', 'Combine with the one below'],
   ['squash', 'Combine and keep both messages'],
   ['drop', 'Remove'],
@@ -79,7 +80,7 @@ export function RebaseEditor({
 
   return (
     <div className="field">
-      <p className="hint">Newest on top. Move, combine, rename or remove commits.</p>
+      <p className="hint">Newest on top. Move, change, combine, rename or remove commits.</p>
       <ol className="rebase-list" ref={list} aria-label="Commits, newest first">
         {items
           .map((item, index) => ({ item, index }))

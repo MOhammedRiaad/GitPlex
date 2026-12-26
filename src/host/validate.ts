@@ -104,7 +104,7 @@ export const operationSchema = z.discriminatedUnion('type', [
       .array(
         z.strictObject({
           commit: oid,
-          action: z.enum(['pick', 'reword', 'squash', 'fixup', 'drop']),
+          action: z.enum(['pick', 'reword', 'edit', 'squash', 'fixup', 'drop']),
           message: text.optional(),
         }),
       )
@@ -129,6 +129,7 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('fixLineEndings') }),
   z.strictObject({ type: z.literal('renameFile'), path, to: text }),
   z.strictObject({ type: z.literal('setRunnable'), path, runnable: z.boolean() }),
+  z.strictObject({ type: z.literal('keepToYourself'), path, keep: z.boolean() }),
   z.strictObject({ type: z.literal('takeVersion'), commit: oid, paths: paths.max(100) }),
   z.strictObject({ type: z.literal('stash'), message: text, untracked: z.boolean(), paths: anyPaths.optional() }),
   z.strictObject({ type: z.literal('applyStash'), stash: oid, keep: z.boolean() }),
@@ -188,7 +189,8 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('deleteIgnored'), paths: paths.max(5000) }),
   z.strictObject({ type: z.literal('fetch'), prune: z.boolean() }),
   z.strictObject({ type: z.literal('getFullHistory'), branches: z.boolean() }),
-  z.strictObject({ type: z.literal('pull'), strategy: z.enum(['merge', 'rebase', 'ff-only']) }),
+  z.strictObject({ type: z.literal('pull'), strategy: z.enum(['merge', 'rebase', 'ff-only']), along }),
+  z.strictObject({ type: z.literal('getPullRequest'), which: text, remote: revision.optional() }),
   z.strictObject({ type: z.literal('push'), force: z.boolean(), remote: revision.optional(), upTo: oid.optional() }),
   z.strictObject({ type: z.literal('continue') }),
   z.strictObject({ type: z.literal('skip') }),
@@ -258,6 +260,8 @@ const messageSchema = z.discriminatedUnion('method', [
   ),
   request('choosePatch', empty),
   request('saveArchive', z.strictObject({ commit: oid })),
+  request('saveBackup', empty),
+  request('openBackup', empty),
   request('openWorktree', z.strictObject({ path: folderPath })),
   request('openSetup', empty),
   request('openSubmodule', z.strictObject({ path })),

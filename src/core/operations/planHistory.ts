@@ -71,7 +71,7 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
   }
   const rewrittenFrom = firstRewritten(items, range);
   if (rewrittenFrom === -1) {
-    return refuse('Nothing to change yet.', 'Move, combine, rename or remove a commit.');
+    return refuse('Nothing to change yet.', 'Move, change, combine, rename or remove a commit.');
   }
   const subject = (oid: string) => shorten(commits.get(oid)!.subject || '(no message)');
   const first = items.find((item) => item.action !== 'drop');
@@ -83,10 +83,11 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
   if (unnamed) return refuse(`Write a new message for “${subject(unnamed.commit)}”.`);
 
   const count = (...actions: RebaseItem['action'][]) => items.filter((item) => actions.includes(item.action)).length;
-  const [renamed, combined, dropped] = [count('reword'), count('squash', 'fixup'), count('drop')];
+  const [stops, renamed, combined, dropped] = [count('edit'), count('reword'), count('squash', 'fixup'), count('drop')];
   const kept = items.filter((item) => item.action !== 'drop').map((item) => item.commit);
   const moved = kept.join() !== range.map((commit) => commit.oid).filter((oid) => kept.includes(oid)).join();
   const effects = [
+    stops > 0 && `stops at ${countCommits(stops)} so that you can change ${stops === 1 ? 'it' : 'them'}`,
     renamed > 0 && `gives ${countCommits(renamed)} a new message`,
     combined > 0 && `combines ${countCommits(combined)} with an older one`,
     dropped > 0 && `removes ${countCommits(dropped)}`,
@@ -129,7 +130,7 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
     ],
     ...(removed.length > 0 ? { commits: { heading: 'Commits to remove', items: removed, total: removed.length } } : {}),
     undo: UNDO_YES,
-    confirmLabel: 'Rewrite commits',
+    confirmLabel: stops > 0 ? 'Start' : 'Rewrite commits',
     label: `Edit ${countCommits(items.length)}`,
     doneMessage: 'Rewrote your commits.',
     script: {
@@ -196,6 +197,9 @@ export function planSkip({ state }: PlanContext): Planned {
   const kind = state.inProgress;
   if (!kind) return refuse('There’s nothing to skip.');
   if (kind === 'merge') return refuse('A merge can’t skip a commit.', 'Resolve the conflicts, or abort the merge.');
+  if (state.editing) {
+    return refuse('This commit is already in place, so there’s nothing to skip.', 'Continue without changes, or abort the rebase.');
+  }
   const commit = shorten(state.sides?.theirs ?? 'this commit');
   return accept({
     title: 'Skip this commit',

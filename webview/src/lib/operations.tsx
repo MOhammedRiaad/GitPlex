@@ -13,6 +13,7 @@ export interface FormLists {
   more?: number;
   /** Names of remote branches. */
   upstreams?: readonly string[];
+  remotes?: readonly string[];
 }
 
 interface Operations {
@@ -40,6 +41,7 @@ const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
   'revertCommits',
   'removeFromHistory',
   'renameFile',
+  'getPullRequest',
   'bisectRun',
   'combineCommits',
   'goBack',

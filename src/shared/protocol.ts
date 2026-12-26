@@ -106,6 +106,10 @@ export interface Methods {
   savePatch: [{ source: PatchSource }, null];
   /** Saves the files of a commit as a zip file, where the user wants it. */
   saveArchive: [{ commit: string }, null];
+  /** Saves every branch and tag in one file, where the user wants it. */
+  saveBackup: [Record<string, never>, null];
+  /** Creates a project from such a file, and opens it. */
+  openBackup: [Record<string, never>, null];
   /** Lets the user pick a patch, and then plans to apply it. */
   choosePatch: [Record<string, never>, null];
   openWorktree: [{ path: string }, null];

@@ -169,6 +169,21 @@
         "category": "Git UI"
       },
       {
+        "command": "gitUi.saveBackup",
+        "title": "Save a Backup of the Project",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.openBackup",
+        "title": "Open a Backup as a New Project",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.getPullRequest",
+        "title": "Get a Pull Request",
+        "category": "Git UI"
+      },
+      {
         "command": "gitUi.fileHistory",
         "title": "Show File History",
         "category": "Git UI"

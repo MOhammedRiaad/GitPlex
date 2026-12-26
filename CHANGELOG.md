@@ -16,13 +16,16 @@ First version.
 - See what's in a stash, get single files out of it, or bring it back on a new branch
 - Copy a commit to the current branch (cherry-pick)
 - Edit recent commits: move, combine, rename or remove them (interactive rebase)
+- Stop at an older commit to change its files, then let Git redo the newer ones
 - Combine a commit and all newer ones into one (squash)
 - Go back to an earlier version with a new commit
 - Conflict guide that names both sides, explains each file and can use one side as a whole
 - Settle conflicts place by place: one side, the other, or both
+- Get someone's pull request as a branch, by its number or link
 - Compare two branches, tags or commits, and get single files from another version
 - Add staged changes to an older commit (fixup), with a suggestion for the right one
 - Keep ignored files that another branch would replace
+- Keep changes to a shared file to yourself, such as your own settings
 - Ignore files, for everyone or only on your computer, and stop tracking ones that were committed by mistake
 - Move commits from the wrong branch to a new one
 - Copy several commits from another branch at once
@@ -31,6 +34,7 @@ First version.
 - Choose whose lines win when a merge has conflicts
 - Name the people who worked on a commit with you (co-authors)
 - Save any version of the project as a zip file
+- Back up a project with its history into one file, and open such a file
 - Change the author of a commit, or of all newer ones from the same person too
 - Delete branches that are merged or gone from the remote, all at once
 - Update a branch from its remote without switching to it, and choose which remote branch it belongs to
@@ -40,7 +44,7 @@ First version.
 - Get the full history of a project that was downloaded without it (shallow clone)
 - Stage, unstage or discard single lines
 - Find the commit that broke something (bisect), one question at a time, or let a command such as your tests find it
-- Take branches along that are built on commits you change (stacked branches)
+- Take branches along that are built on commits you change, also when you pull with a rebase (stacked branches)
 - Push only up to a commit, and keep newer ones on your computer
 - Fix line endings, so that Git stops showing every line as changed
 - Rename files and folders, also when only upper and lower case change, and mark files as programs

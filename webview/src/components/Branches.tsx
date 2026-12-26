@@ -48,6 +48,18 @@ export function Branches({ repo, expert }: { repo: RepoState; expert: boolean })
           New branch
         </button>
       </div>
+      {repo.remotes.length > 0 && repo.head.oid && (
+        <button
+          type="button"
+          className="link"
+          disabled={busy}
+          title="Download someone’s pull request, and switch to it"
+          onClick={() => void start({ type: 'getPullRequest', which: '' }, { remotes: repo.remotes })}
+        >
+          <Icon name="code:git-pull-request" />
+          Get a pull request
+        </button>
+      )}
       {all.length > FILTER_FROM && (
         <input
           type="search"

@@ -2,6 +2,7 @@ import { lstat, mkdir, realpath, rm, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { sameBisect, writeBisectSnapshot } from '../git/bisect';
 import { ignoredOnDisk } from '../git/ignoredOnDisk';
+import { describeKept, keptAmong } from '../git/kept';
 import type { TreeChange } from '../git/parsers';
 import { isObjectId, type Repository } from '../git/repository';
 import { isPathInside, resolveContained } from '../git/safePath';
@@ -55,6 +56,9 @@ export async function prepareReversal(
     trees.afterIndex && now.indexTree ? diffTrees(repo, trees.afterIndex, now.indexTree) : [],
   ]);
 
+  // Git doesn’t report changes to these, so nothing else here would notice them.
+  const kept = keptAmong(await repo.kept(), [...files, ...indexChanges].map(({ path }) => path));
+  if (kept.length > 0) return { ok: false, ...describeKept(kept) };
   const hidden = staysHidden([...files, ...indexChanges], point, now);
   const visible = files.filter((file) => !hidden.has(file.path));
   const { replaced, deleted } = await blockedByHiddenFiles(repo, visible, now);

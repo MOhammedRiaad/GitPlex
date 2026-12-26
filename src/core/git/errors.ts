@@ -214,10 +214,10 @@ const RULES: [RegExp, FriendlyError][] = [
     },
   ],
   [
-    /cannot (?:initialize sparse-checkout|set sparse-checkout patterns): You have unstaged changes/i,
+    /cannot (?:initialize sparse-checkout|disable sparse-checkout|set sparse-checkout patterns): You have unstaged changes/i,
     {
       kind: 'would-overwrite',
-      message: 'This version of Git only hides folders when there are no uncommitted changes.',
+      message: 'This version of Git only hides folders, or shows them again, when there are no uncommitted changes.',
       suggestion: 'Commit or stash your changes first, or update Git.',
     },
   ],

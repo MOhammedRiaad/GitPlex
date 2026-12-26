@@ -3,8 +3,10 @@ import { join } from 'node:path';
 import type { OperationRequest, RepoState } from '../../shared/types';
 import type { Repository } from '../git/repository';
 import { ignoredOnDisk } from '../git/ignoredOnDisk';
+import { describeKept, keptAmong } from '../git/kept';
 import { mapLimit } from '../git/safePath';
 import type { PlanContext } from './context';
+import { namedPaths } from './planKept';
 import { fingerprint, type Planned, refuse } from './planning';
 
 /**
@@ -18,9 +20,11 @@ export interface FilesInTheWay {
   tooLarge: string[];
   /** Ignored files that older commits have. Building those again would replace the files and then delete them. */
   passed: string[];
+  /** Files somebody keeps to themselves, that this would change. */
+  kept: string[];
 }
 
-export const NOTHING_IN_THE_WAY: FilesInTheWay = { replaced: [], tooLarge: [], passed: [] };
+export const NOTHING_IN_THE_WAY: FilesInTheWay = { replaced: [], tooLarge: [], passed: [], kept: [] };
 
 const names = (output: string) => output.split('\0').filter(Boolean);
 
@@ -33,21 +37,22 @@ export async function findFilesInTheWay(
   const { state } = context;
   const head = state.head.oid;
   if (!head) return NOTHING_IN_THE_WAY;
-  const [arriving, passing] = await Promise.all([
-    arrivingPaths(repo, head, request, context),
+  const [arriving, passing, changing] = await Promise.all([
+    arrivingPaths(repo, head, request, context, false),
     passedPaths(repo, head, request, context),
+    state.kept.length > 0 ? arrivingPaths(repo, head, request, context, true) : [],
   ]);
   const [replaced, passed] = await Promise.all([ignoredOnDisk(repo, arriving), ignoredOnDisk(repo, passing)]);
   const sizes = await mapLimit(replaced, 32, (path) => lstat(join(repo.root, path)).then(({ size }) => size, () => 0));
-  return { replaced, tooLarge: replaced.filter((_, index) => sizes[index]! > maxFileSize), passed };
+  return { replaced, tooLarge: replaced.filter((_, index) => sizes[index]! > maxFileSize), passed, kept: keptAmong(state.kept, [...changing, ...passing, ...namedPaths(request, state)]) };
 }
 
-/** Files that will be on disk afterwards and may not be there now. */
-async function arrivingPaths(repo: Repository, head: string, request: OperationRequest, context: PlanContext): Promise<string[]> {
+/** Files that will be on disk afterwards and may not be there now. With `every`, also those that only change. */
+async function arrivingPaths(repo: Repository, head: string, request: OperationRequest, context: PlanContext, every: boolean): Promise<string[]> {
   const { state, target } = context;
   const branch = (name: string) => state.refs.find((ref) => ref.kind !== 'tag' && ref.name === name)?.oid ?? null;
   const newIn = async (commit: string | null | undefined) =>
-    commit ? names((await repo.read(['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--diff-filter=A', head, commit])).stdout) : [];
+    commit ? names((await repo.read(['diff-tree', '-r', '-z', '--name-only', '--no-renames', ...(every ? [] : ['--diff-filter=A']), head, commit])).stdout) : [];
   switch (request.type) {
     case 'switchBranch':
       return newIn(branch(request.branch));
@@ -61,7 +66,7 @@ async function arrivingPaths(repo: Repository, head: string, request: OperationR
     case 'pull':
       return newIn(target?.oid);
     case 'moveBranch':
-      return ['uncommitted', 'nothing'].includes(request.keep) ? newIn(target?.oid) : [];
+      return ['uncommitted', 'nothing', ...(every ? ['unstaged'] : [])].includes(request.keep) ? newIn(target?.oid) : [];
     case 'cherryPick':
     case 'revert': {
       if (!target) return [];
@@ -85,7 +90,7 @@ async function arrivingPaths(repo: Repository, head: string, request: OperationR
     }
     case 'applyPatch':
       // For changes that don’t become commits, Git refuses by itself.
-      return request.as === 'commits' ? (context.patch?.paths ?? []) : [];
+      return request.as === 'commits' || every ? (context.patch?.paths ?? []) : [];
     case 'applyStash':
       return context.stashFiles;
     case 'branchFromStash':
@@ -133,7 +138,11 @@ const list = (paths: readonly string[]) => paths.slice(0, 5).join(', ') + (paths
 
 /** Says in the plan what happens to ignored files, or refuses when they would just disappear. */
 export function mindFilesInTheWay(planned: Planned, { inTheWay }: PlanContext, state: RepoState): Planned {
-  const { replaced, tooLarge, passed } = inTheWay;
+  const { replaced, tooLarge, passed, kept: own } = inTheWay;
+  if (planned.ok && own.length > 0) {
+    const { problem, suggestion } = describeKept(own);
+    return refuse(problem, suggestion);
+  }
   if (!planned.ok || replaced.length + passed.length === 0) return planned;
   if (passed.length > 0) {
     return refuse(

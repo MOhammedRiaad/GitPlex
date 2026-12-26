@@ -17,7 +17,7 @@ import { useOperations } from '../lib/operations';
 import { useLoaded } from '../lib/useLoaded';
 import { FolderPicker } from './FolderPicker';
 import { Icon, IconButton, type IconName } from './Icon';
-import { LineEndings, Preferences, Remotes, Space, Who } from './SetupBasics';
+import { Backup, LineEndings, Preferences, Remotes, Space, Who } from './SetupBasics';
 
 /** A tab for what you set up once, and not with every commit. */
 export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
@@ -109,6 +109,14 @@ export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
             section={setup.preferences}
           >
             {(preferences) => <Preferences preferences={preferences} />}
+          </Part>
+          <Part
+            icon="code:save"
+            title="Backup"
+            about="Keep the whole project in one file, for a USB stick or to move to another computer. Git calls this a bundle."
+            section={NOTHING_TO_READ}
+          >
+            {() => <Backup hasCommits={repo.head.oid !== null} />}
           </Part>
           <Part
             icon="code:archive"

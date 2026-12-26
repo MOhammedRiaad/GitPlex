@@ -1,4 +1,4 @@
-import { access, lstat, readFile } from 'node:fs/promises';
+import { access, lstat, readFile, stat } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type {
   CommitDetails,
@@ -41,6 +41,8 @@ export function isObjectId(value: string): boolean {
 
 /** Read access to one repository, plus the raw `run` that operations build on. */
 export class Repository {
+  private marks: { version: string; paths: readonly string[] } | null = null;
+
   private constructor(
     readonly runner: GitRunner,
     readonly root: string,
@@ -131,9 +133,25 @@ export class Repository {
 
   /** Tracked files that aren’t on disk, because a sparse checkout leaves them out. */
   async hidden(): Promise<Set<string>> {
-    if (!(await this.hadSparse())) return new Set();
-    const { stdout } = await this.read(['ls-files', '-t', '-z']);
-    return new Set(stdout.split('\0').flatMap((entry) => (entry.startsWith('S ') ? [entry.slice(2)] : [])));
+    return new Set((await this.sparse()) ? await this.marked() : []);
+  }
+
+  /** Tracked files whose changes Git leaves alone. Without a sparse checkout, that’s all the mark says. */
+  async kept(): Promise<readonly string[]> {
+    const marked = await this.marked();
+    return marked.length === 0 || (await this.sparse()) ? [] : marked;
+  }
+
+  /** Files that Git doesn’t look at on disk. Every view needs them, so only read them when the index changed. */
+  private async marked(): Promise<readonly string[]> {
+    const info = await stat(join(this.gitDir, 'index'), { bigint: true }).catch(() => null);
+    if (!info) return [];
+    const version = `${info.mtimeNs} ${info.size} ${info.ino}`;
+    if (this.marks?.version !== version) {
+      const { stdout } = await this.read(['ls-files', '-t', '-z']);
+      this.marks = { version, paths: stdout.split('\0').flatMap((entry) => (entry.startsWith('S ') ? [entry.slice(2)] : [])) };
+    }
+    return this.marks.paths;
   }
 
   /** Whether only some folders are on disk. */
@@ -237,6 +255,14 @@ export class Repository {
     const read = (name: string) => readFile(join(this.gitDir, name), 'utf8').then(Number, () => 0);
     const [current, total] = await Promise.all([read('rebase-merge/msgnum'), read('rebase-merge/end')]);
     return current > 0 && total > 0 ? { current, total } : null;
+  }
+
+  /** The commit a rebase stopped at so that the user can change it, or null. */
+  async stoppedAt(): Promise<string | null> {
+    const read = (name: string) => readFile(join(this.gitDir, 'rebase-merge', name), 'utf8').catch(() => '');
+    const [commit, done] = await Promise.all([read('amend'), read('done')]);
+    // Git also writes that file when a commit with a new message has conflicts.
+    return /^(?:e|edit) /.test(done.trimEnd().split('\n').at(-1)!) && isObjectId(commit.trim()) ? commit.trim() : null;
   }
 
   /** Commits that only Git’s log of past positions still knows, newest first. */

@@ -26,6 +26,8 @@ function fakeEditor(folders: string[]) {
     saveFile: vi.fn(async () => undefined),
     pickArchive: vi.fn(async (): Promise<string | undefined> => undefined),
     showSaved: vi.fn(),
+    pickBackupTarget: vi.fn(async () => undefined as string | undefined),
+    pickBackup: vi.fn(async () => undefined as { file: string; parent: string } | undefined),
     pickPatch: vi.fn(async (): Promise<string | undefined> => undefined),
     pickRepository: vi.fn(async (repositories) => repositories.at(-1)),
     initRepository: vi.fn(async () => undefined),
@@ -395,6 +397,38 @@ describe('answering a view', () => {
     await writeFile(file, 'diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-hello\n+bye\n');
     await controller.startPatch(file);
     expect(opened()).toEqual({ type: 'applyPatch', file, as: 'changes' });
+  });
+
+  it('saves a backup, and opens it as a new project', async () => {
+    const test = await TestRepo.create();
+    const { controller, ask, editor } = start([test.root]);
+    await controller.discover();
+    // Closing the dialogs is fine.
+    expect(await ask('saveBackup')).toMatchObject({ ok: true });
+    expect(await ask('openBackup')).toMatchObject({ ok: true });
+    expect(editor.showSaved).not.toHaveBeenCalled();
+    const parent = await temporaryFolder();
+    const file = join(parent, 'mine.bundle');
+    editor.pickBackupTarget.mockResolvedValue(file);
+    editor.withProgress.mockImplementationOnce((_title, task) => task(AbortSignal.abort()));
+    expect(await ask('saveBackup')).toMatchObject({ ok: true });
+    expect(editor.showSaved).not.toHaveBeenCalled();
+    await ask('saveBackup');
+    expect(editor.pickBackupTarget).toHaveBeenLastCalledWith(expect.stringMatching(/^project-\d{4}-\d\d-\d\d\.bundle$/), test.repo.root);
+    expect(editor.showSaved).toHaveBeenLastCalledWith(file, undefined);
+    await test.write('README.md', 'changed\n');
+    await controller.saveBackup();
+    expect(editor.showSaved).toHaveBeenLastCalledWith(file, 'It doesn’t have changes you haven’t committed.');
+
+    // On a new computer, there’s no project yet.
+    const empty = start([]);
+    await empty.controller.discover();
+    empty.editor.pickBackup.mockResolvedValue({ file, parent });
+    expect(await empty.ask('openBackup')).toMatchObject({ ok: true });
+    expect(empty.editor.openFolder).toHaveBeenCalledExactlyOnceWith(join(parent, 'mine'));
+    expect(await empty.ask('saveBackup')).toMatchObject({ ok: false });
+    empty.editor.pickBackup.mockResolvedValue({ file: join(parent, 'mine', 'README.md'), parent });
+    expect(await empty.ask('openBackup')).toMatchObject({ ok: false, error: { message: '“README.md” isn’t a backup from Git.' } });
   });
 
   it('saves a version as a zip file, and plans to remove a file from the history', async () => {

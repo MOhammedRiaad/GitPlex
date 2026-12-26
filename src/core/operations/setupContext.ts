@@ -72,6 +72,7 @@ export async function setupContext(repo: Repository, state: RepoState, request: 
     }
     case 'createTag':
       return { signsTags: (await repo.setting('tag.gpgSign', '--type=bool')) === 'true' };
+    case 'getPullRequest':
     case 'editRemote':
     case 'removeRemote':
       return { remotes: await readRemotes(repo) };

@@ -52,6 +52,7 @@ export function repoState(overrides: Partial<RepoState> = {}): RepoState {
     worktrees: [],
     sparse: false,
     shallow: false,
+    kept: [],
     missingSubmodules: [],
     undo: null,
     redo: null,

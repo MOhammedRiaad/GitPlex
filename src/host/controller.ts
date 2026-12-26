@@ -2,6 +2,7 @@ import { isAbsolute, join, relative } from 'node:path';
 import { GitError } from '../core/git/errors';
 import { readFinishedBranches } from '../core/git/finishedBranches';
 import { archiveName, saveArchive } from '../core/git/archive';
+import { backupName, openBackup, saveBackup } from '../core/git/backup';
 import { readDeletedFiles } from '../core/git/deletedFiles';
 import { readPeople } from '../core/git/people';
 import { hookFile } from '../core/git/hooks';
@@ -48,7 +49,11 @@ export interface Editor {
   /** Asks where to save a zip file. */
   pickArchive(name: string, root: string): Promise<string | undefined>;
   /** Says that something is done, with a way to see the file. */
-  showSaved(path: string): void;
+  showSaved(path: string, note?: string): void;
+  /** Asks where to save a backup. */
+  pickBackupTarget(name: string, root: string): Promise<string | undefined>;
+  /** Lets the user pick a backup, and the folder to create the project in. */
+  pickBackup(): Promise<{ file: string; parent: string } | undefined>;
   /** Lets the user pick a patch on this computer. */
   pickPatch(): Promise<string | undefined>;
   /** Opens a file to edit. */
@@ -87,6 +92,7 @@ const SLOW_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   removeFromHistory: 'Building the history again…',
   bisectRun: 'Running your command on each version…',
   fixLineEndings: 'Fixing line endings…',
+  getPullRequest: 'Getting the pull request…',
 };
 
 function progressTitle(operation: OperationRequest): string | undefined {
@@ -301,13 +307,34 @@ export class Controller {
     const name = await archiveName(repository, oid);
     const target = await this.editor.pickArchive(`${name}.zip`, repository.root);
     if (!target) return;
+    const saved = await this.cancellable('Saving the files…', (signal) => saveArchive(repository, oid, name, target, signal).then(() => true));
+    if (saved) this.editor.showSaved(target);
+  }
+
+  /** Saves every branch and tag in one file. */
+  async saveBackup({ repository } = this.session()): Promise<void> {
+    const target = await this.editor.pickBackupTarget(backupName(repository.name, new Date()), repository.root);
+    if (!target) return;
+    const note = await this.cancellable('Saving the backup…', (signal) => saveBackup(repository, target, signal));
+    if (note !== undefined) this.editor.showSaved(target, note ?? undefined);
+  }
+
+  /** Creates a project from a backup. Works without a repository, because that’s when people need it. */
+  async openBackup(): Promise<void> {
+    const choice = await this.editor.pickBackup();
+    if (!choice) return;
+    const folder = await this.cancellable('Opening the backup…', (signal) => openBackup(this.runner, choice.file, choice.parent, signal));
+    if (folder !== undefined) await this.editor.openFolder(folder);
+  }
+
+  /** Undefined when the user cancelled it. */
+  private async cancellable<T>(title: string, task: (signal: AbortSignal) => Promise<T>): Promise<T | undefined> {
     try {
-      await this.editor.withProgress('Saving the files…', (signal) => saveArchive(repository, oid, name, target, signal));
+      return await this.editor.withProgress(title, task);
     } catch (error) {
-      if (error instanceof GitError && error.kind === 'cancelled') return;
+      if (error instanceof GitError && error.kind === 'cancelled') return undefined;
       throw error;
     }
-    this.editor.showSaved(target);
   }
 
   /** Plans to take a file or folder on disk out of the history of its repository. */
@@ -436,6 +463,8 @@ export class Controller {
       openCompare: (versions) => done(this.editor.openCompare({ root: session().repository.root, ...versions })),
       savePatch: ({ source }) => done(this.savePatch(source, session())),
       saveArchive: ({ commit }) => done(this.saveArchive(commit, session())),
+      saveBackup: () => done(this.saveBackup(session())),
+      openBackup: () => done(this.openBackup()),
       choosePatch: () => done(this.startPatch()),
       openWorktree: ({ path }) => done(this.openWorktree(path)),
       openSetup: () => done(this.editor.openSetup()),

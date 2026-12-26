@@ -41,6 +41,7 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   revertCommits: 'Revert commits',
   removeFromHistory: 'Remove a file from the history',
   renameFile: 'Rename a file',
+  getPullRequest: 'Get a pull request',
   bisectRun: 'Let a command find it',
   combineCommits: 'Combine commits',
   goBack: 'Go back to an earlier version',
@@ -101,6 +102,8 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   fixLineEndings: 'code:whitespace',
   renameFile: 'code:edit',
   setRunnable: 'code:terminal',
+  keepToYourself: 'code:lock',
+  getPullRequest: 'code:git-pull-request',
   cherryPick: 'copy-commit',
   copyCommits: 'copy-commit',
   combineCommits: 'combine-commits',
@@ -315,7 +318,7 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
 
 type Rewriting = Extract<OperationRequest, { along?: boolean }>;
 
-const REWRITING: readonly OperationRequest['type'][] = ['merge', 'rebase', 'changeAuthor', 'addToCommit', 'splitCommit'];
+const REWRITING: readonly OperationRequest['type'][] = ['merge', 'rebase', 'changeAuthor', 'addToCommit', 'splitCommit', 'pull'];
 
 function canTakeAlong(operation: OperationRequest): operation is Rewriting {
   return REWRITING.includes(operation.type);
@@ -362,6 +365,7 @@ function startsEmpty(operation: OperationRequest): boolean {
     case 'changeAuthor':
     case 'renameFile':
     case 'bisectRun':
+    case 'getPullRequest':
       return true;
     case 'removeFromHistory':
       return operation.path === '';
@@ -488,7 +492,7 @@ const canPrefer = (strategy: MergeStrategy) => strategy !== 'rebase' && strategy
 function renderFields(
   operation: OperationRequest,
   expert: boolean,
-  { files = [], commits = [], more = 0, upstreams = [] }: FormLists,
+  { files = [], commits = [], more = 0, upstreams = [], remotes = [] }: FormLists,
   change: (operation: OperationRequest, silent?: boolean) => void,
 ): ReactNode {
   switch (operation.type) {
@@ -566,6 +570,21 @@ function renderFields(
         <>
           <TextField label={`New name for ${operation.path}`} value={operation.to} onChange={(to) => change({ ...operation, to })} />
           <p className="hint">Change the folders in front of it to move it.</p>
+        </>
+      );
+    case 'getPullRequest':
+      return (
+        <>
+          <TextField label="Number or link" value={operation.which} onChange={(which) => change({ ...operation, which })} />
+          <p className="hint">Such as 12, or the address of its page. For merge requests on GitLab too.</p>
+          {remotes.length > 1 && (
+            <Choice
+              label="Where it is"
+              value={operation.remote ?? ''}
+              onChange={(remote) => change({ type: 'getPullRequest', which: operation.which, ...(remote ? { remote } : {}) })}
+              options={[['', 'Let Git UI choose'], ...remotes.map((name) => [name, name] as const)]}
+            />
+          )}
         </>
       );
     case 'addWorktree':

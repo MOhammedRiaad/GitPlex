@@ -1,6 +1,6 @@
 import { branchNameConflict, branchNameProblem } from '../../shared/branchName';
 import { identityProblem, withCoAuthors } from '../../shared/people';
-import type { InProgressKind, MergeStrategy, OperationPlan, OperationRequest, Person, Ref, RepoState } from '../../shared/types';
+import type { InProgressKind, MergeStrategy, OperationPlan, OperationRequest, Person, PullStrategy, Ref, RepoState, StoppedCommit } from '../../shared/types';
 import { isObjectId } from '../git/repository';
 import { findMergeable, findRef, type PlanContext } from './context';
 import { blockedByBisect, planBisectMark, planBisectReset, planBisectRun, planBisectStart } from './planBisect';
@@ -21,6 +21,8 @@ import { planDeleteBranches, planSetUpstream, planUpdateBranch } from './planBra
 import { planCombine } from './planCombine';
 import { planCopyCommits } from './planCopyCommits';
 import { planRemoveFromHistory } from './planPastFile';
+import { planKeepToYourself } from './planKept';
+import { planGetPullRequest } from './planPullRequest';
 import { planRevertCommits } from './planRevertCommits';
 import { planFullHistory } from './planFullHistory';
 import { planGoBack } from './planGoBack';
@@ -128,6 +130,10 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planRenameFile(request, context);
     case 'setRunnable':
       return planSetRunnable(request, context);
+    case 'keepToYourself':
+      return planKeepToYourself(request, context);
+    case 'getPullRequest':
+      return planGetPullRequest(request, context);
     case 'bisectRun':
       return planBisectRun(request, context);
     case 'goBack':
@@ -233,7 +239,7 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
     case 'getFullHistory':
       return planFullHistory(request, context);
     case 'pull':
-      return planPull(request.strategy, context);
+      return planPull(request, context);
     case 'push':
       return planPush(request, context);
     case 'continue':
@@ -286,7 +292,8 @@ function blockedByProgress(request: PlannableRequest, state: RepoState): Planned
   if (!inProgress) return null;
   const allowed = ALLOWED_IN_PROGRESS.includes(request.type);
   const finishesMerge = request.type === 'commit' && inProgress === 'merge' && !request.amend;
-  if (allowed || finishesMerge) return null;
+  const addsOne = request.type === 'commit' && state.editing !== undefined;
+  if (allowed || finishesMerge || addsOne) return null;
   return refuse(`A ${inProgress} is in progress.`, `Finish or abort the ${inProgress} first.`);
 }
 
@@ -441,7 +448,7 @@ function planCommit(
     risk: request.amend || huge.length > 0 ? 'caution' : 'routine',
     warnings: [...(published ? [PUBLISHED_WARNING] : []), ...(huge.length > 0 ? [HUGE] : [])],
     ...(huge.length > 0 ? { files: { heading: 'Files over 50 MB', paths: huge } } : {}),
-    undo: UNDO_YES,
+    undo: state.editing ? { available: true, note: 'Undo takes back the whole rebase, and not only this commit.' } : UNDO_YES,
     confirmLabel: request.amend ? 'Amend commit' : huge.length > 0 ? 'Commit anyway' : 'Commit',
     label: `${request.amend ? 'Amend' : 'Commit'} “${shorten(subject)}”`,
     doneMessage: request.amend ? 'Amended the last commit.' : `Committed “${shorten(subject)}”.`,
@@ -779,14 +786,15 @@ function planFetch(prune: boolean, { state }: PlanContext): Planned {
   });
 }
 
-function planPull(strategy: 'merge' | 'rebase' | 'ff-only', context: PlanContext): Planned {
-  const { state, incoming, outgoing, target, predictedConflicts } = context;
+function planPull({ strategy, along }: { strategy: PullStrategy; along?: boolean }, context: PlanContext): Planned {
+  const { state, incoming, outgoing, target, predictedConflicts, hasMerges } = context;
   if (!state.head.branch) return refuse('You’re not on a branch.', 'Switch to a branch first.');
   if (!state.head.upstream) {
     return refuse('This branch isn’t linked to a remote branch yet.', 'Push it once to create the link.');
   }
   if (!target) return refuse(`The remote branch “${state.head.upstream}” no longer exists.`);
-  const flag = { merge: '--no-rebase', rebase: '--rebase', 'ff-only': '--ff-only' }[strategy];
+  // Without that, Git leaves out merges and puts their commits in one line.
+  const flag = { merge: '--no-rebase', rebase: hasMerges ? '--rebase=merges' : '--rebase', 'ff-only': '--ff-only' }[strategy];
   const explanation = {
     merge: 'Downloads new commits and merges them into your branch.',
     rebase: 'Downloads new commits, then replays your own commits on top of them.',
@@ -795,10 +803,13 @@ function planPull(strategy: 'merge' | 'rebase' | 'ff-only', context: PlanContext
   const rewrites = strategy === 'rebase' && outgoing.total > 0;
   const notice = conflictNotice(predictedConflicts);
   const { replaced = 0, behind } = state.head;
+  const stack = readStack(context, rewrites ? context.moving : new Set(), along);
+  // Pulling has no option for this, only a setting.
+  const others = stack.stacked.length === 0 ? [] : ['-c', `rebase.updateRefs=${along ?? false}`];
   return accept({
     title: 'Pull',
     summary: `Gets new commits from “${state.head.upstream}” and combines them with yours.`,
-    steps: [step(['pull', flag, ...(strategy === 'merge' ? ['--no-edit'] : [])], explanation)],
+    steps: [step([...others, 'pull', flag, ...(strategy === 'merge' ? ['--no-edit'] : [])], explanation)],
     risk: replaced > 0 ? 'caution' : notice.risk,
     warnings: [
       ...(replaced === 0
@@ -808,7 +819,9 @@ function planPull(strategy: 'merge' | 'rebase' | 'ff-only', context: PlanContext
           : [`This branch had ${behind === 1 ? 'this commit' : 'these commits'} before you changed its history. Pulling brings ${behind === 1 ? 'it' : 'them'} back. To replace ${behind === 1 ? 'it' : 'them'} on the remote, force push instead.`]),
       ...notice.warnings,
       ...(rewrites ? [`Your ${countCommits(outgoing.total)} not yet pushed will get new IDs.`] : []),
+      ...stack.warnings,
     ],
+    stacked: stack.stacked,
     ...(notice.files ? { files: notice.files } : {}),
     ...(incoming.total > 0 ? { commits: { heading: 'New on the remote at the last fetch', ...incoming } } : {}),
     undo: UNDO_YES,
@@ -921,6 +934,7 @@ function planContinue({ state }: PlanContext): Planned {
       'Resolve and stage them first.',
     );
   }
+  if (state.editing) return planContinueEditing(state.editing, state);
   const changed = [...state.staged, ...state.unstaged].some((file) => file.kind !== 'untracked');
   if (!changed && (kind === 'cherry-pick' || kind === 'revert')) {
     return refuse('With these choices, there’s nothing left to commit.', 'Skip this commit instead.');
@@ -942,12 +956,40 @@ function planContinue({ state }: PlanContext): Planned {
   });
 }
 
+/** Git adds what’s staged to the commit by itself, and doesn’t go on while there are other changes. */
+function planContinueEditing({ subject, moved }: StoppedCommit, state: RepoState): Planned {
+  const edited = state.unstaged.filter((file) => file.kind !== 'untracked');
+  const hasStaged = state.staged.length > 0;
+  if (moved && (hasStaged || edited.length > 0)) {
+    return refuse('You have changes that aren’t in a commit.', 'Commit or discard them, then continue.');
+  }
+  if (hasStaged && edited.length > 0) {
+    return refuse('Some of your changes are staged, and some aren’t.', 'Stage the others too, or discard them.');
+  }
+  const changes = hasStaged || edited.length > 0;
+  const name = `“${shorten(subject || '(no message)')}”`;
+  return accept({
+    title: 'Continue the rebase',
+    summary: changes ? `Adds your changes to ${name}, and builds the newer commits again on top.` : `Leaves ${name} as it is now, and builds the newer commits again.`,
+    steps: [
+      ...(edited.length > 0 ? [step(['add', '--update'], 'Stages your changes to files that Git tracks.')] : []),
+      step(['rebase', '--continue'], changes ? 'Puts the changes into the commit, and carries on.' : 'Carries on with the rebase.'),
+    ],
+    risk: 'routine',
+    undo: UNDO_YES,
+    confirmLabel: 'Continue',
+    label: 'Finish rebase',
+    doneMessage: 'Rewrote your commits.',
+    state,
+  });
+}
+
 function planAbort({ state }: PlanContext): Planned {
   const kind: InProgressKind | null = state.inProgress;
   if (!kind) return refuse('There’s nothing to abort.');
   return accept({
     title: `Abort the ${kind}`,
-    summary: `Goes back to how things were before the ${kind} started. Conflicts you already resolved are thrown away.`,
+    summary: `Goes back to how things were before the ${kind} started. ${state.editing ? 'Changes you made in the meantime' : 'Conflicts you already resolved'} are thrown away.`,
     steps: [step([kind, '--abort'], `Stops the ${kind} and restores your branch.`)],
     risk: 'caution',
     undo: { available: false, note: `To try again, start the ${kind} again.` },

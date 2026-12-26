@@ -143,6 +143,12 @@ export interface ConflictSides {
   step?: { current: number; total: number };
 }
 
+export interface StoppedCommit {
+  subject: string;
+  /** Someone made another commit since. Then changes need one too, because they don’t go into this one anymore. */
+  moved: boolean;
+}
+
 export interface BisectState {
   /** Where the search started: a branch name, or a commit ID when there was no branch. */
   start: string;
@@ -454,6 +460,8 @@ export interface RepoState {
   inProgress: InProgressKind | null;
   /** Set while something is in progress or files have conflicts. */
   sides: ConflictSides | null;
+  /** Set while a rebase waits at a commit, so that the user can change it. */
+  editing?: StoppedCommit;
   /** Newest first. */
   stashes: Stash[];
   /** Set while looking for the commit that broke something. */
@@ -464,6 +472,8 @@ export interface RepoState {
   sparse: boolean;
   /** Older commits weren’t downloaded, which Git calls a shallow clone. */
   shallow: boolean;
+  /** Files with changes that Git leaves alone, because the user keeps them to themselves. */
+  kept: readonly string[];
   /** Folders of submodules that weren’t downloaded yet. */
   missingSubmodules: string[];
   undo: UndoEntry | null;
@@ -490,7 +500,8 @@ export interface Recovery {
   lost: CommitSummary[];
 }
 
-export type RebaseAction = 'pick' | 'reword' | 'squash' | 'fixup' | 'drop';
+/** `edit` stops there, so that the user can change the files. */
+export type RebaseAction = 'pick' | 'reword' | 'edit' | 'squash' | 'fixup' | 'drop';
 
 export interface RebaseItem {
   commit: string;
@@ -566,6 +577,8 @@ export type OperationRequest =
   | { type: 'renameFile'; path: string; to: string }
   /** Whether a file can run as a program. */
   | { type: 'setRunnable'; path: string; runnable: boolean }
+  /** Leaves changes to a tracked file out of commits, or lists them again. */
+  | { type: 'keepToYourself'; path: string; keep: boolean }
   /** Gets files as they are in another commit. */
   | { type: 'takeVersion'; commit: string; paths: string[] }
   /** `untracked` includes new files. With `paths`, only those files, whether they’re new or not. */
@@ -630,7 +643,9 @@ export type OperationRequest =
   | { type: 'fetch'; prune: boolean }
   /** For a shallow clone. With `branches`, also asks for branches that the clone left out. */
   | { type: 'getFullHistory'; branches: boolean }
-  | { type: 'pull'; strategy: PullStrategy }
+  | { type: 'pull'; strategy: PullStrategy; along?: boolean }
+  /** `which` is a number or a link, as someone typed it. */
+  | { type: 'getPullRequest'; which: string; remote?: string }
   /** With `upTo`, newer commits stay on this computer. */
   | { type: 'push'; force: boolean; remote?: string; upTo?: string }
   | { type: 'continue' }

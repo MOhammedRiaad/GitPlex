@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from 'react';
+import { Component, type ReactNode, useState } from 'react';
 import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, ViewState } from '../../src/shared/protocol';
 import { Blame } from './components/Blame';
 import { Compare } from './components/Compare';
@@ -68,6 +68,7 @@ export function App({ view, target = null }: { view: ViewKind; target?: Target |
 
 function NotReady({ state }: { state: Exclude<ViewState, { status: 'ready' }> }) {
   const client = useClient();
+  const [problem, setProblem] = useState<string | null>(null);
   switch (state.status) {
     case 'loading':
       return <p className="empty">Looking for a repository…</p>;
@@ -99,6 +100,17 @@ function NotReady({ state }: { state: Exclude<ViewState, { status: 'ready' }> })
           <button type="button" className="secondary wide" onClick={() => void client.request('cloneRepository', {})}>
             Clone a repository
           </button>
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setProblem(null);
+              client.request('openBackup', {}).catch((error: Error) => setProblem(error.message));
+            }}
+          >
+            Open a backup
+          </button>
+          {problem && <p role="alert">{problem}</p>}
         </main>
       );
   }

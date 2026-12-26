@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from 'react';
 import { formatCommand } from '../../../src/shared/quote';
 import type { DiffSide } from '../../../src/shared/protocol';
-import type { FileChange, LineSide, Mode, Person, RepoState } from '../../../src/shared/types';
+import type { FileChange, LineSide, Mode, Person, RepoState, StoppedCommit } from '../../../src/shared/types';
 import { ignoreChoices } from '../../../src/shared/ignoreChoices';
 import { describeSync, plural } from '../lib/format';
 import { useClient } from '../lib/host';
@@ -26,13 +26,14 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
       <Header repo={repo} repositoryCount={repositoryCount} beginner={beginner} />
       {repo.inProgress && <InProgress repo={repo} />}
       <Bisect repo={repo} beginner={beginner} />
-      {/* Only a merge ends with a commit of your own. The others have their own button to finish. */}
-      {(repo.inProgress === null || repo.inProgress === 'merge') && !repo.bisect && (
+      {/* A merge ends with a commit of your own, and a rebase can stop for more. The others have their own button to finish. */}
+      {(repo.inProgress === null || repo.inProgress === 'merge' || repo.editing) && !repo.bisect && (
         <CommitBox repo={repo} beginner={beginner} />
       )}
       <Missing repo={repo} />
       <Conflicts repo={repo} beginner={beginner} />
       <Changes repo={repo} beginner={beginner} />
+      <Kept repo={repo} beginner={beginner} />
       <Stashes repo={repo} beginner={beginner} />
       <Branches repo={repo} expert={!beginner} />
       <Tags repo={repo} />
@@ -73,7 +74,8 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
       </div>
       <SyncTrack head={head} hasRemote={hasRemote} />
       {/* The search explains where you are. */}
-      {!repo.bisect && (
+      {/* A rebase leaves the branch for a while, and says so itself. */}
+      {!repo.bisect && !(repo.inProgress === 'rebase' && head.branch === null) && (
         <p className="hint">{head.oid ? describeSync(head, hasRemote) : 'No commits yet. Stage some files to make the first one.'}</p>
       )}
       {!hasRemote && head.oid && !repo.bisect && (
@@ -213,12 +215,65 @@ function PatchLink() {
   );
 }
 
+/** While a rebase waits for changes to a commit. */
+function Editing({ repo, editing }: { repo: RepoState; editing: StoppedCommit }) {
+  const { start, busy } = useOperations();
+  const step = repo.sides?.step;
+  return (
+    <section className="banner" aria-label="Changing a commit">
+      <p>
+        <strong>
+          <Icon name="code:debug-pause" /> Stopped at “{editing.subject || '(no message)'}”.
+        </strong>{' '}
+        {step && step.total > 1 && `That’s commit ${step.current} of ${step.total}. `}
+        {editing.moved
+          ? 'You made another commit since. Commit your other changes too, then continue.'
+          : 'Change your files now. When you continue, the changes go into this commit. Stage new files first.'}
+      </p>
+      <div className="button-row">
+        <button type="button" className="primary" disabled={busy} onClick={() => void start({ type: 'continue' })}>
+          Continue
+        </button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'abort' })}>
+          Abort rebase
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Files whose changes stay out of commits. Git doesn’t list them, so nothing else would remind anyone. */
+function Kept({ repo: { kept }, beginner }: { repo: RepoState; beginner: boolean }) {
+  const client = useClient();
+  const { start, busy } = useOperations();
+  if (kept.length === 0) return null;
+  return (
+    <Group title="Kept to yourself" count={kept.length} hint={beginner && 'Git leaves your changes to these files alone. They stay on this computer.'}>
+      <FileList
+        label="Files kept to yourself"
+        files={kept.map((path) => ({ path, kind: 'modified' }))}
+        onOpen={({ path }) => void client.request('openDiff', { path, side: 'unstaged' })}
+        actions={[
+          {
+            icon: 'code:unlock',
+            verb: 'Show your changes to',
+            ending: 'again',
+            run: ({ path }) => void start({ type: 'keepToYourself', path, keep: false }),
+          },
+        ]}
+        disabled={busy}
+      />
+    </Group>
+  );
+}
+
 function InProgress({ repo }: { repo: RepoState }) {
   const { start, busy } = useOperations();
   const left = repo.conflicted.length;
   const { inProgress, sides } = repo;
   const step = sides?.step;
   const more = step !== undefined && step.current < step.total;
+  if (repo.editing) return <Editing repo={repo} editing={repo.editing} />;
   return (
     <section className="banner" aria-label={`${repo.inProgress} in progress`}>
       <p>
@@ -261,7 +316,7 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
   const [coAuthors, setCoAuthors] = useState<Person[]>([]);
   const skipping = skipHooks && !beginner;
 
-  const canAmend = !beginner && repo.head.oid !== null && repo.inProgress === null;
+  const canAmend = !beginner && repo.head.oid !== null && (repo.inProgress === null || repo.editing !== undefined);
   const amending = amend && canAmend;
   const all = repo.staged.length === 0 && repo.unstaged.length > 0 && !amending;
   const hasChanges = repo.staged.length > 0 || repo.unstaged.length > 0 || amending;
@@ -293,6 +348,7 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
   ];
   return (
     <section aria-label="Commit">
+      {repo.editing && <p className="hint">To add a separate commit after this one, commit here before you continue.</p>}
       <label htmlFor="commit-message">Commit message</label>
       <textarea
         id="commit-message"
@@ -380,6 +436,14 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
     run: ({ path }) => void start({ type: 'ignore', path, pattern: ignoreChoices(path)[0]?.pattern ?? '', shared: true }),
     applies: (file) => file.kind === 'untracked' && file.path !== '.gitignore',
   };
+  const inStaged = new Set(paths(staged));
+  const keep: FileAction = {
+    icon: 'code:lock',
+    verb: 'Keep changes to',
+    ending: 'to yourself',
+    run: ({ path }) => void start({ type: 'keepToYourself', path, keep: true }),
+    applies: (file) => file.kind === 'modified' && !file.submodule && !inStaged.has(file.path) && !repo.sparse && !repo.inProgress && !repo.bisect,
+  };
 
   if (staged.length + unstaged.length === 0) {
     if (conflicted.length > 0) return null;
@@ -450,7 +514,7 @@ function Changes({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
             label="Files not staged"
             files={unstaged}
             onOpen={openFrom('unstaged')}
-            actions={[chooseLines('unstaged'), ignore, discard, stage]}
+            actions={[chooseLines('unstaged'), ignore, keep, discard, stage]}
             disabled={busy}
           />
         </Group>

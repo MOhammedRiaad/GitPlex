@@ -31,6 +31,7 @@ import { GitError } from '../git/errors';
 import { readConflict, toConflictFile } from '../git/conflictFile';
 import { readCommitPatch, readPatch, toFileDiff } from '../git/filePatch';
 import type { Repository } from '../git/repository';
+import { describeKept } from '../git/kept';
 import { changeHook, readHooks } from '../git/hooks';
 import { missingSubmodules } from '../git/submodules';
 import { ABSENT, diffTrees, SUBMODULE } from '../git/trees';
@@ -114,7 +115,7 @@ export class OperationService {
   }
 
   async state(): Promise<RepoState> {
-    const [status, refs, remotes, inProgress, stashes, bisect, worktrees, sparse, shallow, missing, points] = await Promise.all([
+    const [status, refs, remotes, inProgress, stashes, bisect, worktrees, sparse, shallow, missing, points, kept, stopped] = await Promise.all([
       this.repo.status(),
       this.repo.refs(),
       this.repo.remotes(),
@@ -127,6 +128,8 @@ export class OperationService {
       // In the middle of a merge, the list of them can have conflict markers in it.
       missingSubmodules(this.repo).catch(() => []),
       this.points.list(),
+      this.repo.kept(),
+      this.repo.stoppedAt(),
     ]);
     // Only a hint, so never fail because of it.
     const replaced = await this.repo.replaced(status.head, refs).catch(() => 0);
@@ -139,11 +142,13 @@ export class OperationService {
       remotes,
       inProgress,
       sides: inProgress || status.conflicted.length > 0 ? await this.sides(inProgress, status.head.branch, refs) : null,
+      ...(inProgress === 'rebase' && stopped ? { editing: { subject: (await this.repo.find(stopped))?.subject ?? '', moved: status.head.oid !== stopped } } : {}),
       stashes: stashes.map(({ oid, name, branch, date }) => ({ oid, name, branch, date })),
       bisect,
       worktrees,
       sparse,
       shallow,
+      kept,
       missingSubmodules: missing,
       undo: toUndoEntry(nextUndo(points)),
       redo: toUndoEntry(nextRedo(points)),
@@ -371,7 +376,12 @@ export class OperationService {
       const reason = request.type.startsWith('revert') ? 'These changes are already gone' : 'You already have these changes';
       return { status: 'done', message: `${reason}, so nothing is different.`, undoable };
     }
-    if (failure === null) return { status: 'done', message, undoable };
+    if (failure === null) {
+      const stopped = ['rebase', 'continue', 'skip'].includes(request.type) ? await this.repo.stoppedAt() : null;
+      if (!stopped) return { status: 'done', message, undoable };
+      const subject = shorten((await this.repo.find(stopped))?.subject || '(no message)');
+      return { status: 'done', message: `Stopped at “${subject}”. Change your files, then continue in the sidebar.`, undoable: false };
+    }
 
     const [{ conflicted }, inProgress] = await Promise.all([this.repo.status(), this.repo.inProgress()]);
     // Squash merges and stashes can conflict too, but Git doesn’t count them as in progress.
@@ -384,7 +394,7 @@ export class OperationService {
     }
     return (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeEmptyHalf(request, failure) ??
       describeAdding(request, failure) ?? describePatch(request, failure) ??
-      describeUpdating(request, failure) ?? describeCheck(failure) ?? describeFailure(failure);
+      describeUpdating(request, failure) ?? describePullRequest(request, failure) ?? (await this.stoppedByKept(failure)) ?? describeCheck(failure) ?? describeFailure(failure);
   }
 
   /**
@@ -458,6 +468,15 @@ export class OperationService {
       details: error.stderr,
       ...(output ? { output } : {}),
     };
+  }
+
+  /** Git says that there are changes in the way, but nobody sees any. */
+  private async stoppedByKept(error: unknown): Promise<OperationResult | null> {
+    if (!(error instanceof GitError) || error.kind !== 'would-overwrite') return null;
+    const paths = (await this.repo.kept()).filter((path) => error.stderr.includes(path));
+    if (paths.length === 0) return null;
+    const { problem, suggestion } = describeKept(paths);
+    return failed(`${problem} So Git stopped.`, suggestion, error.stderr);
   }
 
   private async environment(request: OperationRequest, operation: PlannedOperation): Promise<Record<string, string>> {
@@ -676,6 +695,24 @@ function describePatch(request: OperationRequest, error: unknown): OperationResu
 function describeUpdating(request: OperationRequest, error: unknown): OperationResult | null {
   if (request.type !== 'updateBranch' || !(error instanceof GitError) || error.kind !== 'non-fast-forward') return null;
   return failed(`“${request.branch}” has commits that the remote doesn’t, so it can’t just move forward.`, 'Switch to it, then pull to combine them.', error.stderr);
+}
+
+/** Git’s own words are about names that nobody typed. */
+function describePullRequest(request: OperationRequest, error: unknown): OperationResult | null {
+  if (request.type !== 'getPullRequest' || !(error instanceof GitError)) return null;
+  if (/couldn't find remote ref/i.test(error.stderr)) {
+    return failed(
+      'The remote has nothing with that number.',
+      /^https?:/i.test(request.which.trim()) ? 'Check the link. The server may also not offer this to Git.' : 'Check the number, or paste the whole link, which also says what kind of server it is.',
+      error.stderr,
+    );
+  }
+  if (error.kind !== 'non-fast-forward' && error.kind !== 'diverged') return null;
+  return failed(
+    'Your branch for it has other commits than there are now. Its author may have changed them, or you added some.',
+    'Rename or delete that branch, then get it again.',
+    error.stderr,
+  );
 }
 
 /** The search goes on from there, so say what to do about this version. */

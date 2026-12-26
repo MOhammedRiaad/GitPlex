@@ -25,6 +25,7 @@ describe('describeGitFailure', () => {
     ['checked-out-elsewhere', "fatal: 'x' is already used by worktree at '/y'"],
     ['remote-missing', "fatal: Needed a single revision\nUnable to find current origin/master revision in submodule path 'libs/library'"],
     ['would-overwrite', 'error: cannot initialize sparse-checkout: You have unstaged changes.'],
+    ['would-overwrite', 'error: cannot disable sparse-checkout: You have unstaged changes.'],
     ['nothing-to-commit', 'nothing to commit, working tree clean'],
     ['hook', 'husky - pre-commit script failed (code 1)'],
     ['unsafe-directory', "fatal: detected dubious ownership in repository at '/x'"],

@@ -124,11 +124,37 @@ export class VsCodeEditor implements Editor {
     return target?.fsPath;
   }
 
-  showSaved(path: string): void {
+  showSaved(path: string, note?: string): void {
     const show = 'Show in Folder';
-    void vscode.window.showInformationMessage(`Saved ${basename(path)}.`, show).then((choice) => {
+    void vscode.window.showInformationMessage(`Saved ${basename(path)}.${note ? ` ${note}` : ''}`, show).then((choice) => {
       if (choice === show) void vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(path));
     });
+  }
+
+  async pickBackupTarget(name: string, root: string): Promise<string | undefined> {
+    const target = await vscode.window.showSaveDialog({
+      title: 'Save a backup',
+      defaultUri: vscode.Uri.joinPath(vscode.Uri.file(root), '..', name),
+      filters: { Backups: ['bundle'] },
+    });
+    return target?.fsPath;
+  }
+
+  async pickBackup(): Promise<{ file: string; parent: string } | undefined> {
+    const files = await vscode.window.showOpenDialog({
+      title: 'Choose a backup',
+      openLabel: 'Use this backup',
+      filters: { Backups: ['bundle'], 'All files': ['*'] },
+    });
+    if (!files?.[0]) return undefined;
+    const parents = await vscode.window.showOpenDialog({
+      title: 'Where to create the project',
+      openLabel: 'Create it here',
+      canSelectFiles: false,
+      canSelectFolders: true,
+      defaultUri: vscode.Uri.joinPath(files[0], '..'),
+    });
+    return parents?.[0] ? { file: files[0].fsPath, parent: parents[0].fsPath } : undefined;
   }
 
   async pickPatch(): Promise<string | undefined> {

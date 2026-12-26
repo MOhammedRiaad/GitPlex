@@ -17,14 +17,18 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Compare branches.** See which commits and files one branch, tag or commit has that another one doesn't, as in a pull request. Get a single file from there without merging.
 - **Put changes aside.** Stash everything or only the files you choose, bring them back later, and undo either step, even after deleting a stash. Look inside a stash, get a single file out of it, or bring it back on a new branch when it doesn't fit anymore.
 - **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones. Split a commit that has too much in it, by file or by line, or copy one from another branch.
+- **Change an older commit.** Git UI stops at the commit you choose. Change its files, try them out, and continue. Git then puts the newer commits back on top.
 - **Combine commits.** Turn a commit and everything after it into one, even across merges. Your files don't change, so nothing can conflict.
 - **Go back to an earlier version.** Make your files the same as in any older commit, with a new commit. The history stays, so it's safe on shared branches.
 - **Take back several commits.** Revert everything since a commit, or only the ones you choose. One undo covers them all.
 - **Committed a password or a huge file?** Remove it from every commit, branch and tag, as if it had never been there. Your copy stays on your computer. The preview says what to do if others already have it.
 - **Worked on it together?** Name the others when you commit. GitHub then shows them as co-authors.
 - **Share a version as a zip file.** Save the files of any commit, without the history.
+- **Back up a project.** Save all branches and tags with their history in one file. Open it on any computer to get the project back.
 - **Fix an older commit.** Forgot something? Stage it and add it to the commit it belongs to. Git UI suggests the one that touched the same lines.
 - **Leave files out.** Tell Git to ignore a file, a kind of file or a folder. If a file with a password was committed by mistake, stop tracking it without deleting it from your computer.
+- **Keep changes to yourself.** Changed a shared file only for your computer, such as its settings? Git UI leaves those changes out of your commits and keeps them in place, and stops actions that would overwrite them.
+- **Try a pull request.** Enter its number or paste its link to get it as a branch. It works with GitHub, GitLab, Gitea, Bitbucket Server and Azure DevOps.
 - **Copy work between branches.** Compare two branches, then choose which commits to copy to yours. They become one action to undo, even if you had to settle conflicts on the way.
 - **Clean up branches.** Git UI lists the ones that are merged, or that were deleted on the remote, and says which still have commits that exist nowhere else. Delete them all at once.
 - **Keep other branches up to date.** Get the newest commits for a branch without switching to it. In expert mode, you can also choose which remote branch it belongs to.
@@ -32,7 +36,7 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Committed on the wrong branch?** Move your latest commits to a new branch in one step. Your files stay as they are.
 - **Send work without a server.** Save commits or staged changes as a patch file, and apply one that you got. Commits keep their messages and authors.
 - **Move your work onto another branch.** Put your commits on top of a branch (rebase), or move a branch to an earlier commit and choose what happens to the changes (reset).
-- **Build on your own work.** When you change commits that other branches are built on, take those branches along with one checkbox (stacked branches). It needs Git 2.38 or newer.
+- **Build on your own work.** When you change commits that other branches are built on, take those branches along with one checkbox (stacked branches). That also works when you pull with a rebase. It needs Git 2.38 or newer.
 - **Keep some commits to yourself.** Push everything up to a commit you choose. Newer ones stay on your computer.
 - **Every line shows as changed?** That's often because Windows ends lines in another way than Mac and Linux. Store them the same way for everyone, with one action.
 - **Rename files so that Git notices.** That includes changes of only upper and lower case, which Windows and Mac often miss. You can also mark a script as a program, even on Windows, so that Mac and Linux can run it.
@@ -67,6 +71,8 @@ You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for mer
 - **Branches and tags deleted on a remote.** The preview warns you if a branch has commits that are nowhere else.
 - **A password that others have seen.** You can remove it from your history, but not from theirs. Change it first. So that you can undo the removal, Git UI also keeps the old commits on your computer, until 50 newer actions have replaced that restore point and Git has tidied up.
 - **Ignored files.** Restore points leave out files that `.gitignore` excludes. If you delete them to free up space, they're gone. When another branch or commit would replace one, such as a file with your own settings, Git UI warns you and keeps your copy in the restore point. It can't know that for commits that only arrive during a pull, so fetch first if you have such files.
+- **Backups.** A backup is a file outside your project, so delete it yourself if you don't need it. It doesn't have stashes, uncommitted changes or restore points. Git UI tells you when it leaves something out.
+- **Files you keep to yourself.** Undo doesn't touch them. If it would have to, it stops and names them, so that you can show their changes again first.
 - **Large new files.** Untracked files over 10 MB are left out. Git UI warns you before discarding one, and you can change the limit.
 - **Removing a folder.** Its branch stays, but its undo history and any ignored files in it are gone. The preview lists those files first, and Git UI never removes a folder with changes you haven't committed.
 - **Other repositories inside this one.** Undo brings back which version your project uses, not files or commits inside the other repository.
@@ -87,7 +93,7 @@ Restore points are stored inside your repository under `refs/worktree/git-ui/`. 
 
 ## Privacy
 
-Git UI has no telemetry. It runs the Git on your computer, and only uses the network when you fetch, pull, push, clone, delete something on a remote, or download other repositories or large files. Passwords inside remote addresses are hidden in the interface and in the log.
+Git UI has no telemetry. It runs the Git on your computer, and only uses the network when you fetch, pull, push, get a pull request, clone, delete something on a remote, or download other repositories or large files. Passwords inside remote addresses are hidden in the interface and in the log.
 
 ## Development
 
