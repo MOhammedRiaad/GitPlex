@@ -100,6 +100,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
       await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
       await withFile(uri, (path) => controller.startRemoving(path));
     }),
+    command('renameFile', (uri?: vscode.Uri) =>
+      withFile(uri, async (path) => {
+        await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
+        await controller.startRenaming(path);
+      }),
+    ),
+    command('setRunnable', (uri?: vscode.Uri) =>
+      withFile(uri, async (path) => {
+        await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
+        await controller.startMarking(path);
+      }),
+    ),
+    command('fixLineEndings', () => startInSidebar({ type: 'fixLineEndings' })),
     command('saveArchive', () => controller.saveArchive().catch((error: Error) => vscode.window.showInformationMessage(error.message))),
     command('applyPatch', async (uri?: vscode.Uri) => {
       if (uri && uri.scheme !== 'file') {

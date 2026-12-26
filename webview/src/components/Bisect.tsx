@@ -62,6 +62,17 @@ function Question({ bisect, beginner }: { bisect: BisectState; beginner: boolean
           ? `${plural(suspects, 'commit')} could be the cause. About ${plural(checksLeft, 'more check')}.`
           : 'Git needs one version that works and one that’s broken before it can search.'}
       </p>
+      {suspects > 0 && (
+        <button
+          type="button"
+          className="link"
+          title="Runs a command on each version, such as your tests, and answers for you"
+          disabled={busy}
+          onClick={() => void start({ type: 'bisectRun', command: '' })}
+        >
+          Let a command answer
+        </button>
+      )}
     </>
   );
 }

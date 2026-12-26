@@ -39,6 +39,8 @@ const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
   'copyCommits',
   'revertCommits',
   'removeFromHistory',
+  'renameFile',
+  'bisectRun',
   'combineCommits',
   'goBack',
   'changeAuthor',

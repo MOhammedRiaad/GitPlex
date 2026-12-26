@@ -377,6 +377,46 @@ const tests = {
     if (dirty) git('stash', 'pop', '--quiet');
   },
 
+  async 'names files, fixes line endings, and searches with a command'({ controller, ask }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    const dirty = git('status', '--porcelain') !== '';
+    if (dirty) git('stash', 'push', '--quiet', '--include-untracked');
+    writeFileSync(join(root, 'start.sh'), 'echo hi\n');
+    git('add', 'start.sh');
+    git('commit', '--quiet', '-m', 'Add a script');
+
+    const handed = [];
+    controller.requestOperation = (operation) => handed.push(operation);
+    try {
+      await vscode.commands.executeCommand('gitUi.renameFile', vscode.Uri.file(join(root, 'start.sh')));
+      await vscode.commands.executeCommand('gitUi.setRunnable', vscode.Uri.file(join(root, 'start.sh')));
+      await vscode.commands.executeCommand('gitUi.fixLineEndings');
+    } finally {
+      delete controller.requestOperation;
+    }
+    assert.deepEqual(handed, [
+      { type: 'renameFile', path: 'start.sh', to: 'start.sh' },
+      { type: 'setRunnable', path: 'start.sh', runnable: true },
+      { type: 'fixLineEndings' },
+    ]);
+    await performWith(ask, { type: 'renameFile', path: 'start.sh', to: 'Start.sh' });
+    await performWith(ask, { type: 'setRunnable', path: 'Start.sh', runnable: true });
+    assert.match(git('ls-files', '--stage', 'Start.sh'), /^100755 /);
+    await performWith(ask, { type: 'commit', message: 'Rename it', amend: false, all: false });
+    await performWith(ask, { type: 'fixLineEndings' });
+    assert.equal(git('show', ':.gitattributes').split('\n')[0], '* text=auto');
+    await performWith(ask, { type: 'undo' });
+
+    await performWith(ask, { type: 'bisectStart', good: start });
+    await performWith(ask, { type: 'bisectRun', command: 'test ! -e start.sh && test ! -e Start.sh' });
+    const state = await ask('getState', {});
+    assert.equal(state.repo.bisect.result[0].subject, 'Add a script');
+    await performWith(ask, { type: 'bisectReset' });
+    git('reset', '--quiet', '--hard', start);
+    if (dirty) git('stash', 'pop', '--quiet');
+  },
+
   async 'opens the getting started guide'({ extension }) {
     assert.equal(extension.packageJSON.contributes.walkthroughs[0].id, 'start');
     await vscode.commands.executeCommand('gitUi.openGuide');

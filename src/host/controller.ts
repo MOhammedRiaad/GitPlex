@@ -6,6 +6,7 @@ import { readDeletedFiles } from '../core/git/deletedFiles';
 import { readPeople } from '../core/git/people';
 import { hookFile } from '../core/git/hooks';
 import { Repository } from '../core/git/repository';
+import { isRunnable } from '../core/git/renaming';
 import type { GitRunner } from '../core/git/runner';
 import { readComparison } from '../core/git/compare';
 import { readOlderCommits } from '../core/git/olderCommits';
@@ -84,6 +85,8 @@ const SLOW_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   deleteRemoteBranch: 'Deleting the branch on the remote…',
   optimize: 'Tidying up the history…',
   removeFromHistory: 'Building the history again…',
+  bisectRun: 'Running your command on each version…',
+  fixLineEndings: 'Fixing line endings…',
 };
 
 function progressTitle(operation: OperationRequest): string | undefined {
@@ -310,6 +313,17 @@ export class Controller {
   /** Plans to take a file or folder on disk out of the history of its repository. */
   async startRemoving(path: string): Promise<void> {
     this.requestOperation({ type: 'removeFromHistory', path: await this.fileInRepository(path), ignore: true });
+  }
+
+  async startRenaming(path: string): Promise<void> {
+    const file = await this.fileInRepository(path);
+    this.requestOperation({ type: 'renameFile', path: file, to: file });
+  }
+
+  /** Marks a file as a program, or takes the mark away. */
+  async startMarking(path: string): Promise<void> {
+    const file = await this.fileInRepository(path);
+    this.requestOperation({ type: 'setRunnable', path: file, runnable: !(await isRunnable(this.session().repository, file)) });
   }
 
   /** Switches to the repository that a file belongs to. Returns the path Git uses for the file. */

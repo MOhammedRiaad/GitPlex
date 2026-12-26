@@ -17,7 +17,7 @@ import { useOperations } from '../lib/operations';
 import { useLoaded } from '../lib/useLoaded';
 import { FolderPicker } from './FolderPicker';
 import { Icon, IconButton, type IconName } from './Icon';
-import { Preferences, Remotes, Space, Who } from './SetupBasics';
+import { LineEndings, Preferences, Remotes, Space, Who } from './SetupBasics';
 
 /** A tab for what you set up once, and not with every commit. */
 export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
@@ -79,6 +79,14 @@ export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
             {(largeFiles) => <Large largeFiles={largeFiles} />}
           </Part>
           <Part
+            icon="code:whitespace"
+            title="Line endings"
+            about="Windows ends lines in another way than Mac and Linux. Store them the same way for everyone on this project."
+            section={NOTHING_TO_READ}
+          >
+            {() => <LineEndings />}
+          </Part>
+          <Part
             icon="code:checklist"
             title="Checks"
             about="Run your tests or another command by itself, for example before each commit. Git calls these hooks."
@@ -115,6 +123,8 @@ export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
     </main>
   );
 }
+
+const NOTHING_TO_READ: Section<null> = { ok: true, value: null };
 
 function Part<T>({
   icon,

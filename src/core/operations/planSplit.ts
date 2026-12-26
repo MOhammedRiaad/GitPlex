@@ -4,7 +4,6 @@ import { MAX_REBASE, type PlanContext } from './context';
 import { UNSTAGE_LINES } from './planLines';
 import {
   accept,
-  leftBehind,
   hasTrackedChanges,
   outsideFlag,
   type Planned,
@@ -17,6 +16,7 @@ import {
   UNDO_YES,
   withPaths,
 } from './planning';
+import { readStack, toRun, toShow, withBranches } from './stacked';
 
 /**
  * Makes two commits out of one. The newer commits get built again on top. No file changes on the way:
@@ -69,6 +69,16 @@ export function planSplit(request: Extract<OperationRequest, { type: 'splitCommi
   const parted = left.map(({ file }) => file.path);
   const patch = left.map((part) => part.patch).join('');
   const parent = target.parents[0];
+  const order = [target, ...range].map((commit) => commit.oid);
+  const stack = readStack(context, new Set(order), request.along);
+  const lines = withBranches(
+    [target, ...range].map((commit, index) => {
+      const action = index === 0 ? 'edit' : 'pick';
+      return { run: `${action} ${commit.oid}`, show: `${action} ${commit.oid.slice(0, 7)} ${commit.subject}`, commit: commit.oid };
+    }),
+    stack.moving,
+    order,
+  );
   const unchanged = rest === [split.subject, split.body].filter(Boolean).join('\n\n');
   return accept({
     title: 'Split a commit',
@@ -93,23 +103,21 @@ export function planSplit(request: Extract<OperationRequest, { type: 'splitCommi
         range.length > 0 ? 'Builds the newer commits again on top.' : 'Finishes. There are no newer commits.',
       ),
     ],
-    todo: [
-      `edit ${target.oid.slice(0, 7)} ${target.subject}`,
-      ...range.map((commit) => `pick ${commit.oid.slice(0, 7)} ${commit.subject}`),
-    ],
+    todo: toShow(lines),
+    stacked: stack.stacked,
     ...(patch
       ? { patch: toText(patch), patchHeading: 'Lines for the second commit', input: Buffer.from(patch, 'latin1') }
       : {}),
     risk: 'caution',
     warnings: [
       ...(rewritesPublished ? [PUBLISHED_WARNING] : []),
-      ...leftBehind(state, new Set([target, ...range].map((commit) => commit.oid))),
+      ...stack.warnings,
     ],
     undo: UNDO_YES,
     confirmLabel: 'Split commit',
     label: `Split “${subject}”`,
     doneMessage: `Split “${subject}” into two commits.`,
-    script: { todo: [`edit ${target.oid}`, ...range.map((commit) => `pick ${commit.oid}`)], messages: {} },
+    script: { todo: toRun(lines), messages: {} },
     // Nobody should end up in the middle of a rebase that they didn’t ask for.
     // Files that are out of the commit for a moment count as new, and Git doesn’t abort over new files.
     rollback: [

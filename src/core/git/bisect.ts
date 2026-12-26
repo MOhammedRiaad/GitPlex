@@ -136,3 +136,16 @@ async function readBisectRefs(repo: Repository): Promise<Record<string, string>>
       .map((line) => line.split(' ') as [string, string]),
   );
 }
+
+/** What was said about each version so far, oldest first, as “good”, “bad” or “skip”. */
+export async function readAnswers(repo: Repository): Promise<string[]> {
+  const read = (name: string) => readFile(join(repo.gitDir, name), 'utf8').catch(() => '');
+  const [log, termsFile] = await Promise.all([read('BISECT_LOG'), read('BISECT_TERMS')]);
+  const [badTerm, goodTerm] = termsFile.split(/\r?\n/);
+  const names = new Map([[badTerm || 'bad', 'bad'], [goodTerm || 'good', 'good'], ['skip', 'skip']]);
+  return log.split(/\r?\n/).flatMap((line) => {
+    const word = /^git bisect '?([\w-]+)'? /.exec(line)?.[1];
+    const answer = word === undefined ? undefined : names.get(word);
+    return answer ? [answer] : [];
+  });
+}

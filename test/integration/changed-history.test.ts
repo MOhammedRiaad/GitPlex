@@ -81,3 +81,18 @@ describe('a branch whose history changed after it was pushed', () => {
     expect(await head(local)).toEqual({ ahead: 1, behind: 1, replaced: undefined });
   });
 });
+
+it('warns when a commit is combined with one that’s already on the remote', async () => {
+  const { local } = await TestRepo.withRemote();
+  const base = await local.git('rev-parse', 'HEAD');
+  const pushed = await local.commitFile('a.txt', 'a\n');
+  await local.git('push', '--quiet');
+  const mine = await local.commitFile('b.txt', 'b\n');
+  const items = (action: 'pick' | 'fixup' | 'reword') => [{ action: 'pick' as const, commit: pushed }, { action, commit: mine, ...(action === 'reword' ? { message: 'New' } : {}) }];
+  const warnings = async (action: 'fixup' | 'reword') => {
+    const planned = await local.plan({ type: 'rebase', base, items: items(action) });
+    return planned.ok ? planned.plan.warnings.join() : planned.problem;
+  };
+  expect(await warnings('fixup')).toMatch(/already on a remote|force push/);
+  expect(await warnings('reword')).not.toMatch(/remote|force push/);
+});

@@ -15,6 +15,8 @@ export interface RunOptions {
   okCodes?: readonly number[];
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Also stop what Git started when this stops. Git doesn’t do that by itself for every command. */
+  wholeTree?: boolean;
   /** Maximum stdout bytes before terminating Git with a `too-large` error. Defaults to 256 MB. */
   maxBuffer?: number;
 }
@@ -123,12 +125,14 @@ export class GitRunner {
         env: { ...this.env, ...options.env },
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
+        // Gives it a process group of its own, which can be stopped as a whole.
+        detached: Boolean(options.wholeTree) && process.platform !== 'win32',
       });
 
       const stop = (reason: 'timeout' | 'cancelled' | 'max-buffer') => {
         if (stoppedBy !== null) return;
         stoppedBy = reason;
-        terminateTree(child);
+        terminateTree(child, options.wholeTree);
         // If orphaned grandchildren keep stdio pipes open, settle anyway after a short grace period.
         killFallback = setTimeout(() => {
           child.kill();
@@ -197,7 +201,15 @@ export class GitRunner {
   }
 }
 
-function terminateTree(child: ReturnType<typeof spawn>): void {
+function terminateTree(child: ReturnType<typeof spawn>, wholeTree = false): void {
+  if (process.platform !== 'win32' && child.pid && wholeTree) {
+    try {
+      process.kill(-child.pid);
+      return;
+    } catch {
+      // The group is gone already.
+    }
+  }
   if (process.platform !== 'win32' || !child.pid) return void child.kill();
   // Windows doesn’t stop what Git started, such as ssh or a hook. This finds those through Git, so Git
   // itself has to be there until it’s done.

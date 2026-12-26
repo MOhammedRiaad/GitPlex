@@ -197,6 +197,18 @@ export function CommitPanel({
                   Go back to this version
                 </button>
               )}
+              {commit.inHead && !isHead && !commit.published && repo.head.branch && repo.remotes.length > 0 && (
+                <button
+                  type="button"
+                  className="secondary"
+                  title="Uploads this commit and older ones, and keeps newer ones on your computer"
+                  disabled={busy}
+                  onClick={() => void start({ type: 'push', force: false, upTo: oid })}
+                >
+                  <Icon name="push" />
+                  Push up to here
+                </button>
+              )}
               {(editable || isHead) && (
                 <button
                   type="button"

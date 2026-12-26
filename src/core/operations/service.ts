@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
 import type {
   Blame,
@@ -25,6 +25,7 @@ import type {
 } from '../../shared/types';
 import { readBlame, readLineHistory } from '../git/blame';
 import { readBisectState } from '../git/bisect';
+import { CheckStopped, plainText, runCheck } from '../git/checkCommand';
 import { readSetup } from '../git/setup';
 import { GitError } from '../git/errors';
 import { readConflict, toConflictFile } from '../git/conflictFile';
@@ -73,6 +74,8 @@ const FILE_ACTIONS = new Set<OperationRequest['type']>([
   'takeStashed',
   'deleteIgnored',
   'ignore',
+  'renameFile',
+  'setRunnable',
 ]);
 /**
  * Makes a name such as “[a].txt” mean that file and not a pattern. Only for actions that name files,
@@ -309,8 +312,9 @@ export class OperationService {
     const skip = operation.skipCapture ?? [];
     const before = operation.restorePoint ? await this.capture({ also: operation.alsoCapture ?? [], skip }) : null;
     let failure: unknown = null;
+    let message = operation.doneMessage;
     try {
-      const { rebuild } = operation;
+      const { rebuild, check } = operation;
       // Building the history can fail or be cancelled, and then this shouldn’t have changed either.
       if (rebuild) await removeFromHistory(this.repo, rebuild, signal);
       if (operation.writes) await this.write(operation.writes);
@@ -320,7 +324,8 @@ export class OperationService {
       if (operation.plan.steps.some(({ args }) => args[0] === 'reset' && args.includes('--keep'))) {
         await this.repo.run(['update-index', '-q', '--refresh'], { okCodes: [0, 1] });
       }
-      for (const { args } of rebuild ? [] : operation.plan.steps) {
+      if (check) message = await runCheck(this.repo, check, signal);
+      for (const { args } of rebuild || check ? [] : operation.plan.steps) {
         if (operation.script && args[0] === 'rebase' && args.includes('--interactive')) await prepareScript(this.repo, operation.script);
         const literal = PARTLY_FILE_ACTIONS.has(request.type) && args.includes('--') ? LITERAL_PATHS : {};
         const stdin = args.at(-1) === '-' ? operation.input : undefined;
@@ -332,6 +337,7 @@ export class OperationService {
         if (!check.inside) throw new Error(`Refusing to delete “${path}” outside the repository.`);
         await rm(check.path, { force: true });
       }
+      if (operation.marks) await this.mark(operation.marks);
       if (operation.hook) {
         const hooks = await readHooks(this.repo);
         if (hooks.shared) throw new Error('This project keeps its checks in a shared folder.');
@@ -351,7 +357,6 @@ export class OperationService {
     }
     let undoable = false;
     let unchanged = false;
-    let message = operation.doneMessage;
     if (before) {
       try {
         const after = await this.capture({ before, stays: operation.staysOnDisk ?? [], skip });
@@ -379,7 +384,7 @@ export class OperationService {
     }
     return (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeEmptyHalf(request, failure) ??
       describeAdding(request, failure) ?? describePatch(request, failure) ??
-      describeUpdating(request, failure) ?? describeFailure(failure);
+      describeUpdating(request, failure) ?? describeCheck(failure) ?? describeFailure(failure);
   }
 
   /**
@@ -415,6 +420,11 @@ export class OperationService {
     if (operation.rollback && before.inProgress === null && ((await this.repo.inProgress()) !== null || (await this.repo.applying()))) {
       for (const args of operation.rollback) await this.repo.run(args);
     }
+    if (request.type === 'renameFile' && operation.plan.steps.length > 1) {
+      const [first] = operation.plan.steps;
+      const [from, between] = first!.args.slice(-2);
+      await this.repo.run(['mv', '--', between!, from!], { env: LITERAL_PATHS });
+    }
     const { returnTo } = operation;
     if (returnTo && (await this.repo.resolve('HEAD')) !== returnTo) await this.repo.run(['reset', '--quiet', '--soft', returnTo]);
     if (before.indexTree === null) return;
@@ -440,9 +450,7 @@ export class OperationService {
     if (!(error instanceof GitError) || !['unknown', 'hook'].includes(error.kind)) return null;
     const { items } = await readHooks(this.repo);
     if (!items.some((hook) => hook.enabled && names.includes(hook.name))) return null;
-    // Checks often write in color, for a terminal.
-    // eslint-disable-next-line no-control-regex
-    const output = error.stderr.replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').trim().slice(-MAX_OUTPUT);
+    const output = plainText(error.stderr).trim().slice(-MAX_OUTPUT);
     return {
       status: 'failed',
       message: `A check in this project stopped the ${pushes ? 'push' : 'commit'}.`,
@@ -465,6 +473,17 @@ export class OperationService {
     if (!check.inside) throw new Error('Refusing to write through a link outside the repository.');
     await mkdir(dirname(check.path), { recursive: true });
     await writeFile(check.path, content);
+  }
+
+  /** Git on Windows knows this mark, but the disk doesn’t. */
+  private async mark({ path, runnable }: NonNullable<PlannedOperation['marks']>): Promise<void> {
+    if (process.platform === 'win32') return;
+    const check = await resolveContained(this.repo.root, path, { noFollowLeaf: true });
+    const info = check.inside ? await lstat(check.path) : null;
+    if (!info?.isFile()) throw new Error(`Refusing to change “${path}”, because it isn’t a file in the project.`);
+    // Whoever can read it can run it, like Git does it.
+    const allowed = (info.mode & 0o444) >> 2;
+    await chmod(check.path, runnable ? info.mode | allowed : info.mode & ~0o111);
   }
 
   private capture(options: Parameters<typeof captureMoment>[2] = {}): Promise<Moment> {
@@ -657,6 +676,17 @@ function describePatch(request: OperationRequest, error: unknown): OperationResu
 function describeUpdating(request: OperationRequest, error: unknown): OperationResult | null {
   if (request.type !== 'updateBranch' || !(error instanceof GitError) || error.kind !== 'non-fast-forward') return null;
   return failed(`“${request.branch}” has commits that the remote doesn’t, so it can’t just move forward.`, 'Switch to it, then pull to combine them.', error.stderr);
+}
+
+/** The search goes on from there, so say what to do about this version. */
+function describeCheck(error: unknown): OperationResult | null {
+  if (!(error instanceof CheckStopped)) return null;
+  const { reason, code, output, details } = error;
+  const [message, suggestion] =
+    reason === 'not-found'
+      ? ['The command couldn’t run, so nobody knows yet whether this version works.', 'Check how it’s written, and that the programs it needs are there. For some versions you may have to install them first, such as with npm ci && npm test.']
+      : [`The command broke off with the code ${code}, so nobody knows whether this version works.`, 'Answer for this version yourself. Then the command can carry on.'];
+  return { status: 'failed', message, suggestion, details, ...(output ? { output } : {}) };
 }
 
 function describeFailure(error: unknown): OperationResult {

@@ -17,6 +17,8 @@ import { cleanPath, pathProblem } from './planPastFile';
 import type { StashFacts } from './planStash';
 import type { VersionFacts } from './planVersion';
 import { type IgnoreFacts, readIgnoring } from '../git/ignoring';
+import { type LineEndingFacts, readLineEndings } from '../git/lineEndings';
+import { type NamedFacts, readNamed } from '../git/renaming';
 import type { PatchFacts } from '../git/patchFiles';
 import { type PastFacts, readPast } from '../git/pastFile';
 import { type FilesInTheWay, findFilesInTheWay, NOTHING_IN_THE_WAY } from './filesInTheWay';
@@ -91,6 +93,9 @@ export interface PlanContext {
   /** The files to get from another commit. */
   version: VersionFacts | null;
   ignoring: IgnoreFacts | null;
+  lineEndings: LineEndingFacts | null;
+  /** The file or folder to rename or mark. */
+  named: NamedFacts | null;
   patch: PatchFacts | null;
   /** Whether the target is on the line of first parents, and didn’t come in with a merge. */
   onMainLine: boolean;
@@ -109,6 +114,10 @@ export interface PlanContext {
   /** Preview text of a hook being re-enabled. */
   hookContent: string | null;
   signing: SigningFacts | null;
+  /** All commits that a rebase onto another branch builds again. */
+  moving: ReadonlySet<string>;
+  /** The last commit to push, and how many newer ones stay. */
+  upTo: { commit: CommitSummary; newer: number } | null;
   /** Whether the commits to move include merges. */
   hasMerges: boolean;
   /** Whether Git is set to sign every tag. */
@@ -152,6 +161,8 @@ export function emptyContext(state: RepoState): PlanContext {
     inTheWay: NOTHING_IN_THE_WAY,
     version: null,
     ignoring: null,
+    lineEndings: null,
+    named: null,
     patch: null,
     onMainLine: false,
     folder: null,
@@ -164,6 +175,8 @@ export function emptyContext(state: RepoState): PlanContext {
     hooks: null,
     hookContent: null,
     signing: null,
+    moving: new Set(),
+    upTo: null,
     hasMerges: false,
     signsTags: false,
     remotes: [],
@@ -228,9 +241,18 @@ export async function buildContext(
         context.orphans = await repo.commits([context.folder.tree.commit, '--not', ...kept]);
       }
       break;
-    case 'push':
+    case 'push': {
       if (head && !summary) context.outgoing = await repo.commits([head, '--not', '--remotes']);
+      const last = head && request.upTo ? await repo.find(request.upTo) : null;
+      if (!head || !last || !(await repo.isAncestor(last.oid, head))) break;
+      const [{ ahead: newer }, outgoing] = await Promise.all([
+        repo.distance(head, last.oid),
+        repo.commits([last.oid, ...(summary ? [`^${summary.oid}`] : ['--not', '--remotes'])]),
+      ]);
+      context.upTo = { commit: last, newer };
+      context.outgoing = outgoing;
       break;
+    }
     case 'deleteBranch': {
       const ref = findRef(state, 'local', request.branch);
       if (ref) context.orphans = await repo.commits(orphanQuery([ref], state.head.oid));
@@ -276,10 +298,12 @@ export async function buildContext(
     case 'merge': {
       if (!head || !summary || request.strategy !== 'rebase') break;
       const own = [head, `^${summary.oid}`];
-      const [notPublished, merges] = await Promise.all([
+      const [notPublished, merges, moving] = await Promise.all([
         repo.commits([...own, '--not', '--remotes'], 1),
         repo.commits(['--merges', ...own], 1),
+        repo.read(['rev-list', ...own]),
       ]);
+      context.moving = new Set(moving.stdout.split('\n').filter(Boolean));
       context.rewritesPublished = notPublished.total < context.outgoing.total;
       context.hasMerges = merges.total > 0;
       break;
@@ -409,6 +433,15 @@ export async function buildContext(
       context.outgoing = moving;
       context.rewritesPublished = notPublished.total < moving.total;
       context.onMainLine = line;
+      break;
+    }
+    case 'fixLineEndings':
+      if (head) context.lineEndings = await readLineEndings(repo);
+      break;
+    case 'renameFile':
+    case 'setRunnable': {
+      const [path, to] = [cleanPath(request.path), request.type === 'renameFile' ? cleanPath(request.to) : null];
+      if (!pathProblem(path) && (to === null || !pathProblem(to))) context.named = await readNamed(repo, path, to);
       break;
     }
     case 'ignore':

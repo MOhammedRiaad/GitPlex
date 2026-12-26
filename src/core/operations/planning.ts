@@ -35,6 +35,10 @@ export interface PlannedOperation {
   returnTo?: string;
   /** A file to write before the steps run. The path starts at the top of the project, or is a full one. */
   writes?: { path: string; content: Buffer };
+  /** A command to try on each version. The step shows what Git gets, without what’s around it. */
+  check?: string;
+  /** The file to mark on disk too, where the system has such marks. */
+  marks?: { path: string; runnable: boolean };
   /** Files that Git stops tracking. Without this, restore points would take them for deleted. */
   staysOnDisk?: string[];
   /** Untracked files to omit from both before and after restore snapshots (e.g., files being ignored). */
@@ -68,6 +72,8 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
   rollback?: string[][];
   returnTo?: string;
   writes?: { path: string; content: Buffer };
+  check?: string;
+  marks?: { path: string; runnable: boolean };
   staysOnDisk?: string[];
   skipCapture?: string[];
   /** Identifies content that the plan depends on and doesn’t show. */
@@ -76,7 +82,7 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
 }
 
 export function accept(draft: Draft): Planned {
-  const { label, doneMessage, restorePoint = true, script, rebuild, input, okCodes, hook, deletes, rollback, returnTo, writes, staysOnDisk, skipCapture, seal, state, warnings = [], ...rest } = draft;
+  const { label, doneMessage, restorePoint = true, script, rebuild, input, okCodes, hook, deletes, rollback, returnTo, writes, check, marks, staysOnDisk, skipCapture, seal, state, warnings = [], ...rest } = draft;
   const plan = { ...rest, warnings };
   return {
     ok: true,
@@ -94,6 +100,8 @@ export function accept(draft: Draft): Planned {
       ...(rollback ? { rollback } : {}),
       ...(returnTo ? { returnTo } : {}),
       ...(writes ? { writes } : {}),
+      ...(check ? { check } : {}),
+      ...(marks ? { marks } : {}),
       ...(staysOnDisk ? { staysOnDisk } : {}),
       ...(skipCapture && skipCapture.length > 0 ? { skipCapture } : {}),
     },
@@ -159,9 +167,9 @@ export function hasTrackedChanges(state: RepoState): boolean {
 }
 
 /** A warning about other branches and tags, which stay on commits that get rewritten. */
-export function leftBehind(state: RepoState, rewritten: { has(oid: string): boolean }): string[] {
+export function leftBehind(state: RepoState, rewritten: { has(oid: string): boolean }, except: ReadonlySet<string> = new Set()): string[] {
   const names = state.refs
-    .filter((ref) => ref.kind !== 'remote' && !(ref.kind === 'local' && ref.name === state.head.branch) && rewritten.has(ref.oid))
+    .filter((ref) => !except.has(ref.fullName) && ref.kind !== 'remote' && !(ref.kind === 'local' && ref.name === state.head.branch) && rewritten.has(ref.oid))
     .map((ref) => `“${ref.name}”`);
   if (names.length === 0) return [];
   if (names.length === 1) return [`${names[0]} keeps the old commits.`];

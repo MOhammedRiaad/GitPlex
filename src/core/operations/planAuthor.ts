@@ -3,7 +3,8 @@ import type { CommitSummary, OperationRequest } from '../../shared/types';
 import { versionAtLeast } from '../git/parsers';
 import { MAX_REBASE, type PlanContext } from './context';
 import { shellQuote } from './rebaseScript';
-import { accept, countCommits, hasTrackedChanges, leftBehind, type Planned, PUBLISHED_WARNING, refuse, shorten, step, UNDO_YES } from './planning';
+import { accept, countCommits, hasTrackedChanges, type Planned, PUBLISHED_WARNING, refuse, shorten, step, UNDO_YES } from './planning';
+import { readStack, toRun, toShow, withBranches } from './stacked';
 
 /** Corrects who a commit is from, for when Git had the wrong name or address. */
 export function planChangeAuthor(request: Extract<OperationRequest, { type: 'changeAuthor' }>, context: PlanContext): Planned {
@@ -37,6 +38,17 @@ export function planChangeAuthor(request: Extract<OperationRequest, { type: 'cha
   ];
   const fixed = new Set(wrong.map((commit) => commit.oid));
   const subject = shorten(target.subject || '(no message)');
+  const order = [target, ...range].map((commit) => commit.oid);
+  // Amending only replaces the newest commit, and leaves other branches where they are.
+  const stack = readStack(context, new Set(order), request.along && !isHead);
+  const lines = withBranches(
+    [target, ...range].flatMap((commit) => [
+      { run: `pick ${commit.oid}`, show: `pick ${commit.oid.slice(0, 7)} ${commit.subject}`, commit: commit.oid },
+      ...(fixed.has(commit.oid) ? [{ run: `exec ${command(amend(commit))}` }] : []),
+    ]),
+    stack.moving,
+    order,
+  );
   const count = countCommits(wrong.length);
   const effect = `Makes ${wrong.length === 1 ? `“${subject}” say it’s` : `${count} say they’re`} from ${name} <${email}>.`;
   return accept({
@@ -57,17 +69,9 @@ export function planChangeAuthor(request: Extract<OperationRequest, { type: 'cha
               'Builds the commits again, following the instructions below.',
             ),
           ],
-          todo: [target, ...range].flatMap((commit) => [
-            `pick ${commit.oid.slice(0, 7)} ${commit.subject}`,
-            ...(fixed.has(commit.oid) ? [`exec ${command(amend(commit))}`] : []),
-          ]),
-          script: {
-            todo: [target, ...range].flatMap((commit) => [
-              `pick ${commit.oid}`,
-              ...(fixed.has(commit.oid) ? [`exec ${command(amend(commit))}`] : []),
-            ]),
-            messages: {},
-          },
+          todo: toShow(lines),
+          stacked: stack.stacked,
+          script: { todo: toRun(lines), messages: {} },
           // Nobody should end up in the middle of a rebase that they didn’t ask for.
           rollback: [['rebase', '--abort']],
           returnTo: state.head.oid,
@@ -75,7 +79,7 @@ export function planChangeAuthor(request: Extract<OperationRequest, { type: 'cha
     risk: 'caution',
     warnings: [
       ...(rewritesPublished ? [PUBLISHED_WARNING] : []),
-      ...leftBehind(state, new Set([target, ...range].map((commit) => commit.oid))),
+      ...stack.warnings,
     ],
     commits: { heading: wrong.length === 1 ? 'Commit to change' : 'Commits to change', items: [...wrong].reverse().slice(0, 20), total: wrong.length },
     undo: UNDO_YES,

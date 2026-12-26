@@ -149,6 +149,21 @@
         "category": "Git UI"
       },
       {
+        "command": "gitUi.renameFile",
+        "title": "Rename with Git",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.setRunnable",
+        "title": "Let a File Run as a Program, or Stop That",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.fixLineEndings",
+        "title": "Fix Line Endings",
+        "category": "Git UI"
+      },
+      {
         "command": "gitUi.saveArchive",
         "title": "Save the Project as a Zip File",
         "category": "Git UI"
@@ -259,6 +274,11 @@
           "command": "gitUi.removeFromHistory",
           "when": "resourceScheme == file && !explorerResourceIsRoot",
           "group": "7_modification@10"
+        },
+        {
+          "command": "gitUi.renameFile",
+          "when": "resourceScheme == file && !explorerResourceIsRoot",
+          "group": "7_modification@8"
         },
         {
           "command": "gitUi.applyPatch",

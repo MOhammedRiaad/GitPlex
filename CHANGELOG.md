@@ -39,7 +39,11 @@ First version.
 - Find files that earlier commits deleted, and bring them back
 - Get the full history of a project that was downloaded without it (shallow clone)
 - Stage, unstage or discard single lines
-- Find the commit that broke something (bisect), one question at a time
+- Find the commit that broke something (bisect), one question at a time, or let a command such as your tests find it
+- Take branches along that are built on commits you change (stacked branches)
+- Push only up to a commit, and keep newer ones on your computer
+- Fix line endings, so that Git stops showing every line as changed
+- Rename files and folders, also when only upper and lower case change, and mark files as programs
 - Search the whole history by message, text or file, and see the history of one file
 - Open branches in their own folders (worktrees)
 - Download, update, add and remove repositories inside a project (submodules)

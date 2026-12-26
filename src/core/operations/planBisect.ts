@@ -44,6 +44,7 @@ const ALLOWED: readonly OperationRequest['type'][] = [
   'bisectStart',
   'bisectMark',
   'bisectReset',
+  'bisectRun',
 ];
 
 export function blockedByBisect(request: OperationRequest, { state }: PlanContext): Planned | null {
@@ -128,6 +129,34 @@ export function planBisectMark(request: { answer: BisectAnswer }, { state }: Pla
     confirmLabel: 'Continue',
     label: title,
     doneMessage: done,
+    state,
+  });
+}
+
+export function planBisectRun(request: { command: string }, { state }: PlanContext): Planned {
+  const { bisect } = state;
+  const command = request.command.trim();
+  if (!bisect) return refuse('No search is going on.');
+  if (bisect.result) return refuse('The search is finished.', 'Stop it to go back to where you were.');
+  if (!bisect.bad || bisect.good.length === 0) return refuse('Git needs one version that worked and one that’s broken.', 'Say that about one of each first.');
+  if (!command) return refuse('Enter a command that fails when the problem is there.', 'Many projects have one that runs their tests, such as npm test.');
+  if (/[\r\n\0]/.test(command)) return refuse('Enter the command on one line.', 'Put && between commands that run one after the other.');
+  const changed = state.staged.length + state.unstaged.length > 0;
+  const { checksLeft } = bisect;
+  return accept({
+    title: 'Let a command find it',
+    summary: `Runs your command on ${checksLeft > 1 ? `about ${checksLeft} versions` : 'the version that’s left'}, one after the other. If it succeeds, that version works. If it fails, that version is broken. In the end you know which commit caused the problem.`,
+    steps: [step(['bisect', 'run', 'sh', '-c', command], 'Runs the command, answers for you and checks out the next version, until it’s clear.')],
+    check: command,
+    risk: 'caution',
+    warnings: [
+      'This runs programs from older versions of your project on your computer. Only do it with a project you trust.',
+      ...(changed ? ['You have uncommitted changes. They come along and can affect the result, so stash them first if you can.'] : []),
+    ],
+    undo: UNDO_YES,
+    confirmLabel: 'Run it',
+    label: 'Let a command look for a broken commit',
+    doneMessage: 'Found it.',
     state,
   });
 }

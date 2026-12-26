@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { roundTrip } from '../helpers/roundTrip';
+import { versionAtLeast } from '../../src/core/git/parsers';
 import { TestRepo } from '../helpers/testRepo';
 
 const onto = (source: string) => ({ type: 'merge', source, strategy: 'rebase' }) as const;
@@ -31,7 +32,8 @@ describe('putting commits on top of another branch', () => {
     await test.git('switch', '--quiet', 'mine');
     await test.git('merge', '--quiet', '--no-ff', '-m', 'Merge part', 'part');
     const planned = await test.plan(onto('main'));
-    expect(planned.ok && planned.plan.steps[0]!.args).toEqual(['rebase', '--rebase-merges', 'main']);
+    const flag = versionAtLeast(test.repo.gitVersion, 2, 38) ? ['--no-update-refs'] : [];
+    expect(planned.ok && planned.plan.steps[0]!.args).toEqual(['rebase', '--rebase-merges', ...flag, 'main']);
     await roundTrip(test, onto('main'));
     expect(await test.git('log', '-1', '--format=%s')).toBe('Merge part');
     expect(await test.git('merge-base', 'mine', 'main')).toBe(await test.git('rev-parse', 'main'));

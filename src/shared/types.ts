@@ -532,7 +532,7 @@ export type OperationRequest =
   /** `upstream` is a remote branch such as origin/topic, or null for none. */
   | { type: 'setUpstream'; branch: string; upstream: string | null }
   /** `prefer` settles conflicts by itself, always with the same side. */
-  | { type: 'merge'; source: string; strategy: MergeStrategy; prefer?: 'ours' | 'theirs' }
+  | { type: 'merge'; source: string; strategy: MergeStrategy; prefer?: 'ours' | 'theirs'; along?: boolean }
   | { type: 'moveBranch'; commit: string; keep: KeepChanges }
   | { type: 'revert'; commit: string }
   /** Reverts several commits, the newest first. */
@@ -544,22 +544,28 @@ export type OperationRequest =
   | { type: 'cherryPick'; commit: string }
   /** In any order. The oldest one gets copied first. */
   | { type: 'copyCommits'; commits: string[] }
-  /** With `newer`, also changes the newer commits from the same person. */
-  | { type: 'changeAuthor'; commit: string; name: string; email: string; newer: boolean }
+  /** With `newer`, also changes the newer commits from the same person. `along` takes other branches with it, here and below. */
+  | { type: 'changeAuthor'; commit: string; name: string; email: string; newer: boolean; along?: boolean }
   /** Rewrites every commit after `base`, or the whole branch when it’s null. Oldest first. */
-  | { type: 'rebase'; base: string | null; items: RebaseItem[] }
+  | { type: 'rebase'; base: string | null; items: RebaseItem[]; along?: boolean }
   /** Puts `paths` into a commit of their own, before the rest. Of the files in `lines`, only those lines. */
-  | { type: 'splitCommit'; commit: string; paths: string[]; lines?: ChosenLines[]; first: string; second: string }
+  | { type: 'splitCommit'; commit: string; paths: string[]; lines?: ChosenLines[]; first: string; second: string; along?: boolean }
   /** Turns `commit` and everything newer into a single commit. */
   | { type: 'combineCommits'; commit: string; message: string }
   /** Adds what’s staged to a commit that’s already there. Empty until one is chosen. */
-  | { type: 'addToCommit'; commit: string }
+  | { type: 'addToCommit'; commit: string; along?: boolean }
   /** Moves `commit` and everything newer to a new branch. Empty until one is chosen. */
   | { type: 'moveCommits'; commit: string; name: string }
   /** `file` is one that was picked before. Commits keep their messages and authors. */
   | { type: 'applyPatch'; file: string; as: 'commits' | 'changes' }
   /** `pattern` is one of the choices for the path. Without `shared`, only this computer gets the rule. Folders end with a slash. */
   | { type: 'ignore'; path: string; pattern: string; shared: boolean }
+  /** Stores every text file with the same line endings, and keeps it that way. */
+  | { type: 'fixLineEndings' }
+  /** Paths from the top of the project. Also for folders. */
+  | { type: 'renameFile'; path: string; to: string }
+  /** Whether a file can run as a program. */
+  | { type: 'setRunnable'; path: string; runnable: boolean }
   /** Gets files as they are in another commit. */
   | { type: 'takeVersion'; commit: string; paths: string[] }
   /** `untracked` includes new files. With `paths`, only those files, whether they’re new or not. */
@@ -581,6 +587,8 @@ export type OperationRequest =
   | { type: 'bisectStart'; good: string }
   | { type: 'bisectMark'; answer: BisectAnswer }
   | { type: 'bisectReset' }
+  /** Runs a command on each version to find out whether it works. */
+  | { type: 'bisectRun'; command: string }
   /** Without a folder name, the planner chooses one. */
   | { type: 'addWorktree'; branch: string; create: boolean; folder: string }
   | { type: 'removeWorktree'; path: string }
@@ -623,7 +631,8 @@ export type OperationRequest =
   /** For a shallow clone. With `branches`, also asks for branches that the clone left out. */
   | { type: 'getFullHistory'; branches: boolean }
   | { type: 'pull'; strategy: PullStrategy }
-  | { type: 'push'; force: boolean; remote?: string }
+  /** With `upTo`, newer commits stay on this computer. */
+  | { type: 'push'; force: boolean; remote?: string; upTo?: string }
   | { type: 'continue' }
   | { type: 'skip' }
   | { type: 'abort' }
@@ -659,6 +668,8 @@ export interface OperationPlan {
   commits?: { heading: string; items: CommitSummary[]; total: number };
   /** Files worth listing next to the plan, with a heading that says why. */
   files?: { heading: string; paths: string[] };
+  /** Branches built on these commits, which can come along. */
+  stacked?: string[];
   /** The instructions Git gets for a rebase, oldest commit first. */
   todo?: string[];
   /** The lines Git gets as a patch. */

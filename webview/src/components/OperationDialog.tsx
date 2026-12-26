@@ -40,6 +40,8 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   copyCommits: 'Copy commits',
   revertCommits: 'Revert commits',
   removeFromHistory: 'Remove a file from the history',
+  renameFile: 'Rename a file',
+  bisectRun: 'Let a command find it',
   combineCommits: 'Combine commits',
   goBack: 'Go back to an earlier version',
   changeAuthor: 'Change the author',
@@ -96,6 +98,9 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   revert: 'revert',
   revertCommits: 'revert',
   removeFromHistory: 'code:eraser',
+  fixLineEndings: 'code:whitespace',
+  renameFile: 'code:edit',
+  setRunnable: 'code:terminal',
   cherryPick: 'copy-commit',
   copyCommits: 'copy-commit',
   combineCommits: 'combine-commits',
@@ -113,6 +118,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   bisectStart: 'find-broken',
   bisectMark: 'find-broken',
   bisectReset: 'find-broken',
+  bisectRun: 'code:terminal',
   addWorktree: 'worktree',
   removeWorktree: 'code:trash',
   updateSubmodules: 'submodule',
@@ -158,6 +164,8 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
   const [operation, setOperation] = useState(initial);
   const [planning, setPlanning] = useState<Planning>(plan ? { status: 'planned', plan } : { status: 'planning' });
   const [edited, setEdited] = useState(false);
+  // Kept while the next plan is made, so that the checkbox for them doesn’t come and go.
+  const [stacked, setStacked] = useState<string[]>([]);
 
   useEffect(() => {
     const element = dialog.current!;
@@ -201,6 +209,10 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
     // The plan prop only matters when the dialog opens. Later ones arrive through the effect above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, operation, initial]);
+
+  useEffect(() => {
+    if (planning.status === 'planned') setStacked(planning.plan.stacked ?? []);
+  }, [planning]);
 
   const change = (next: OperationRequest, silent = false) => {
     if (!silent) setEdited(true);
@@ -264,6 +276,9 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
             <Message tone="warning">The repository changed, so nothing ran. Check the updated plan.</Message>
           )}
           {fields}
+          {canTakeAlong(operation) && stacked.length > 0 && (
+            <TakeAlong names={stacked} checked={operation.along ?? false} onChange={(along) => change({ ...operation, along })} />
+          )}
           <div aria-live="polite">
             {showProblem && planning.status === 'refused' && (
               <Message tone={operation.type === 'addToCommit' || (!edited && operation.type === 'rebase') ? 'info' : 'error'}>
@@ -298,6 +313,31 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
   );
 }
 
+type Rewriting = Extract<OperationRequest, { along?: boolean }>;
+
+const REWRITING: readonly OperationRequest['type'][] = ['merge', 'rebase', 'changeAuthor', 'addToCommit', 'splitCommit'];
+
+function canTakeAlong(operation: OperationRequest): operation is Rewriting {
+  return REWRITING.includes(operation.type);
+}
+
+/** For branches that are built on commits which get new versions. */
+function TakeAlong({ names, checked, onChange }: { names: string[]; checked: boolean; onChange: (along: boolean) => void }) {
+  const id = useId();
+  const listed = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+  return (
+    <div>
+      <label className="checkbox">
+        <input type="checkbox" checked={checked} aria-describedby={id} onChange={(event) => onChange(event.target.checked)} />
+        Take other branches along: {listed.join(', ')}
+      </label>
+      <p id={id} className="hint">
+        {names.length === 1 ? 'It’s' : 'They’re'} built on these commits, and can move to the new versions.
+      </p>
+    </div>
+  );
+}
+
 /** Whether the next step is obviously to tick something. */
 function needsChoice(operation: OperationRequest): boolean {
   if (operation.type === 'deleteBranches') return operation.branches.length === 0;
@@ -320,6 +360,8 @@ function startsEmpty(operation: OperationRequest): boolean {
     case 'editRemote':
     case 'setUpstream':
     case 'changeAuthor':
+    case 'renameFile':
+    case 'bisectRun':
       return true;
     case 'removeFromHistory':
       return operation.path === '';
@@ -507,6 +549,23 @@ function renderFields(
             onChange={(good) => change({ ...operation, good })}
           />
           <p className="hint">A tag, a branch or a commit ID. You can also start from a commit in the graph.</p>
+        </>
+      );
+    case 'bisectRun':
+      return (
+        <>
+          <TextField label="Command" value={operation.command} onChange={(command) => change({ ...operation, command })} />
+          <p className="hint">
+            It has to fail when the problem is there, such as npm test. If each version needs its own packages, install them first: npm ci
+            &amp;&amp; npm test.
+          </p>
+        </>
+      );
+    case 'renameFile':
+      return (
+        <>
+          <TextField label={`New name for ${operation.path}`} value={operation.to} onChange={(to) => change({ ...operation, to })} />
+          <p className="hint">Change the folders in front of it to move it.</p>
         </>
       );
     case 'addWorktree':

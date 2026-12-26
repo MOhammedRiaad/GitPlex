@@ -3,7 +3,7 @@ import { identityProblem, withCoAuthors } from '../../shared/people';
 import type { InProgressKind, MergeStrategy, OperationPlan, OperationRequest, Person, Ref, RepoState } from '../../shared/types';
 import { isObjectId } from '../git/repository';
 import { findMergeable, findRef, type PlanContext } from './context';
-import { blockedByBisect, planBisectMark, planBisectReset, planBisectStart } from './planBisect';
+import { blockedByBisect, planBisectMark, planBisectReset, planBisectRun, planBisectStart } from './planBisect';
 import { planShowAllFolders, planShowFolders } from './planFolders';
 import { planDeleteIgnored, planOptimize, planSetIdentity, planSetPreference } from './planCare';
 import { planAddHook, planToggleHook } from './planHooks';
@@ -25,6 +25,8 @@ import { planRevertCommits } from './planRevertCommits';
 import { planFullHistory } from './planFullHistory';
 import { planGoBack } from './planGoBack';
 import { planIgnore } from './planIgnore';
+import { planFixLineEndings } from './planLineEndings';
+import { planRenameFile, planSetRunnable } from './planNames';
 import { planMoveCommits } from './planMoveCommits';
 import { planApplyPatch } from './planPatch';
 import { planPlaces } from './planPlaces';
@@ -39,6 +41,7 @@ import {
   planSkip,
 } from './planHistory';
 import { planSplit } from './planSplit';
+import { readStack } from './stacked';
 import { planApplyStash, planBranchFromStash, planDropStash, planStash, planTakeStashed } from './planStash';
 import {
   accept,
@@ -46,7 +49,6 @@ import {
   conflictNotice,
   countCommits,
   hasTrackedChanges,
-  leftBehind,
   countFiles,
   defaultRemote,
   localNames,
@@ -120,6 +122,14 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planRevertCommits(request, context);
     case 'removeFromHistory':
       return planRemoveFromHistory(request, context);
+    case 'fixLineEndings':
+      return planFixLineEndings(context);
+    case 'renameFile':
+      return planRenameFile(request, context);
+    case 'setRunnable':
+      return planSetRunnable(request, context);
+    case 'bisectRun':
+      return planBisectRun(request, context);
     case 'goBack':
       return planGoBack(request, context);
     case 'combineCommits':
@@ -135,7 +145,7 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
     case 'splitCommit':
       return planSplit(request, context);
     case 'addToCommit':
-      return planAddToCommit(request.commit, context);
+      return planAddToCommit(request, context);
     case 'moveCommits':
       return planMoveCommits(request, context);
     case 'applyPatch':
@@ -645,7 +655,7 @@ function planDelete(branch: string, { state, orphans }: PlanContext): Planned {
 }
 
 function planMerge(
-  request: { source: string; strategy: MergeStrategy; prefer?: 'ours' | 'theirs' },
+  request: { source: string; strategy: MergeStrategy; prefer?: 'ours' | 'theirs'; along?: boolean },
   context: PlanContext,
 ): Planned {
   const { state, target, incoming, predictedConflicts } = context;
@@ -660,7 +670,7 @@ function planMerge(
   if (request.strategy === 'ff-only' && !target.containsHead) {
     return refuse('Both branches have new commits, so a fast-forward isn’t possible.', 'Choose another way to merge.');
   }
-  if (request.strategy === 'rebase') return planRebaseOnto(source, context);
+  if (request.strategy === 'rebase') return planRebaseOnto(source, context, request.along);
   const flags = { auto: [], 'no-ff': ['--no-ff'], 'ff-only': ['--ff-only'], squash: ['--squash'] }[request.strategy];
   const fastForward = target.containsHead && (request.strategy === 'auto' || request.strategy === 'ff-only');
   const squash = request.strategy === 'squash';
@@ -704,12 +714,15 @@ function preferNotice(predicted: string[] | null, winner: string): Pick<Operatio
 }
 
 /** Like pulling with a rebase, but from any branch. */
-function planRebaseOnto(source: Ref, context: PlanContext): Planned {
+function planRebaseOnto(source: Ref, context: PlanContext, along?: boolean): Planned {
   const { state, target, incoming, outgoing, predictedConflicts, rewritesPublished, hasMerges } = context;
   if (!state.head.branch) return refuse('You’re not on a branch.', 'Switch to a branch first.');
   if (hasTrackedChanges(state)) return refuse('You have changes that aren’t committed.', 'Commit or stash them first.');
   const notice = conflictNotice(predictedConflicts);
   const isOwn = !target!.containsHead;
+  const stack = readStack(context, isOwn ? context.moving : new Set(), along);
+  // Someone can have this on by default, so say it either way.
+  const others = stack.stacked.length === 0 ? [] : [along ? '--update-refs' : '--no-update-refs'];
   return accept({
     title: 'Put your commits on top',
     summary: isOwn
@@ -717,7 +730,7 @@ function planRebaseOnto(source: Ref, context: PlanContext): Planned {
       : `Moves “${state.head.branch}” forward to include ${countCommits(incoming.total)} from “${source.name}”. You have no commits of your own to move.`,
     steps: [
       step(
-        ['rebase', ...(hasMerges ? ['--rebase-merges'] : []), refArgument(state, source)],
+        ['rebase', ...(hasMerges ? ['--rebase-merges'] : []), ...others, refArgument(state, source)],
         hasMerges
           ? 'Builds your commits again on top of the other branch, and does your merges again too.'
           : 'Builds your commits again, one by one, on top of the other branch.',
@@ -729,10 +742,11 @@ function planRebaseOnto(source: Ref, context: PlanContext): Planned {
       ...(rewritesPublished
         ? ['Some of your commits are already on a remote. They get new IDs, so you’d have to force push, which affects anyone who has them.']
         : []),
-      ...(isOwn ? leftBehind(state, new Set(outgoing.items.map((commit) => commit.oid))) : []),
+      ...stack.warnings,
       ...notice.warnings,
     ],
     ...(isOwn ? { commits: { heading: 'Your commits, which get new IDs', ...outgoing } } : {}),
+    stacked: stack.stacked,
     undo: UNDO_YES,
     confirmLabel: 'Put on top',
     label: `Put ${state.head.branch} on top of ${source.name}`,
@@ -805,8 +819,8 @@ function planPull(strategy: 'merge' | 'rebase' | 'ff-only', context: PlanContext
   });
 }
 
-function planPush(request: { force: boolean; remote?: string }, context: PlanContext): Planned {
-  const { state, incoming, outgoing, target } = context;
+function planPush(request: { force: boolean; remote?: string; upTo?: string }, context: PlanContext): Planned {
+  const { state, incoming, outgoing, target, upTo } = context;
   const { branch, upstream } = state.head;
   if (!state.head.oid) return refuse('Make your first commit before pushing.');
   if (!branch) return refuse('You’re not on a branch.', 'Create a branch for these commits, then push it.');
@@ -817,7 +831,11 @@ function planPush(request: { force: boolean; remote?: string }, context: PlanCon
     available: false,
     note: 'Undo can’t take back a push, because other people may already have it. You can revert commits instead.',
   };
-  const source = refArgument(state, findRef(state, 'local', branch)!);
+  if (request.upTo && !upTo) return refuse('That commit isn’t part of the current branch.', 'Switch to its branch first.');
+  if (upTo && request.force) return refuse('A force push replaces the remote branch with everything you have.', 'Push without choosing a commit.');
+  const source = upTo ? upTo.commit.oid : refArgument(state, findRef(state, 'local', branch)!);
+  const last = upTo && `“${shorten(upTo.commit.subject || '(no message)')}”`;
+  const stays = !upTo || upTo.newer === 0 ? '' : ` ${upTo.newer === 1 ? 'The newer commit stays' : `The ${upTo.newer} newer commits stay`} on your computer.`;
 
   if (!target || !upstream) {
     const previous = upstream ? splitRemoteBranch(state, upstream) : null;
@@ -826,8 +844,13 @@ function planPush(request: { force: boolean; remote?: string }, context: PlanCon
     if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t push to it.`);
     return accept({
       title: 'Publish branch',
-      summary: `Uploads “${branch}” to “${remote}” for the first time and links the two.`,
-      steps: [step(['push', '--set-upstream', remote, source], 'Uploads the branch and remembers where it goes.')],
+      summary: `Uploads “${branch}” to “${remote}” for the first time${last ? `, up to ${last},` : ''} and links the two.${stays}`,
+      steps: upTo
+        ? [
+            step(['push', remote, `${source}:refs/heads/${branch}`], 'Uploads the commits as a branch with this name.'),
+            step(['branch', `--set-upstream-to=${remote}/${branch}`, ...(branch.startsWith('-') ? [] : [branch])], 'Remembers where the branch goes.'),
+          ]
+        : [step(['push', '--set-upstream', remote, source], 'Uploads the branch and remembers where it goes.')],
       risk: 'safe',
       ...(outgoing.total > 0 ? { commits: { heading: 'Commits to upload', ...outgoing } } : {}),
       undo,
@@ -841,7 +864,7 @@ function planPush(request: { force: boolean; remote?: string }, context: PlanCon
   const destination = splitRemoteBranch(state, upstream);
   if (!destination) return refuse(`The remote for “${upstream}” no longer exists.`);
   if (destination.remote.startsWith('-')) return refuse(`The remote name “${destination.remote}” starts with a dash, so Git UI won’t push to it.`);
-  if (outgoing.total === 0 && incoming.total === 0) return refuse('Everything is already pushed.');
+  if (outgoing.total === 0 && incoming.total === 0) return refuse(last ? `${last} is already pushed.` : 'Everything is already pushed.');
   if (incoming.total > 0 && !request.force) {
     if (state.head.replaced === state.head.behind && state.head.behind > 0) {
       return refuse(
@@ -854,7 +877,7 @@ function planPush(request: { force: boolean; remote?: string }, context: PlanCon
       : refuse(`The remote has ${countCommits(incoming.total)} you don’t have.`, 'Pull first, then push again.');
   }
   const sameName = destination.branch === branch;
-  const refspec = sameName ? source : `${source}:refs/heads/${destination.branch}`;
+  const refspec = sameName && !upTo ? source : `${source}:refs/heads/${destination.branch}`;
   const overwrites = incoming.total > 0;
   // Naming the exact commit means a background fetch can’t quietly widen what gets overwritten.
   const lease = overwrites ? [`--force-with-lease=${destination.branch}:${target.oid}`] : [];
@@ -862,7 +885,7 @@ function planPush(request: { force: boolean; remote?: string }, context: PlanCon
     title: overwrites ? 'Force push' : 'Push',
     summary: overwrites
       ? `Replaces “${upstream}” with your version and removes ${countCommits(incoming.total)} from it.`
-      : `Uploads ${countCommits(outgoing.total)} to “${upstream}”.`,
+      : `Uploads ${countCommits(outgoing.total)} to “${upstream}”${last ? `, up to ${last}` : ''}.${stays}`,
     steps: [
       step(
         ['push', ...lease, destination.remote, refspec],

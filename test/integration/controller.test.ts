@@ -423,6 +423,14 @@ describe('answering a view', () => {
     expect(await ask('getPeople')).toMatchObject({ ok: true, result: [] });
     await controller.startRemoving(join(test.root, 'config', 'a.env'));
     expect(messages.flatMap((message) => (message.kind === 'openOperation' ? [message.operation] : [])).at(-1)).toEqual({ type: 'removeFromHistory', path: 'config/a.env', ignore: true });
+    await controller.startRenaming(join(test.root, 'config', 'a.env'));
+    const lastOpened = () => messages.flatMap((message) => (message.kind === 'openOperation' ? [message.operation] : [])).at(-1);
+    expect(lastOpened()).toEqual({ type: 'renameFile', path: 'config/a.env', to: 'config/a.env' });
+    await controller.startMarking(join(test.root, 'README.md'));
+    expect(lastOpened()).toEqual({ type: 'setRunnable', path: 'README.md', runnable: true });
+    await test.git('update-index', '--chmod=+x', 'README.md');
+    await controller.startMarking(join(test.root, 'README.md'));
+    expect(lastOpened()).toEqual({ type: 'setRunnable', path: 'README.md', runnable: false });
     const empty = start([(await TestRepo.create({ commit: false })).root]);
     await empty.controller.discover();
     await expect(empty.controller.saveArchive()).rejects.toThrow('nothing to save yet');

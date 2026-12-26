@@ -198,6 +198,10 @@ describe('editing commits', () => {
     expect(firstRewritten([item('1'), item('3'), item('2')], range)).toBe(1);
     expect(firstRewritten([item('1'), item('2'), item('3', 'drop')], range)).toBe(2);
     expect(firstRewritten([item('1'), item('2'), item('3')], range)).toBe(-1);
+    // The commit that others are combined with changes too, also when one between them goes.
+    expect(firstRewritten([item('1'), item('2'), item('3', 'fixup')], range)).toBe(1);
+    expect(firstRewritten([item('1'), item('2', 'drop'), item('3', 'squash')], range)).toBe(0);
+    expect(firstRewritten([item('1'), item('2', 'drop'), item('3')], range)).toBe(1);
   });
 });
 

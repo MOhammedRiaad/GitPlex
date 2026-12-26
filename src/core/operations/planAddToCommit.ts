@@ -1,9 +1,11 @@
 import type { PlanContext } from './context';
 import { MAX_REBASE } from './context';
-import { accept, countFiles, leftBehind, type Planned, PUBLISHED_WARNING, refuse, shorten, step, touchedPaths, UNDO_YES } from './planning';
+import { accept, countFiles, type Planned, PUBLISHED_WARNING, refuse, shorten, step, touchedPaths, UNDO_YES } from './planning';
+import { readStack, toRun, toShow, withBranches } from './stacked';
 
 /** Adds staged changes to a commit that’s already there, which Git calls a fixup. */
-export function planAddToCommit(commit: string, { state, target, range, rewritesPublished }: PlanContext): Planned {
+export function planAddToCommit({ commit, along }: { commit: string; along?: boolean }, context: PlanContext): Planned {
+  const { state, target, range, rewritesPublished } = context;
   if (state.staged.length === 0) return refuse('Nothing is staged.', 'Stage the changes that belong in the older commit first.');
   if (commit === '') return refuse('Choose the commit these changes belong to.');
   if (!target || !state.head.oid) return refuse('That commit wasn’t found.');
@@ -17,6 +19,18 @@ export function planAddToCommit(commit: string, { state, target, range, rewrites
   const subject = shorten(target.subject || '(no message)');
   const isEdited = state.unstaged.some((file) => file.kind !== 'untracked');
   const parent = target.parents[0];
+  const order = [target, ...range].map((item) => item.oid);
+  // Amending only replaces the newest commit, and leaves other branches where they are.
+  const stack = readStack(context, new Set(order), along && !isHead);
+  const lines = withBranches(
+    [
+      { run: `pick ${target.oid}`, show: `pick ${target.oid.slice(0, 7)} ${target.subject}`, commit: target.oid },
+      { run: 'fixup HEAD', show: 'fixup (the staged changes)' },
+      ...range.map((item) => ({ run: `pick ${item.oid}`, show: `pick ${item.oid.slice(0, 7)} ${item.subject}`, commit: item.oid })),
+    ],
+    stack.moving,
+    order,
+  );
   return accept({
     title: 'Add changes to a commit',
     summary: isHead
@@ -34,12 +48,9 @@ export function planAddToCommit(commit: string, { state, target, range, rewrites
     ...(isHead
       ? {}
       : {
-          todo: [
-            `pick ${target.oid.slice(0, 7)} ${target.subject}`,
-            'fixup (the staged changes)',
-            ...range.map((item) => `pick ${item.oid.slice(0, 7)} ${item.subject}`),
-          ],
-          script: { todo: [`pick ${target.oid}`, 'fixup HEAD', ...range.map((item) => `pick ${item.oid}`)], messages: {} },
+          todo: toShow(lines),
+          stacked: stack.stacked,
+          script: { todo: toRun(lines), messages: {} },
           // Nobody should end up in the middle of a rebase that they didn’t ask for.
           rollback: [['rebase', '--abort']],
           returnTo: state.head.oid,
@@ -47,7 +58,7 @@ export function planAddToCommit(commit: string, { state, target, range, rewrites
     risk: 'caution',
     warnings: [
       ...(rewritesPublished ? [PUBLISHED_WARNING] : []),
-      ...leftBehind(state, new Set([target, ...range].map((item) => item.oid))),
+      ...stack.warnings,
     ],
     files: { heading: 'Changes to add', paths: touchedPaths(state.staged) },
     undo: UNDO_YES,

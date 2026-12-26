@@ -131,13 +131,16 @@ async function blockedByHiddenFiles(
   now: Moment,
 ): Promise<{ replaced: string[]; deleted: string[] }> {
   const created = files.filter((file) => file.oldMode === ABSENT && file.mode !== SUBMODULE);
+  const leaving = new Map(files.filter((file) => file.mode === ABSENT).map(({ path }) => [path.toLowerCase(), path]));
+  const look = (path: string) => lstat(join(repo.root, path), { bigint: true }).catch(() => null);
   const exists = await Promise.all(
-    created.map((file) =>
-      lstat(join(repo.root, file.path)).then(
-        (info) => !info.isDirectory(),
-        () => false,
-      ),
-    ),
+    created.map(async ({ path }) => {
+      const info = await look(path);
+      if (!info || info.isDirectory()) return false;
+      // Where upper and lower case don’t matter, this finds the file that only gets its other name back.
+      const old = leaving.get(path.toLowerCase());
+      return old === undefined || old === path || (await look(old))?.ino !== info.ino;
+    }),
   );
   const written = files.filter((file) => file.mode !== ABSENT && file.mode !== SUBMODULE);
   const own = new Set(written.map((file) => file.path));

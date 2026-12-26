@@ -49,6 +49,9 @@ const lineRange = z
   .strictObject({ path, commit: oid, from: lineNumber, to: lineNumber })
   .refine(({ from, to }) => from <= to);
 
+/** Whether other branches come along. */
+const along = z.boolean().optional();
+
 export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('stage'), paths }),
   z.strictObject({ type: z.literal('unstage'), paths }),
@@ -78,6 +81,7 @@ export const operationSchema = z.discriminatedUnion('type', [
     source: revision,
     strategy: z.enum(['auto', 'no-ff', 'ff-only', 'squash', 'rebase']),
     prefer: z.enum(['ours', 'theirs']).optional(),
+    along,
   }),
   z.strictObject({
     type: z.literal('moveBranch'),
@@ -92,7 +96,7 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('combineCommits'), commit: oid, message: text }),
   z.strictObject({ type: z.literal('cherryPick'), commit: oid }),
   z.strictObject({ type: z.literal('copyCommits'), commits: z.array(oid).max(200) }),
-  z.strictObject({ type: z.literal('changeAuthor'), commit: oid, name: text, email: text, newer: z.boolean() }),
+  z.strictObject({ type: z.literal('changeAuthor'), commit: oid, name: text, email: text, newer: z.boolean(), along }),
   z.strictObject({
     type: z.literal('rebase'),
     base: oid.nullable(),
@@ -106,6 +110,7 @@ export const operationSchema = z.discriminatedUnion('type', [
       )
       .min(1)
       .max(200),
+    along,
   }),
   z.strictObject({
     type: z.literal('splitCommit'),
@@ -114,12 +119,16 @@ export const operationSchema = z.discriminatedUnion('type', [
     lines: z.array(lines).min(1).max(100).optional(),
     first: text,
     second: text,
+    along,
   }),
-  z.strictObject({ type: z.literal('addToCommit'), commit: oid.or(z.literal('')) }),
+  z.strictObject({ type: z.literal('addToCommit'), commit: oid.or(z.literal('')), along }),
   z.strictObject({ type: z.literal('moveCommits'), commit: oid.or(z.literal('')), name: text }),
   // Only files that were picked before get read.
   z.strictObject({ type: z.literal('applyPatch'), file: folderPath, as: z.enum(['commits', 'changes']) }),
   z.strictObject({ type: z.literal('ignore'), path, pattern: text, shared: z.boolean() }),
+  z.strictObject({ type: z.literal('fixLineEndings') }),
+  z.strictObject({ type: z.literal('renameFile'), path, to: text }),
+  z.strictObject({ type: z.literal('setRunnable'), path, runnable: z.boolean() }),
   z.strictObject({ type: z.literal('takeVersion'), commit: oid, paths: paths.max(100) }),
   z.strictObject({ type: z.literal('stash'), message: text, untracked: z.boolean(), paths: anyPaths.optional() }),
   z.strictObject({ type: z.literal('applyStash'), stash: oid, keep: z.boolean() }),
@@ -137,6 +146,7 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('bisectStart'), good: text }),
   z.strictObject({ type: z.literal('bisectMark'), answer: z.enum(['good', 'bad', 'skip']) }),
   z.strictObject({ type: z.literal('bisectReset') }),
+  z.strictObject({ type: z.literal('bisectRun'), command: text }),
   z.strictObject({ type: z.literal('addWorktree'), branch: text, create: z.boolean(), folder: text }),
   z.strictObject({ type: z.literal('removeWorktree'), path: folderPath }),
   z.strictObject({ type: z.literal('updateSubmodules'), paths, latest: z.boolean() }),
@@ -179,7 +189,7 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('fetch'), prune: z.boolean() }),
   z.strictObject({ type: z.literal('getFullHistory'), branches: z.boolean() }),
   z.strictObject({ type: z.literal('pull'), strategy: z.enum(['merge', 'rebase', 'ff-only']) }),
-  z.strictObject({ type: z.literal('push'), force: z.boolean(), remote: revision.optional() }),
+  z.strictObject({ type: z.literal('push'), force: z.boolean(), remote: revision.optional(), upTo: oid.optional() }),
   z.strictObject({ type: z.literal('continue') }),
   z.strictObject({ type: z.literal('skip') }),
   z.strictObject({ type: z.literal('abort') }),

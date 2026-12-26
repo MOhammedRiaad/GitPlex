@@ -4,7 +4,6 @@ import { isObjectId } from '../git/repository';
 import type { PlanContext } from './context';
 import {
   accept,
-  leftBehind,
   conflictNotice,
   countCommits,
   countFiles,
@@ -19,6 +18,7 @@ import {
   withPaths,
 } from './planning';
 import { firstRewritten } from './rebaseRange';
+import { readStack, toRun, toShow, withBranches } from './stacked';
 
 type Request<T extends OperationRequest['type']> = Extract<OperationRequest, { type: T }>;
 
@@ -93,6 +93,18 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
     moved && 'changes the order',
   ].filter((effect): effect is string => effect !== false);
   const removed = items.filter((item) => item.action === 'drop').map((item) => commits.get(item.commit)!);
+  const stack = readStack(context, new Set(range.slice(rewrittenFrom).map((commit) => commit.oid)), request.along);
+  const lines = withBranches(
+    items.map(({ action, commit }) => ({
+      run: `${action} ${commit}`,
+      show: `${action} ${commit.slice(0, 7)} ${commits.get(commit)!.subject}`,
+      commit,
+      joins: action === 'squash' || action === 'fixup',
+      drops: action === 'drop',
+    })),
+    stack.moving,
+    range.map((commit) => commit.oid),
+  );
   return accept({
     title: 'Edit commits',
     summary: `Rewrites your latest commits: ${joinWords(effects)}. If changes overlap, Git stops and asks you.`,
@@ -108,11 +120,12 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
         'Builds the commits again, following the instructions below.',
       ),
     ],
-    todo: items.map((item) => `${item.action} ${item.commit.slice(0, 7)} ${commits.get(item.commit)!.subject}`),
+    todo: toShow(lines),
+    stacked: stack.stacked,
     risk: 'caution',
     warnings: [
       ...(rewritesPublished ? [PUBLISHED_WARNING] : []),
-      ...leftBehind(state, new Set(range.slice(rewrittenFrom).map((commit) => commit.oid))),
+      ...stack.warnings,
     ],
     ...(removed.length > 0 ? { commits: { heading: 'Commits to remove', items: removed, total: removed.length } } : {}),
     undo: UNDO_YES,
@@ -120,7 +133,7 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
     label: `Edit ${countCommits(items.length)}`,
     doneMessage: 'Rewrote your commits.',
     script: {
-      todo: items.map((item) => `${item.action} ${item.commit}`),
+      todo: toRun(lines),
       messages: Object.fromEntries(
         items.filter((item) => item.action === 'reword').map((item) => [item.commit, item.message!]),
       ),

@@ -176,6 +176,22 @@ function PreferenceBox({
   );
 }
 
+export function LineEndings() {
+  const { start, busy } = useOperations();
+  return (
+    <>
+      <p>When Git shows every line of a file as changed although nobody touched it, this is usually why.</p>
+      <div className="button-row">
+        <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'fixLineEndings' })}>
+          <Icon name="code:whitespace" />
+          Fix line endings
+        </button>
+      </div>
+      <p className="hint">You see which files change first, and commit the result yourself.</p>
+    </>
+  );
+}
+
 export function Space({ space: { history, ignored } }: { space: DiskSpace }) {
   const { start, busy } = useOperations();
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
