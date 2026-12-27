@@ -45,6 +45,8 @@ import { removeFromHistory } from '../git/pastFile';
 import { spreadChanges } from '../git/spread';
 import { resolveContained } from '../git/safePath';
 import { captureMoment, type Moment } from '../undo/moment';
+import { INCOMING_NOTES_REF } from '../git/notes';
+import { forgetAllSolutions, forgetSolutions, readSettled } from '../git/rerere';
 import {
   nextRedo,
   nextUndo,
@@ -83,6 +85,7 @@ const FILE_ACTIONS = new Set<OperationRequest['type']>([
   'ignore',
   'renameFile',
   'setRunnable',
+  'forgetSolution',
 ]);
 /**
  * Makes a name such as “[a].txt” mean that file and not a pattern. Only for actions that name files,
@@ -124,9 +127,9 @@ export class OperationService {
   }
 
   async state(): Promise<RepoState> {
-    const [status, refs, remotes, inProgress, stashes, bisect, worktrees, sparse, shallow, missing, points, kept, stopped] = await Promise.all([
+    const [status, { refs, notes }, remotes, inProgress, stashes, bisect, worktrees, sparse, shallow, missing, points, kept, stopped] = await Promise.all([
       this.repo.status(),
-      this.repo.refs(),
+      this.repo.refsAndNotes(),
       this.repo.remotes(),
       this.repo.inProgress(),
       this.repo.stashes(),
@@ -143,9 +146,10 @@ export class OperationService {
     const damaged = status.head.oid === null ? await this.repo.damagedBranch() : null;
     if (damaged) status.head.branch = damaged;
     // Only a hint, so never fail because of it.
-    const [replaced, dropped] = await Promise.all([
+    const [replaced, dropped, settled] = await Promise.all([
       this.repo.replaced(status.head, refs).catch(() => 0),
       this.repo.dropped(status.head, refs).catch(() => 0),
+      readSettled(this.repo, status.conflicted).catch(() => []),
     ]);
     return {
       root: this.repo.root,
@@ -168,6 +172,8 @@ export class OperationService {
       undo: toUndoEntry(nextUndo(points)),
       redo: toUndoEntry(nextRedo(points)),
       ...(damaged ? { damaged: true } : {}),
+      ...(notes ? { notes } : {}),
+      ...(settled.length > 0 ? { remembered: settled.map((file) => file.path) } : {}),
     };
   }
 
@@ -351,6 +357,8 @@ export class OperationService {
       if (rebuild) await removeFromHistory(this.repo, rebuild, signal);
       if (spread) await spreadChanges(this.repo, spread.rebuild, spread.refs, signal);
       if (operation.writes) await this.write(operation.writes);
+      if (operation.forgets) await forgetSolutions(this.repo, operation.forgets);
+      if (operation.forgetsAll) await forgetAllSolutions(this.repo);
       const { steps } = operation.plan;
       if (operation.aside === 'new') await putAside(this.repo, steps[0]!.args, signal);
       // The last step depends on how the others end, so it doesn’t belong to them.
@@ -365,9 +373,16 @@ export class OperationService {
       for (const { args } of rebuild || spread || check ? [] : actions) {
         if (operation.script && args[0] === 'rebase' && args.includes('--interactive')) await prepareScript(this.repo, operation.script);
         const literal = PARTLY_FILE_ACTIONS.has(request.type) && args.includes('--') ? LITERAL_PATHS : {};
-        const stdin = args.at(-1) === '-' ? operation.input : undefined;
+        // A lone dash, or --stdin, is where Git reads from here.
+        const stdin = args.includes('-') || args.includes('--stdin') ? operation.input : undefined;
         // Nothing of it may still run when the changes come back.
-        await this.repo.run(args, { signal, env: { ...env, ...literal }, stdin, okCodes, wholeTree: operation.aside !== undefined });
+        await this.repo
+          .run(args, { signal, env: { ...env, ...literal }, stdin, okCodes, wholeTree: operation.aside !== undefined })
+          .catch((error: unknown) => {
+            // There’s nothing to stop when the watcher never started.
+            const stopped = args.includes('fsmonitor--daemon') && error instanceof GitError && /is not running/.test(error.stderr);
+            if (!stopped) throw error;
+          });
       }
       // “force” only means that a missing file is fine. Folders are never in this list.
       for (const path of operation.deletes ?? []) {
@@ -403,14 +418,19 @@ export class OperationService {
       try {
         const after = await this.capture({ before, stays: operation.staysOnDisk ?? [], skip });
         undoable = await this.record(request, operation.label, before, after);
-        unchanged = failure === null && ['applyPatch', 'copyCommits', 'pickFiles', 'revert', 'revertCommits'].includes(request.type) && sameMoment(before, after);
+        unchanged = failure === null && ['applyPatch', 'copyCommits', 'pickFiles', 'revert', 'revertCommits', 'getNotes'].includes(request.type) && sameMoment(before, after);
       } catch {
         // The action already ran, so don’t report it as failed. But say that undo doesn’t cover it.
         message += ' Git UI couldn’t save a restore point for it, so you can’t undo this.';
       }
     }
     if (unchanged) {
-      const reason = request.type.startsWith('revert') || (request.type === 'pickFiles' && request.reverse) ? 'These changes are already gone' : 'You already have these changes';
+      const reason =
+        request.type === 'getNotes'
+          ? 'You already have all those notes'
+          : request.type.startsWith('revert') || (request.type === 'pickFiles' && request.reverse)
+            ? 'These changes are already gone'
+            : 'You already have these changes';
       return { status: 'done', message: `${reason}, so nothing is different.`, undoable };
     }
     if (own === 'stuck' || own === 'conflicts') return this.describeReturn(own, failure === null ? message : null, failure);
@@ -438,7 +458,7 @@ export class OperationService {
     return (await this.stoppedAtFork(request, failure)) ?? (await this.stoppedByHook(request, failure)) ?? describeTags(request, failure) ?? describeEmptyHalf(request, failure) ??
       describeAdding(request, failure) ?? describePatch(request, failure) ??
       (request.type === 'pickFiles' && request.as === 'commit' ? await this.describePart(failure) : null) ??
-      describeUpdating(request, failure) ?? describePullRequest(request, failure) ?? (await this.stoppedByKept(failure)) ?? describeCheck(failure) ?? describeFailure(failure);
+      describeUpdating(request, failure) ?? describeNotes(request, failure) ?? describeRenamedTag(request, failure) ?? describePullRequest(request, failure) ?? (await this.stoppedByKept(failure)) ?? describeCheck(failure) ?? describeFailure(failure);
   }
 
   /** The branch before and after the last action, when that replaced commits. */
@@ -517,6 +537,9 @@ export class OperationService {
       const [from, between] = first!.args.slice(-2);
       await this.repo.run(['mv', '--', between!, from!], { env: LITERAL_PATHS });
     }
+    if (request.type === 'renameTag') await this.keepOneName(operation);
+    // The copy from the remote mustn’t stay behind.
+    if (request.type === 'getNotes') await this.repo.run(['update-ref', '-d', INCOMING_NOTES_REF]);
     const { returnTo } = operation;
     if (returnTo && (await this.repo.resolve('HEAD')) !== returnTo) await this.repo.run(['reset', '--quiet', '--soft', returnTo]);
     if (before.indexTree === null) return;
@@ -534,6 +557,18 @@ export class OperationService {
     if (stagedAll || unstaged || request.type === 'removeFromHistory') await resetIndex(this.repo, before.indexTree);
   }
 
+  /** When a renaming stops halfway, the tag has one name again and not two or none. */
+  private async keepOneName(operation: PlannedOperation): Promise<void> {
+    const updates = operation.plan.steps.map((step) => step.args).filter((args) => args[0] === 'update-ref');
+    const [, newRef, next] = updates.find((args) => args[1] !== '-d')!;
+    const [, , oldRef, old] = updates.find((args) => args[1] === '-d')!;
+    const read = async (ref: string) =>
+      (await this.repo.run(['rev-parse', '--verify', '--quiet', ref], { okCodes: [0, 1] })).stdout.trim();
+    const [here, before] = [await read(newRef!), await read(oldRef!)];
+    if (before && here === next) await this.repo.run(['update-ref', '-d', newRef!, next!]);
+    else if (!before && !here) await this.repo.run(['update-ref', oldRef!, old!, '0'.repeat(old!.length)]);
+  }
+
   /** The push comes last, so everything else worked by then. */
   private async stoppedAtFork(request: OperationRequest, error: unknown): Promise<OperationResult | null> {
     if (request.type !== 'updateFork' || !request.push || !(error instanceof GitError) || !error.args.includes('push') || error.args.includes('stash')) return null;
@@ -549,7 +584,8 @@ export class OperationService {
 
   /** What a check said when it stopped an action. Git only passes on its output, without a reason. */
   private async stoppedByHook(request: OperationRequest, error: unknown): Promise<OperationResult | null> {
-    const pushes = ['push', 'pushTag', 'pushAllTags', 'deleteTag', 'deleteRemoteBranch'].includes(request.type);
+    const pushes = ['push', 'pushTag', 'pushAllTags', 'deleteTag', 'deleteRemoteBranch', 'pushNotes'].includes(request.type) ||
+      (request.type === 'renameTag' && error instanceof GitError && error.args.includes('push'));
     if (!['commit', 'addToCommit'].includes(request.type) && !pushes) return null;
     const names = pushes ? ['pre-push'] : ['pre-commit', 'prepare-commit-msg', 'commit-msg'];
     if (!(error instanceof GitError) || !['unknown', 'hook'].includes(error.kind)) return null;
@@ -762,6 +798,30 @@ function describeTags(request: OperationRequest, error: unknown): OperationResul
     'Tag your commits under other names, because others may already use the ones on the remote.',
     error.stderr,
   );
+}
+
+function describeNotes(request: OperationRequest, error: unknown): OperationResult | null {
+  if (!(error instanceof GitError)) return null;
+  if (request.type === 'getNotes' && /couldn’t find remote ref|couldn't find remote ref/i.test(error.stderr)) {
+    return failed(`“${request.remote}” has no notes yet, so there’s nothing to get.`, undefined, error.stderr);
+  }
+  if (request.type === 'pushNotes' && (error.kind === 'non-fast-forward' || error.kind === 'diverged' || /\[rejected\]/.test(error.stderr))) {
+    return failed(`“${request.remote}” has notes that you don’t have, so nothing was uploaded.`, 'Get the notes from there first, then send yours.', error.stderr);
+  }
+  return null;
+}
+
+function describeRenamedTag(request: OperationRequest, error: unknown): OperationResult | null {
+  if (request.type !== 'renameTag' || !(error instanceof GitError) || !request.onRemote) return null;
+  if (error.args.includes('push') && /stale info|\[rejected\]|already exists/.test(error.stderr)) {
+    return failed(
+      `The remote refused, so nothing changed. Either it doesn’t have “${request.tag}” the way it is here, or it already has “${request.to}”.`,
+      'Fetch first, or rename the tag only on this computer.',
+      error.stderr,
+    );
+  }
+  if (error.args[0] !== 'update-ref') return null;
+  return failed(`The remote has the name “${request.to}” now, but the tag changed here meanwhile, so it stays as it is here.`, 'Look at your tags, then fetch.', error.stderr);
 }
 
 /** Lines can look different without changing anything on their own, such as when only the last line break is new. */

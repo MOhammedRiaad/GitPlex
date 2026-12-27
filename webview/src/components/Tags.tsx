@@ -77,6 +77,12 @@ export function Tags({ repo }: { repo: RepoState }) {
                   />
                 )}
                 <IconButton
+                  icon="code:edit"
+                  label={`Rename ${name}`}
+                  disabled={busy}
+                  onClick={() => void start({ type: 'renameTag', tag: name, to: name, ...(hasRemote ? { onRemote: false } : {}) })}
+                />
+                <IconButton
                   icon="code:trash"
                   label={`Delete ${name}`}
                   disabled={busy}

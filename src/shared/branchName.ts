@@ -46,3 +46,9 @@ export function branchNameConflict(name: string, existing: readonly string[], ki
 function describeCharacter(character: string): string {
   return character.charCodeAt(0) < 0x20 || character === '\x7f' ? 'control characters' : `“${character}”`;
 }
+
+/** Names that can’t both be there, because Windows and macOS keep tags in files and folders. */
+export function namesClash(one: string, other: string): boolean {
+  const [a, b] = [one.toLowerCase(), other.toLowerCase()];
+  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+}

@@ -1,6 +1,6 @@
-import type { OperationRequest, PreferenceName } from '../../shared/types';
+import type { OperationRequest, PreferenceName, SpeedName } from '../../shared/types';
 import { versionAtLeast } from '../git/parsers';
-import { PREFERENCES } from '../git/settings';
+import { isSpeed, PREFERENCES, SPEED, watcherUnavailable } from '../git/settings';
 import type { PlanContext } from './context';
 import { identityProblem } from '../../shared/people';
 import { accept, countFiles, type Planned, refuse, step, UNDO_NOT_NEEDED, withPaths } from './planning';
@@ -42,7 +42,53 @@ export function planSetIdentity(request: Request<'setIdentity'>, { state, identi
   });
 }
 
-const EFFECTS: Record<PreferenceName, { on: string; off: string }> = {
+const SPEED_EFFECTS: Record<SpeedName, { on: string; off: string }> = {
+  fileWatcher: {
+    on: 'Git keeps a small program running that notices which files changed, so that it doesn’t have to look at all of them.',
+    off: 'Git looks at all files again to find the changed ones.',
+  },
+  untrackedCache: {
+    on: 'Git remembers which folders have no new files, so that it can skip them.',
+    off: 'Git searches every folder for new files again.',
+  },
+  commitGraph: {
+    on: 'Fetching also writes an index of the commits, which makes reading the history faster.',
+    off: 'Fetching no longer updates the index of the commits.',
+  },
+};
+
+/** For this project alone: these help large projects, and can get in the way elsewhere. */
+function planSpeed(name: SpeedName, enabled: boolean, { state, gitVersion, platform, fsmonitor }: PlanContext): Planned {
+  if (name === 'fileWatcher') {
+    const unavailable = watcherUnavailable(fsmonitor, gitVersion, platform);
+    if (unavailable) return refuse(unavailable);
+  }
+  const effect = SPEED_EFFECTS[name][enabled ? 'on' : 'off'];
+  // Each folder that has the project open has a watcher of its own.
+  const others =
+    name === 'fileWatcher' && !enabled ? state.worktrees.filter((worktree) => !worktree.current && !worktree.missing) : [];
+  return accept({
+    title: 'Change how Git works',
+    summary: `${effect} This applies to this project only.`,
+    steps: [
+      step(['config', '--local', SPEED[name], String(enabled)], 'Saves the setting for this project.'),
+      ...(name === 'fileWatcher' && !enabled
+        ? [
+            step(['fsmonitor--daemon', 'stop'], 'Stops the program that watches the files.'),
+            ...others.map(({ path }) => step(['-C', path, 'fsmonitor--daemon', 'stop'], 'Stops the one for another folder of this project.')),
+          ]
+        : []),
+    ],
+    risk: 'routine',
+    undo: CHANGE_AGAIN,
+    confirmLabel: 'Save',
+    doneMessage: effect,
+    restorePoint: false,
+    state,
+  });
+}
+
+const EFFECTS: Record<Exclude<PreferenceName, SpeedName>, { on: string; off: string }> = {
   rememberConflicts: {
     on: 'Git remembers how you resolve conflicts, and does it by itself when the same one comes up again.',
     off: 'Git asks you again when the same conflict comes up.',
@@ -68,6 +114,7 @@ const EFFECTS: Record<PreferenceName, { on: string; off: string }> = {
 export function planSetPreference(request: Request<'setPreference'>, context: PlanContext): Planned {
   const { state, ownSettings, gitVersion } = context;
   const { name, enabled } = request;
+  if (isSpeed(name)) return planSpeed(name, enabled, context);
   const { setting } = PREFERENCES[name];
   // The newer style leaves out what both sides have in common.
   const styles = { on: versionAtLeast(gitVersion, 2, 35) ? 'zdiff3' : 'diff3', off: 'merge' };

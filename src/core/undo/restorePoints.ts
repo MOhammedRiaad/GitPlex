@@ -274,7 +274,8 @@ export class RestorePointStore {
     const tree = (await runInternal(this.repo, ['mktree'], { stdin: entries.join('\n') + '\n' })).stdout.trim();
 
     // Parents keep every commit that undo or redo may need safe from Git’s cleanup.
-    const branches = metadata.refs.filter((change) => change.ref.startsWith('refs/heads/'));
+    // Also for notes, so that the ones an undo or redo brings back are still there.
+    const branches = metadata.refs.filter((change) => change.ref.startsWith('refs/heads/') || change.ref.startsWith('refs/notes/'));
     const stashes = metadata.stashes ? [...metadata.stashes.before, ...metadata.stashes.after] : [];
     const parents = new Set(
       [
@@ -310,7 +311,7 @@ const ALLOWED_BISECT_FILES = new Set<string>(BISECT_FILES);
 function isSafeRef(ref: unknown): ref is string {
   return (
     typeof ref === 'string' &&
-    (ref.startsWith('refs/heads/') || ref.startsWith('refs/tags/')) &&
+    (ref.startsWith('refs/heads/') || ref.startsWith('refs/tags/') || ref.startsWith('refs/notes/')) &&
     !/[\s\0]/.test(ref)
   );
 }

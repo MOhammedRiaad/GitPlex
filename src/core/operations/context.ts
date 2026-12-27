@@ -14,6 +14,9 @@ import { type CombineFacts, readCombining } from './planCombine';
 import { type CloneFacts, readClone } from './planFullHistory';
 import { commitsToRevert } from './planRevertCommits';
 import { cleanPath, pathProblem } from './planPastFile';
+import type { NoteFacts } from './planNotes';
+import type { TagFacts } from './planTags';
+import type { Settled } from '../git/rerere';
 import type { StashFacts } from './planStash';
 import type { VersionFacts } from './planVersion';
 import { readSkipList, type SkipList } from '../git/blame';
@@ -46,6 +49,9 @@ export const NO_COMMITS: CommitList = { items: [], total: 0 };
 export interface PlanContext {
   state: RepoState;
   gitVersion: readonly [number, number, number];
+  platform: NodeJS.Platform;
+  /** What core.fsmonitor says now, from any settings file. */
+  fsmonitor: string | undefined;
   /** The commit at HEAD, with whether a remote branch contains it. */
   headCommit: (CommitSummary & { published: boolean; body?: string }) | null;
   /** The commit named by the request, such as a start point, a branch to merge or a commit to revert. */
@@ -136,6 +142,13 @@ export interface PlanContext {
   hasMerges: boolean;
   /** Whether Git is set to sign every tag. */
   signsTags: boolean;
+  notes: NoteFacts | null;
+  /** The file to settle again, when Git filled it in from memory. */
+  settled: Settled | null;
+  /** The tag to rename. */
+  tagFacts: TagFacts | null;
+  /** How many solutions to conflicts are remembered. */
+  remembered: number;
   remotes: Remote[];
   identity: Identity | null;
   /** Names of settings that this project has on its own, in lower case. */
@@ -147,6 +160,8 @@ export function emptyContext(state: RepoState): PlanContext {
   return {
     state,
     gitVersion: [2, 40, 0],
+    platform: process.platform,
+    fsmonitor: undefined,
     headCommit: null,
     target: null,
     incoming: NO_COMMITS,
@@ -198,6 +213,10 @@ export function emptyContext(state: RepoState): PlanContext {
     upTo: null,
     hasMerges: false,
     signsTags: false,
+    notes: null,
+    settled: null,
+    tagFacts: null,
+    remembered: 0,
     remotes: [],
     identity: null,
     ownSettings: new Set(),
@@ -646,6 +665,7 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
     case 'changeAuthor':
     case 'goBack':
     case 'combineCommits':
+    case 'setNote':
       return request.commit;
     case 'branchFromStash':
       return state.stashes.some(({ oid }) => oid === request.stash) ? `${request.stash}^1` : null;

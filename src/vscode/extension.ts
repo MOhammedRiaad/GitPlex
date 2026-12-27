@@ -88,6 +88,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     vscode.window.registerWebviewViewProvider(Views.sidebarId, views),
     command('openGraph', () => views.openGraph()),
     command('openSetup', () => views.openSetup()),
+    command('openActivity', () => views.openActivity()),
     command('copyLink', linkFile('copy')),
     command('openOnWebsite', linkFile('open')),
     command('findAction', async () => {

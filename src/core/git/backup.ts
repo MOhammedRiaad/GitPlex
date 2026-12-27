@@ -17,9 +17,9 @@ export async function saveBackup(repo: Repository, target: string, signal?: Abor
   if (await repo.shallow()) {
     throw new Error('Older commits aren’t on your computer, so a backup wouldn’t be complete. Get the full history first.');
   }
-  const [head, refs, { staged, unstaged, conflicted }, stashes, large] = await Promise.all([
+  const [head, { refs, notes }, { staged, unstaged, conflicted }, stashes, large] = await Promise.all([
     repo.resolve('HEAD'),
-    repo.refs(),
+    repo.refsAndNotes(),
     repo.status(),
     repo.stashes(),
     exists(join(repo.commonDir, 'lfs/objects')),
@@ -39,6 +39,7 @@ export async function saveBackup(repo: Repository, target: string, signal?: Abor
   const missing = [
     staged.length + unstaged.length + conflicted.length > 0 && 'changes you haven’t committed',
     stashes.length > 0 && 'stashes',
+    notes !== null && 'notes on commits',
     large && 'large files in Git LFS',
   ].filter((item) => item !== false);
   return missing.length === 0 ? null : `It doesn’t have ${joinWords(missing)}.`;

@@ -125,6 +125,11 @@
         "category": "Git UI"
       },
       {
+        "command": "gitUi.openActivity",
+        "title": "Show Project Activity",
+        "category": "Git UI"
+      },
+      {
         "command": "gitUi.addToCommit",
         "title": "Add Staged Changes to an Older Commit",
         "category": "Git UI"

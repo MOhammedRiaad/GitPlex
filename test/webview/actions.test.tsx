@@ -14,6 +14,7 @@ const rich = repoState({
   undo: { id: '1', label: 'x', time: 0 },
   redo: { id: '2', label: 'y', time: 0 },
   inProgress: null,
+  notes: 'c'.repeat(40),
 });
 
 describe('the table of actions', () => {
@@ -61,7 +62,7 @@ describe('what can’t work now', () => {
 
   it('is nothing in a repository with everything', () => {
     const off = ACTIONS.filter((entry) => entry.unavailable?.(rich)).map(({ id }) => id);
-    expect(off).toEqual(['abort', 'getFullHistory', 'removeWorktree', 'showAllFolders']);
+    expect(off).toEqual(['commitWithoutChanges', 'forgetSolution', 'abort', 'getFullHistory', 'removeWorktree', 'showAllFolders']);
   });
 
   it('is explained for a project with no commits', () => {

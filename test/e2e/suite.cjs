@@ -164,6 +164,29 @@ const tests = {
     git('tag', '--delete', 'e2e-1', 'e2e-2');
   },
 
+  async 'counts the activity of the project in a tab'({ ask, requests }) {
+    requests.length = 0;
+    await vscode.commands.executeCommand('gitUi.openActivity');
+    await until('the tab asks for the activity', () => requests.includes('getActivity'));
+    const counted = await ask('getActivity', { period: 'all', ref: null });
+    assert.ok(JSON.stringify(counted).includes('README.md'));
+  },
+
+  async 'adds a note, renames a tag and commits without changes'({ ask }) {
+    const start = git('rev-parse', 'HEAD');
+    await performWith(ask, { type: 'setNote', commit: start, text: 'Seen in the tests' });
+    assert.equal(git('notes', 'show', start), 'Seen in the tests');
+    git('tag', 'e2e-old');
+    await performWith(ask, { type: 'renameTag', tag: 'e2e-old', to: 'e2e-new' });
+    assert.equal(git('tag', '--list', 'e2e-*'), 'e2e-new');
+    await performWith(ask, { type: 'commit', message: 'Build again', amend: false, all: false, empty: true });
+    assert.equal(git('rev-parse', 'HEAD~1'), start);
+    await performWith(ask, { type: 'undo' });
+    assert.equal(git('rev-parse', 'HEAD'), start);
+    git('tag', '--delete', 'e2e-new');
+    git('notes', 'remove', start);
+  },
+
   async 'shows the history of a file in the graph'({ requests }) {
     requests.length = 0;
     await vscode.commands.executeCommand('gitUi.fileHistory', vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md'));

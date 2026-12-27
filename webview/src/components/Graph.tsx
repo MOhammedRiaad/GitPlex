@@ -25,6 +25,7 @@ const SEARCHES: Record<SearchKind, { label: string; placeholder: string }> = {
   text: { label: 'Text in files', placeholder: 'Text that was added or removed' },
   file: { label: 'Files', placeholder: 'Name of a file or folder' },
 };
+const NO_NOTES: ReadonlySet<string> = new Set();
 const laneX = (lane: number) => LANE / 2 + 3 + Math.min(lane, MAX_LANES) * LANE;
 
 /** What Git found in the whole history, which can go further back than the loaded graph. */
@@ -71,6 +72,24 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
     [names, filter.firstParent],
   );
   const filtered = filter.show !== 'all' || filter.firstParent;
+
+  // Commits with a note get a mark. Asked for next to the history, so that it isn’t slower.
+  const [noted, setNoted] = useState<ReadonlySet<string>>(NO_NOTES);
+  useEffect(() => {
+    let current = true;
+    if (!repo.notes) {
+      setNoted(NO_NOTES);
+      return;
+    }
+    client.request('getNotedCommits', {}).then(
+      (oids) => current && setNoted(new Set(oids)),
+      // Only a mark, so the history is fine without it.
+      () => current && setNoted(NO_NOTES),
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, repo.root, repo.notes]);
 
   // Load again only when a branch, a tag or HEAD moved, not after every edited file.
   const tips = useMemo(
@@ -297,6 +316,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             laneCount={0}
             refs={refs}
             repo={repo}
+            noted={noted}
             selected={selectedCommit}
             matches={null}
             onSelect={setSelected}
@@ -311,6 +331,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             laneCount={layout.laneCount}
             refs={refs}
             repo={repo}
+            noted={noted}
             selected={selectedCommit}
             matches={matchSet}
             onSelect={setSelected}
@@ -388,6 +409,7 @@ function CommitList({
   laneCount,
   refs,
   repo,
+  noted,
   selected,
   matches,
   onSelect,
@@ -400,6 +422,7 @@ function CommitList({
   laneCount: number;
   refs: Map<string, Ref[]>;
   repo: RepoState;
+  noted: ReadonlySet<string>;
   selected: string | null;
   matches: Set<string> | null;
   onSelect: (oid: string) => void;
@@ -509,6 +532,12 @@ function CommitList({
                   />
                 ))}
                 <span className="ellipsis">{commit.subject || '(no message)'}</span>
+                {noted.has(commit.oid) && (
+                  <span className="commit-noted" title="Has a note">
+                    <Icon name="code:note" />
+                    <span className="visually-hidden">Has a note</span>
+                  </span>
+                )}
               </span>
               <span className="commit-author">
                 <Avatar name={commit.author} email={commit.email} />

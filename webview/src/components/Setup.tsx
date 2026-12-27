@@ -18,7 +18,7 @@ import { useLoaded } from '../lib/useLoaded';
 import { FolderPicker } from './FolderPicker';
 import { Icon, IconButton, type IconName } from './Icon';
 import { ProjectHealth } from './ProjectHealth';
-import { Backup, LineEndings, Preferences, Remotes, Space, Who } from './SetupBasics';
+import { Backup, LineEndings, Memory, Preferences, Remotes, Space, Speeds, Who } from './SetupBasics';
 
 /** A tab for what you set up once, and not with every commit. */
 export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
@@ -110,8 +110,23 @@ export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
             about="These apply to all your projects, also when you use Git in a terminal."
             section={setup.preferences}
           >
-            {(preferences) => <Preferences preferences={preferences} />}
+            {(preferences) => (
+              <>
+                <Preferences preferences={preferences} />
+                {setup.memory?.ok && <Memory count={setup.memory.value} />}
+              </>
+            )}
           </Part>
+          {setup.speed && (
+            <Part
+              icon="code:dashboard"
+              title="Faster in large projects"
+              about="These apply to this project only. Small projects don’t need them."
+              section={setup.speed}
+            >
+              {(speed) => <Speeds speed={speed} />}
+            </Part>
+          )}
           <Part
             icon="code:save"
             title="Backup"

@@ -31,6 +31,8 @@ import type {
   Whereabouts,
   WebsiteInfo,
   WebTarget,
+  Activity,
+  ActivityPeriod,
 } from './types';
 
 export type DiffSide = 'staged' | 'unstaged' | 'conflicted';
@@ -88,10 +90,15 @@ export interface Methods {
   /** With `refs`, only the history of these branches and tags, by their full names. */
   getLog: [{ limit: number; refs?: string[]; firstParent?: boolean }, LogPage];
   getCommit: [{ oid: string }, CommitDetails];
+  /** The commits that have a note. */
+  getNotedCommits: [Record<string, never>, string[]];
   /** Which branches and versions have a commit. */
   getWhereabouts: [{ oid: string }, Whereabouts];
   /** Looks through the whole history. A new search stops the one before it. */
   searchHistory: [{ kind: SearchKind; query: string }, LogPage];
+  /** What happened over a while. A new choice stops the count before it. */
+  getActivity: [{ period: ActivityPeriod; ref: string | null }, Activity];
+  openActivity: [Record<string, never>, null];
   /** Finds text in the files of a version. */
   searchFiles: [{ version: string; query: string; matchCase: boolean; pattern: boolean }, FoundInFiles];
   getFileDiff: [{ path: string; side: LineSide }, FileDiff];

@@ -17,6 +17,8 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Also stop what Git started when this stops. Git doesn’t do that by itself for every command. */
   wholeTree?: boolean;
+  /** Takes the output as it arrives. It isn’t kept, so the result has none. */
+  onStdout?: (chunk: Buffer) => void;
   /** Maximum stdout bytes before terminating Git with a `too-large` error. Defaults to 256 MB. */
   maxBuffer?: number;
 }
@@ -55,6 +57,7 @@ const REPOSITORY_VARIABLES = [
   'GIT_OBJECT_DIRECTORY',
   'GIT_ALTERNATE_OBJECT_DIRECTORIES',
   'GIT_NAMESPACE',
+  'GIT_NOTES_REF',
   'GIT_CONFIG_PARAMETERS',
   'GIT_EXTERNAL_DIFF',
   'GIT_TEXTCONV',
@@ -188,7 +191,8 @@ export class GitRunner {
           stop('max-buffer');
           return;
         }
-        stdout.push(chunk);
+        if (options.onStdout) options.onStdout(chunk);
+        else stdout.push(chunk);
       });
       child.stderr.on('data', (chunk: Buffer) => {
         if (stderrBytes >= MAX_STDERR_BYTES) return;

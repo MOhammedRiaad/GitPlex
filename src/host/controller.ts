@@ -11,8 +11,10 @@ import { Repository } from '../core/git/repository';
 import { isRunnable } from '../core/git/renaming';
 import type { GitRunner } from '../core/git/runner';
 import { readComparison } from '../core/git/compare';
+import { notedCommits, readNote } from '../core/git/notes';
 import { previousVersion, readReleaseNotes } from '../core/git/releaseNotes';
 import { readRewrite } from '../core/git/rewrite';
+import { readActivity } from '../core/git/activity';
 import { searchFiles } from '../core/git/searchFiles';
 import { readTemplate } from '../core/git/template';
 import { committedFile, websiteInfo, websiteLink, WebsiteError } from '../core/git/website';
@@ -60,6 +62,8 @@ export interface Editor {
   openCompare(target: CompareTarget): Promise<void>;
   /** Shows a tab to search the files of a version in. */
   openSearch(target: SearchTarget): Promise<void>;
+  /** Opens the tab that says what happened in the project. */
+  openActivity(): Promise<void>;
   /** Opens a file as it was in a commit, to read. */
   openVersion(repository: Repository, commit: string, path: string, line: number): Promise<void>;
   /** Asks where to save a file, and saves it there. */
@@ -106,6 +110,8 @@ const SLOW_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
   downloadLargeFiles: 'Downloading large files…',
   pushTag: 'Pushing the tag…',
   pushAllTags: 'Pushing your tags…',
+  pushNotes: 'Sending notes…',
+  getNotes: 'Getting notes…',
   deleteRemoteBranch: 'Deleting the branch on the remote…',
   optimize: 'Tidying up the history…',
   removeFromHistory: 'Building the history again…',
@@ -117,6 +123,7 @@ const SLOW_ACTIONS: Partial<Record<OperationRequest['type'], string>> = {
 
 function progressTitle(operation: OperationRequest): string | undefined {
   if (operation.type === 'deleteTag' && operation.onRemote) return 'Deleting the tag…';
+  if (operation.type === 'renameTag') return operation.onRemote ? 'Renaming the tag…' : undefined;
   return SLOW_ACTIONS[operation.type];
 }
 
@@ -432,7 +439,7 @@ export class Controller {
   }
 
   /** Only the newest search of a kind matters, so a new one stops the one before. */
-  private async latest<T>(kind: 'history' | 'files', find: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  private async latest<T>(kind: 'history' | 'files' | 'activity', find: (signal: AbortSignal) => Promise<T>): Promise<T> {
     this.searches.get(kind)?.abort();
     const search = new AbortController();
     this.searches.set(kind, search);
@@ -512,9 +519,16 @@ export class Controller {
     const handlers: { [K in MethodName]: (params: Params<K>) => Promise<Result<K>> } = {
       getState: async () => this.view,
       getLog: ({ limit, ...filter }) => session().repository.log(limit, filter),
-      getCommit: ({ oid }) => session().repository.commit(oid),
+      getCommit: async ({ oid }) => {
+        const { repository } = session();
+        const [details, note] = await Promise.all([repository.commit(oid), readNote(repository, oid)]);
+        return { ...details, ...note };
+      },
+      getNotedCommits: () => notedCommits(session().repository),
       getWhereabouts: ({ oid }) => readWhereabouts(session().repository, oid),
       searchHistory: ({ kind, query }) => this.latest('history', (signal) => this.session().repository.search(kind, query, MAX_FOUND, signal)),
+      getActivity: (choice) => this.latest('activity', (signal) => readActivity(session().repository, choice, signal)),
+      openActivity: () => done(this.editor.openActivity()),
       searchFiles: (search) => this.latest('files', (signal) => searchFiles(session().repository, search, signal)),
       getFileDiff: ({ path, side }) => session().service.fileDiff(path, side),
       getCommitDiff: ({ commit, path }) => session().service.commitDiff(commit, path),

@@ -2359,3 +2359,72 @@ body[data-view='graph'] #root {
     }
   }
 }
+
+.commit-noted {
+  flex: none;
+  margin-left: 6px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.commit-note textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.commit-note .commit-body {
+  overflow-wrap: anywhere;
+}
+
+/* Project activity */
+
+.activity-view h2 {
+  font-size: 1.1em;
+}
+
+.activity-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  height: 120px;
+  border-bottom: 1px solid var(--vscode-contrastBorder, var(--line));
+}
+
+.activity-slot {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 32px;
+}
+
+.activity-bar {
+  min-height: 2px;
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  background: var(--accent);
+}
+
+@media (forced-colors: active) {
+  .activity-bar {
+    background: CanvasText;
+  }
+}
+
+.activity-range {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.activity-row {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.activity-what {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

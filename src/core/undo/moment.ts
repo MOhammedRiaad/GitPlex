@@ -21,7 +21,7 @@ export interface Moment {
   /** Full name of the checked-out branch, or null when HEAD is detached. */
   headRef: string | null;
   headOid: string | null;
-  /** Branches and tags, by full name. */
+  /** Branches, tags and notes, by full name. */
   refs: Map<string, string>;
   settings: BranchSetting[];
   inProgress: InProgressKind | null;
@@ -151,6 +151,7 @@ async function readRefs(repo: Repository): Promise<Map<string, string>> {
     '--format=%(objectname) %(refname) %(symref)',
     'refs/heads',
     'refs/tags',
+    'refs/notes',
   ]);
   const refs = new Map<string, string>();
   for (const line of stdout.split('\n')) {

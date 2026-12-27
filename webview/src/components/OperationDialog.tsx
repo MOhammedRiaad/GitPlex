@@ -70,6 +70,7 @@ const TITLES: Partial<Record<OperationRequest['type'], string>> = {
   moveBranch: 'Move the branch to another commit',
   createTag: 'Tag a commit',
   deleteTag: 'Delete a tag',
+  renameTag: 'Rename a tag',
   addRemote: 'Connect to a remote',
   editRemote: 'Change a remote',
 };
@@ -146,6 +147,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   stopSigning: 'code:key',
   createTag: 'code:tag',
   deleteTag: 'code:trash',
+  renameTag: 'code:edit',
   pushTag: 'push',
   pushAllTags: 'push',
   addRemote: 'remote',
@@ -155,6 +157,11 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
   setIdentity: 'code:account',
   setPreference: 'code:settings',
   optimize: 'code:archive',
+  forgetSolution: 'code:discard',
+  forgetAllSolutions: 'code:trash',
+  setNote: 'code:note',
+  pushNotes: 'push',
+  getNotes: 'fetch',
   deleteIgnored: 'code:trash',
   fetch: 'fetch',
   getFullHistory: 'fetch',
@@ -363,6 +370,7 @@ function startsEmpty(operation: OperationRequest): boolean {
     case 'renameBranch':
     case 'moveCommits':
     case 'branchFromStash':
+    case 'renameTag':
     case 'bisectStart':
     case 'addSubmodule':
     case 'trackLargeFiles':
@@ -719,6 +727,19 @@ function renderFields(
             onChange={(message) => change({ ...operation, message })}
           />
           <NotesForTag commit={operation.commit} onNotes={(text) => change({ ...operation, message: [operation.message.trim(), text].filter(Boolean).join('\n\n') })} />
+        </>
+      );
+    case 'renameTag':
+      return (
+        <>
+          <TextField label="New name" value={operation.to} onChange={(to) => change({ ...operation, to })} />
+          {operation.onRemote !== undefined && (
+            <Checkbox
+              label="Rename it on the remote too"
+              checked={operation.onRemote}
+              onChange={(onRemote) => change({ ...operation, onRemote })}
+            />
+          )}
         </>
       );
     case 'deleteTag':

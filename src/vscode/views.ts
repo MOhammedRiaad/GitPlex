@@ -7,7 +7,7 @@ import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, SearchTar
 
 /** Views about something, such as a file. */
 type TargetKind = 'lines' | 'blame' | 'conflict' | 'compare' | 'search';
-type ViewKind = 'sidebar' | 'graph' | 'setup' | TargetKind;
+type ViewKind = 'sidebar' | 'graph' | 'setup' | 'activity' | TargetKind;
 type Target = LinesTarget | BlameTarget | ConflictTarget | CompareTarget | SearchTarget;
 
 /** Loads the web app into a sidebar view or an editor tab. */
@@ -15,6 +15,7 @@ export class Views implements vscode.WebviewViewProvider, vscode.Disposable {
   static readonly sidebarId = 'gitUi.sidebar';
   private graph: vscode.WebviewPanel | undefined;
   private setup: vscode.WebviewPanel | undefined;
+  private activity: vscode.WebviewPanel | undefined;
   /** Every file uses the same tab, so looking at many files doesn’t fill the editor with tabs. */
   private readonly tabs: Partial<Record<TargetKind, vscode.WebviewPanel>> = {};
 
@@ -46,6 +47,15 @@ export class Views implements vscode.WebviewViewProvider, vscode.Disposable {
     this.setup.onDidDispose(() => (this.setup = undefined));
   }
 
+  openActivity(): void {
+    if (this.activity) {
+      this.activity.reveal();
+      return;
+    }
+    this.activity = this.createPanel('activity', 'Project Activity');
+    this.activity.onDidDispose(() => (this.activity = undefined));
+  }
+
   openLines(target: LinesTarget): void {
     this.openTab('lines', `Lines: ${basename(target.path)}`, target);
   }
@@ -69,6 +79,7 @@ export class Views implements vscode.WebviewViewProvider, vscode.Disposable {
   dispose(): void {
     this.graph?.dispose();
     this.setup?.dispose();
+    this.activity?.dispose();
     for (const panel of Object.values(this.tabs)) panel?.dispose();
   }
 

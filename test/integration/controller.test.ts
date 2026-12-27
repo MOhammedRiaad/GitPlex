@@ -26,6 +26,7 @@ function fakeEditor(folders: string[]) {
     openConflict: vi.fn(async () => undefined),
     openCompare: vi.fn(async () => undefined),
     openSearch: vi.fn(async () => undefined),
+    openActivity: vi.fn(async () => undefined),
     openVersion: vi.fn(async () => undefined),
     openFolder: vi.fn(async () => undefined),
     saveFile: vi.fn(async () => undefined),
@@ -431,6 +432,12 @@ describe('answering a view', () => {
     await controller.showSearch();
     expect(editor.openSearch).toHaveBeenLastCalledWith({ root, version: 'refs/heads/main' });
     const head = await test.git('rev-parse', 'HEAD');
+    await ask('openActivity');
+    expect(editor.openActivity).toHaveBeenCalled();
+    expect(await ask('getActivity', { period: 'all', ref: 'refs/heads/other' })).toMatchObject({ result: { commits: 3 } });
+    await test.git('notes', 'add', '-m', 'seen', head);
+    expect(await ask('getNotedCommits')).toMatchObject({ result: [head] });
+    expect(await ask('getCommit', { oid: head })).toMatchObject({ result: { note: 'seen\n' } });
     await ask('openSearch', { version: head });
     expect(editor.openSearch).toHaveBeenLastCalledWith({ root, version: head });
     expect(await ask('searchFiles', { version: head, query: 'ours', matchCase: true, pattern: false })).toMatchObject({ result: { files: [{ path: 'shared.txt' }] } });

@@ -153,6 +153,9 @@ export interface CommitDetails extends CommitSummary {
   inHead: boolean;
   /** Null when nobody signed it. */
   signature: Signature | null;
+  /** Text attached to it, which isn’t part of the commit. */
+  note?: string;
+  noteProblem?: string;
 }
 
 export interface Signature {
@@ -527,7 +530,17 @@ export interface Remote {
   pushUrl: string | null;
 }
 
-export type PreferenceName = 'rememberConflicts' | 'showOriginal' | 'pruneBranches' | 'pushTags' | 'longPaths';
+/** Settings that make Git faster in large projects. They apply to one project, and not to all of them. */
+export type SpeedName = 'fileWatcher' | 'untrackedCache' | 'commitGraph';
+
+export type PreferenceName = 'rememberConflicts' | 'showOriginal' | 'pruneBranches' | 'pushTags' | 'longPaths' | SpeedName;
+
+export interface Speed {
+  name: SpeedName;
+  enabled: boolean;
+  /** Why it can’t be changed here. */
+  unavailable?: string;
+}
 
 export interface Preference {
   name: PreferenceName;
@@ -544,6 +557,30 @@ export interface DiskSpace {
 /** One part of the setup. A problem with one tool shouldn’t hide the others. */
 export type Section<T> = { ok: true; value: T } | { ok: false; problem: string };
 
+export type ActivityPeriod = '30d' | '90d' | 'year' | 'all';
+
+export interface ActivityPerson {
+  name: string;
+  email: string;
+  /** Commits they made, alone or together with others. */
+  commits: number;
+}
+
+/** What happened on a branch over a while. Merges are left out. */
+export interface Activity {
+  commits: number;
+  /** There were more commits than get counted. */
+  cut: boolean;
+  /** In the order of their names, and not all of them when there are very many. */
+  people: ActivityPerson[];
+  peopleTotal: number;
+  /** When each bar starts, in seconds. */
+  weeks: { start: number; commits: number }[];
+  weeksPerBar: number;
+  /** The files that changed in the most commits. */
+  files: { path: string; commits: number }[];
+}
+
 export interface ProjectSetup {
   identity: Section<Identity>;
   remotes: Section<Remote[]>;
@@ -553,6 +590,9 @@ export interface ProjectSetup {
   hooks: Section<Hooks>;
   signing: Section<Signing>;
   preferences: Section<Preference[]>;
+  speed?: Section<Speed[]>;
+  /** How many solutions to conflicts Git remembers here. */
+  memory?: Section<number>;
   space: Section<DiskSpace>;
 }
 
@@ -627,6 +667,10 @@ export interface RepoState {
   redo: UndoEntry | null;
   /** The current branch has lost its commit, which looks like a new project. */
   damaged?: boolean;
+  /** Changes when notes on commits do. Left out when there are none. */
+  notes?: string;
+  /** Files with conflicts that Git settled from memory. */
+  remembered?: string[];
 }
 
 /** What to show on the website of a remote. The address itself is never chosen by the views. */
@@ -697,8 +741,11 @@ export type OperationRequest =
   | { type: 'stage'; paths: string[] }
   | { type: 'unstage'; paths: string[] }
   | { type: 'discard'; paths: string[] }
-  /** `skipHooks` leaves out the checks that would run before it. */
-  | { type: 'commit'; message: string; amend: boolean; all: boolean; skipHooks?: boolean; coAuthors?: Person[] }
+  /**
+   * `skipHooks` leaves out the checks that would run before it. `empty` makes a commit without any changes,
+   * for starting an automatic build again.
+   */
+  | { type: 'commit'; message: string; amend: boolean; all: boolean; skipHooks?: boolean; coAuthors?: Person[]; empty?: boolean }
   | { type: 'uncommit' }
   | { type: 'createBranch'; name: string; startPoint?: string; checkout: boolean }
   | { type: 'switchBranch'; branch: string }
@@ -801,6 +848,8 @@ export type OperationRequest =
   /** `onRemote` is only there when the repository has a remote. */
   | { type: 'deleteTag'; tag: string; onRemote?: boolean }
   | { type: 'pushTag'; tag: string }
+  /** With `onRemote`, the remote gets the new name and loses the old one. */
+  | { type: 'renameTag'; tag: string; to: string; onRemote?: boolean }
   | { type: 'pushAllTags' }
   | { type: 'addRemote'; name: string; url: string }
   /** Changes the name, the address or both. */
@@ -810,6 +859,13 @@ export type OperationRequest =
   | { type: 'deleteRemoteBranch'; branch: string }
   | { type: 'setIdentity'; name: string; email: string; everywhere: boolean }
   | { type: 'setPreference'; name: PreferenceName; enabled: boolean }
+  /** Empty text removes the note. */
+  | { type: 'setNote'; commit: string; text: string }
+  | { type: 'pushNotes'; remote: string }
+  | { type: 'getNotes'; remote: string }
+  /** For a file that Git settled from memory: brings the conflict back. */
+  | { type: 'forgetSolution'; path: string }
+  | { type: 'forgetAllSolutions' }
   | { type: 'optimize' }
   | { type: 'deleteIgnored'; paths: string[] }
   | { type: 'resolve'; paths: string[]; side: 'ours' | 'theirs' }

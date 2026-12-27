@@ -205,6 +205,8 @@ const sidebarState: Partial<RepoState> = {
     tag('v1'),
   ],
   staged: [{ path: 'a.ts', kind: 'modified' }],
+  conflicted: [{ path: 'c.ts', kind: 'conflicted', conflict: 'both-changed' }],
+  remembered: ['c.ts'],
   unstaged: [
     { path: 'b.ts', kind: 'modified' },
     { path: 'new.txt', kind: 'untracked' },
@@ -240,6 +242,8 @@ async function setupLabels(signing: boolean): Promise<string[]> {
       identity: ok({ name: 'Ada', email: 'ada@example.com', own: false }),
       remotes: ok([{ name: 'origin', url: 'https://example.com/a.git', hasPassword: false, pushUrl: null }]),
       preferences: ok([{ name: 'pruneBranches' as const, enabled: false }]),
+      memory: ok(1),
+      speed: ok([{ name: 'fileWatcher' as const, enabled: false }]),
       space: ok({ history: 10, ignored: ['build/'] }),
       submodules: ok([
         { path: 'libs/a', url: 'https://example.com/a.git', status: 'missing' as const, branch: null, changes: 0 },

@@ -10,6 +10,8 @@ import { planAddHook, planToggleHook } from './planHooks';
 import { planDownloadLargeFiles, planTrackLargeFiles, planUntrackLargeFiles } from './planLargeFiles';
 import { planLines } from './planLines';
 import { planMoveBranch } from './planMoveBranch';
+import { planForgetAllSolutions, planForgetSolution } from './planMemory';
+import { planGetNotes, planPushNotes, planSetNote } from './planNotes';
 import { planAddRemote, planDeleteRemoteBranch, planEditRemote, planRemoveRemote } from './planRemotes';
 import { planStartSigning, planStopSigning } from './planSigning';
 import { planAddSubmodule, planRemoveSubmodule, planUpdateSubmodules } from './planSubmodules';
@@ -38,7 +40,7 @@ import { planApplyPatch } from './planPatch';
 import { planPlaces } from './planPlaces';
 import { planSkipInBlame } from './planSkip';
 import { planTakeVersion } from './planVersion';
-import { planCreateTag, planDeleteTag, planPushAllTags, planPushTag } from './planTags';
+import { planCreateTag, planDeleteTag, planPushAllTags, planPushTag, planRenameTag } from './planTags';
 import { openElsewhere, planAddWorktree, planRemoveWorktree } from './planWorktrees';
 import {
   planCherryPick,
@@ -232,6 +234,8 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planDeleteTag(request, context);
     case 'pushTag':
       return planPushTag(request, context);
+    case 'renameTag':
+      return planRenameTag(request, context);
     case 'pushAllTags':
       return planPushAllTags(context);
     case 'addRemote':
@@ -246,6 +250,16 @@ function planRequest(request: PlannableRequest, context: PlanContext): Planned {
       return planSetIdentity(request, context);
     case 'setPreference':
       return planSetPreference(request, context);
+    case 'setNote':
+      return planSetNote(request, context);
+    case 'pushNotes':
+      return planPushNotes(request, context);
+    case 'getNotes':
+      return planGetNotes(request, context);
+    case 'forgetSolution':
+      return planForgetSolution(request, context);
+    case 'forgetAllSolutions':
+      return planForgetAllSolutions(context);
     case 'optimize':
       return planOptimize(context);
     case 'deleteIgnored':
@@ -278,6 +292,7 @@ export const SETTINGS_ONLY = [
   'setUpstream',
   'setIdentity',
   'setPreference',
+  'pushNotes',
 ] as const satisfies readonly OperationRequest['type'][];
 
 const ALLOWED_IN_PROGRESS: readonly OperationRequest['type'][] = [
@@ -289,6 +304,7 @@ const ALLOWED_IN_PROGRESS: readonly OperationRequest['type'][] = [
   'discardLines',
   'resolve',
   'resolvePlaces',
+  'forgetSolution',
   'fetch',
   'getFullHistory',
   'addWorktree',
@@ -423,7 +439,7 @@ function planDiscard(paths: string[], { state, unrecoverable }: PlanContext): Pl
 // Commits
 
 function planCommit(
-  request: { message: string; amend: boolean; all: boolean; skipHooks?: boolean; coAuthors?: Person[] },
+  request: { message: string; amend: boolean; all: boolean; skipHooks?: boolean; coAuthors?: Person[]; empty?: boolean },
   context: PlanContext,
 ): Planned {
   const { state, headCommit, huge } = context;
@@ -433,8 +449,15 @@ function planCommit(
   }
   if (request.amend && !headCommit) return refuse('There’s no commit to amend yet.');
   if (!message && !request.amend) return refuse('Write a commit message first.');
-  const stagesEverything = request.all && state.unstaged.length > 0;
-  if (state.staged.length === 0 && !stagesEverything && !request.amend && state.inProgress !== 'merge') {
+  const empty = request.empty === true;
+  if (empty) {
+    if (request.amend) return refuse('Amending changes the last commit. A commit without changes is a new one.');
+    if (!state.head.oid) return refuse('This project has no commits yet.', 'Make your first commit with files in it.');
+    if (state.inProgress) return refuse(`A ${state.inProgress} is in progress.`, `Finish or abort the ${state.inProgress} first.`);
+    if (state.staged.length > 0) return refuse('You have staged changes.', 'Commit them, or unstage them first.');
+  }
+  const stagesEverything = request.all && !empty && state.unstaged.length > 0;
+  if (state.staged.length === 0 && !stagesEverything && !request.amend && !empty && state.inProgress !== 'merge') {
     return state.unstaged.length > 0
       ? refuse('Nothing is staged.', 'Stage the changes you want in this commit.')
       : refuse('There’s nothing to commit.');
@@ -450,14 +473,16 @@ function planCommit(
   const published = request.amend && headCommit!.published;
   const subject = message.split('\n')[0]! || headCommit?.subject || '';
   return accept({
-    title: request.amend ? 'Amend the last commit' : 'Commit',
+    title: request.amend ? 'Amend the last commit' : empty ? 'Commit without changes' : 'Commit',
     summary: request.amend
       ? 'Replaces the last commit with a new one that includes your staged changes.'
-      : 'Saves your staged changes as a new step in the history.',
+      : empty
+        ? 'Adds a commit that changes no files. Pushing it starts automatic builds again.'
+        : 'Saves your staged changes as a new step in the history.',
     steps: [
       ...(stagesEverything ? [step(['add', '--all', ...outsideFlag(context)], 'Stages every change.')] : []),
       step(
-        ['commit', ...(request.amend ? ['--amend'] : []), ...(request.skipHooks ? ['--no-verify'] : []), ...(full ? ['--message', full] : ['--no-edit'])],
+        ['commit', ...(request.amend ? ['--amend'] : []), ...(empty ? ['--allow-empty'] : []), ...(request.skipHooks ? ['--no-verify'] : []), ...(full ? ['--message', full] : ['--no-edit'])],
         request.amend ? 'Rewrites the last commit.' : 'Creates the commit.',
       ),
     ],

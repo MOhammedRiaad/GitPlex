@@ -80,6 +80,10 @@ export function compareSides({ head }: RepoState): { left: string; right: string
   return { left, right: head.upstream && !head.upstreamGone ? `refs/remotes/${head.upstream}` : left };
 }
 
+/** The one the other actions use when nobody said which. */
+const mainRemote = ({ remotes }: RepoState) => (remotes.includes('origin') ? 'origin' : remotes[0]!);
+const needsNotes: Check = (repo) => (repo.notes ? null : 'There are no notes yet.');
+
 const copyTarget = (repo: RepoState) => repo.head.branch ?? 'the current commit';
 /** Says how to get to what only Expert mode shows. */
 const asExpert = (mode: Mode, instruction: string) =>
@@ -97,6 +101,16 @@ export const ACTIONS: readonly Action[] = [
     unavailable: all(needsChanges, (repo) => (repo.conflicted.length > 0 ? 'Resolve the conflicts first.' : null)),
     choose: (repo) =>
       inSidebar('Commit', `Write a commit message, then choose “${repo.staged.length === 0 && repo.unstaged.length > 0 ? 'Stage all and commit' : 'Commit'}”.`),
+  },
+  {
+    id: 'commitWithoutChanges',
+    title: 'Start an automatic build again',
+    sentence: 'Makes a commit that changes no files.',
+    icon: 'commit',
+    words: 'git commit --allow-empty empty commit without changes trigger rebuild rerun ci pipeline deploy',
+    expert: true,
+    unavailable: all(needsCommit, needsNothingUnderWay, (repo) => (repo.staged.length > 0 ? 'Commit or unstage your staged changes first.' : null)),
+    choose: (_repo, mode) => inSidebar('Commit', asExpert(mode, 'Write a commit message, then choose “Commit without changes”.')),
   },
   {
     id: 'stage',
@@ -237,6 +251,16 @@ export const ACTIONS: readonly Action[] = [
     words: 'git stash branch conflict apply fails',
     unavailable: needsStash,
     choose: () => inSidebar('Stashes', 'Under “Stashes”, choose “Bring back … on a new branch” next to it.'),
+  },
+
+  {
+    id: 'forgetSolution',
+    title: 'Solve a conflict again that Git filled in',
+    sentence: 'Forgets the remembered solution of a file, and brings the conflict back.',
+    icon: 'code:discard',
+    words: 'git rerere forget checkout --merge remembered resolution wrong reuse recorded',
+    unavailable: (repo) => (repo.remembered?.length ? null : 'Git hasn’t filled in any file from memory.'),
+    choose: () => inSidebar('Conflicts', 'Under “Conflicts”, choose “Forget and settle again: …” next to the file.'),
   },
 
   // Fix a mistake
@@ -645,6 +669,35 @@ export const ACTIONS: readonly Action[] = [
 
   // Share
   {
+    id: 'setNote',
+    title: 'Add a note to a commit',
+    sentence: 'Attaches text to a commit without changing it, so it also works for pushed commits.',
+    icon: 'code:note',
+    words: 'git notes annotate comment remark pushed commit',
+    unavailable: needsCommit,
+    choose: () => inGraph('Select the commit, then choose “Add a note”.'),
+  },
+  {
+    id: 'pushNotes',
+    title: 'Send your notes to the remote',
+    sentence: 'Uploads the notes on commits, which a normal push leaves out.',
+    icon: 'push',
+    words: 'git push refs/notes share notes publish',
+    expert: true,
+    unavailable: all(needsRemote, needsNotes),
+    choose: (repo) => start({ type: 'pushNotes', remote: mainRemote(repo) }),
+  },
+  {
+    id: 'getNotes',
+    title: 'Get notes from the remote',
+    sentence: 'Adds the notes that others sent to yours.',
+    icon: 'fetch',
+    words: 'git fetch notes merge refs/notes download notes',
+    expert: true,
+    unavailable: needsRemote,
+    choose: (repo) => start({ type: 'getNotes', remote: mainRemote(repo) }),
+  },
+  {
     id: 'openWebsite',
     title: 'Open the project on its website',
     sentence: 'Shows it on GitHub, GitLab, Bitbucket, Azure DevOps or another server, in your browser.',
@@ -723,6 +776,15 @@ export const ACTIONS: readonly Action[] = [
     words: 'git push --tags',
     unavailable: all(needsRemote, needsTag),
     choose: () => start({ type: 'pushAllTags' }),
+  },
+  {
+    id: 'renameTag',
+    title: 'Rename a tag',
+    sentence: 'Gives a tag another name, and keeps its message and date.',
+    icon: 'code:edit',
+    words: 'git tag rename move name typo wrong version release',
+    unavailable: needsTag,
+    choose: () => inSidebar('Tags', 'Under “Tags”, choose “Rename …” next to the tag.'),
   },
   {
     id: 'deleteTag',
@@ -1023,6 +1085,30 @@ export const ACTIONS: readonly Action[] = [
     choose: () => inSetup('Under “How Git works for you”, tick what you want.'),
   },
   {
+    id: 'forgetAllSolutions',
+    title: 'Forget all remembered conflict solutions',
+    sentence: 'Git asks again when a conflict you solved before comes up.',
+    icon: 'code:trash',
+    words: 'git rerere clear gc rr-cache remembered resolutions',
+    choose: () => inSetup('Under “How Git works for you”, choose “Forget them all”.'),
+  },
+  {
+    id: 'speed',
+    title: 'Make Git faster in this project',
+    sentence: 'Turns on settings that help when a project has very many files or commits.',
+    icon: 'code:dashboard',
+    words: 'git config core.fsmonitor core.untrackedCache fetch.writeCommitGraph slow performance speed large monorepo',
+    choose: () => inSetup('Under “Faster in large projects”, tick what you want.'),
+  },
+  {
+    id: 'activity',
+    title: 'See what happened in the project lately',
+    sentence: 'Shows how many commits there were, who made them, and which files changed most often.',
+    icon: 'code:graph',
+    words: 'activity statistics shortlog log numstat contributors authors commits per week chart',
+    choose: () => open((client) => client.request('openActivity', {})),
+  },
+  {
     id: 'optimize',
     title: 'Tidy up the history',
     sentence: 'Makes the project smaller without losing any work.',
@@ -1124,6 +1210,7 @@ export const LEADS_TO: Record<OperationRequest['type'], string | { leftOut: stri
   stopSigning: 'stopSigning',
   createTag: 'createTag',
   deleteTag: 'deleteTag',
+  renameTag: 'renameTag',
   pushTag: 'pushTag',
   pushAllTags: 'pushAllTags',
   addRemote: 'addRemote',
@@ -1133,6 +1220,11 @@ export const LEADS_TO: Record<OperationRequest['type'], string | { leftOut: stri
   setIdentity: 'setIdentity',
   setPreference: 'setPreference',
   optimize: 'optimize',
+  forgetSolution: 'forgetSolution',
+  forgetAllSolutions: 'forgetAllSolutions',
+  setNote: 'setNote',
+  pushNotes: 'pushNotes',
+  getNotes: 'getNotes',
   deleteIgnored: 'deleteIgnored',
   resolve: NOT_LISTED('Only exists during a conflict, next to the files that have one.'),
   resolvePlaces: NOT_LISTED('Only exists during a conflict, in the tab for that file.'),

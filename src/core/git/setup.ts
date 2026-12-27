@@ -4,7 +4,8 @@ import { readHooks } from './hooks';
 import { readLargeFiles } from './largeFiles';
 import type { Repository } from './repository';
 import { readRemotes } from './remotes';
-import { identityFrom, preferencesFrom, readSettings } from './settings';
+import { rememberedIds } from './rerere';
+import { identityFrom, preferencesFrom, readSettings, speedFrom } from './settings';
 import { readSigning } from './signing';
 import { readSpace } from './space';
 import { readSubmodules } from './submodules';
@@ -13,7 +14,7 @@ import { readSubmodules } from './submodules';
 export async function readSetup(repo: Repository): Promise<ProjectSetup> {
   const settings = readSettings(repo);
   const hooksPromise = readHooks(repo);
-  const [identity, remotes, submodules, folders, largeFiles, hooks, signing, preferences, space] = await Promise.all([
+  const [identity, remotes, submodules, folders, largeFiles, hooks, signing, preferences, speed, memory, space] = await Promise.all([
     section(settings.then(identityFrom)),
     section(readRemotes(repo)),
     section(readSubmodules(repo).then((all) => all.map(toSubmodule))),
@@ -22,9 +23,11 @@ export async function readSetup(repo: Repository): Promise<ProjectSetup> {
     section(hooksPromise),
     section(readSigning(repo)),
     section(settings.then((all) => preferencesFrom(all))),
+    section(settings.then((all) => speedFrom(all, repo.gitVersion))),
+    section(rememberedIds(repo).then((ids) => ids.size)),
     section(readSpace(repo)),
   ]);
-  return { identity, remotes, submodules, folders, largeFiles, hooks, signing, preferences, space };
+  return { identity, remotes, submodules, folders, largeFiles, hooks, signing, preferences, speed, memory, space };
 }
 
 function toSubmodule({ path, url, status, branch, changes }: Submodule): Submodule {

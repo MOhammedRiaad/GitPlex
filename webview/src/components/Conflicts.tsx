@@ -38,6 +38,7 @@ export function Conflicts({ repo, beginner }: { repo: RepoState; beginner: boole
   const { conflicted, sides } = repo;
   if (conflicted.length === 0) return null;
   const names = sides ?? { ours: 'your version', theirs: 'the other version' };
+  const remembered = repo.remembered ?? [];
   return (
     <section aria-label="Conflicts">
       <div className="title-row">
@@ -49,21 +50,28 @@ export function Conflicts({ repo, beginner }: { repo: RepoState; beginner: boole
       {beginner && (
         <p className="hint">Use one side for the whole file, or open it to decide place by place. If you edit a file yourself, mark it as resolved afterwards.</p>
       )}
+      {remembered.length > 0 && (
+        <p className="hint" role="status">
+          Git settled {remembered.length === 1 ? `“${remembered[0]}”` : `${remembered.length} of these files`} from memory, the way you
+          solved the same conflict before. Look at the result, then mark it as resolved.
+        </p>
+      )}
       <ul className="conflict-list" aria-label="Files with conflicts">
         {conflicted.map((file) => (
-          <Conflict key={file.path} file={file} names={names} />
+          <Conflict key={file.path} file={file} names={names} settled={remembered.includes(file.path)} />
         ))}
       </ul>
     </section>
   );
 }
 
-function Conflict({ file, names }: { file: FileChange; names: Record<Side, string> }) {
+function Conflict({ file, names, settled }: { file: FileChange; names: Record<Side, string>; settled: boolean }) {
   const client = useClient();
   const { start, busy } = useOperations();
   const { name, folder } = splitPath(file.path);
   const kind = file.conflict ?? 'both-changed';
-  const hasPlaces = kind === 'both-changed' || kind === 'both-added';
+  // A file that Git filled in has no places left to decide.
+  const hasPlaces = !settled && (kind === 'both-changed' || kind === 'both-added');
   const openFile = () => void client.request('openDiff', { path: file.path, side: 'conflicted' });
   const choices = kind === 'both-deleted' ? (['ours'] as const) : (['ours', 'theirs'] as const);
   return (
@@ -88,7 +96,23 @@ function Conflict({ file, names }: { file: FileChange; names: Record<Side, strin
           onClick={() => void start({ type: 'stage', paths: [file.path] })}
         />
       </div>
-      <p className="hint">{capitalize(explainConflict(kind, names.ours, names.theirs))}</p>
+      <p className="hint">{settled ? 'Git filled this in from memory.' : capitalize(explainConflict(kind, names.ours, names.theirs))}</p>
+      {settled && (
+        <div className="button-row">
+          <button type="button" className="secondary" aria-label={`Look at the result: ${name}`} onClick={openFile}>
+            Look at the result
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            aria-label={`Forget and settle again: ${name}`}
+            disabled={busy}
+            onClick={() => void start({ type: 'forgetSolution', path: file.path })}
+          >
+            Forget and settle again
+          </button>
+        </div>
+      )}
       <div className="conflict-choices">
         {choices.map((side) => {
           const label = isMissing(kind, side) ? 'Delete the file' : `Use ${names[side]}`;

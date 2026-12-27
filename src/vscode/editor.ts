@@ -103,6 +103,10 @@ export class VsCodeEditor implements Editor {
     await vscode.commands.executeCommand('gitUi.openCompare', target);
   }
 
+  async openActivity(): Promise<void> {
+    await vscode.commands.executeCommand('gitUi.openActivity');
+  }
+
   async openSearch(target: SearchTarget): Promise<void> {
     await vscode.commands.executeCommand('gitUi.openSearch', target);
   }

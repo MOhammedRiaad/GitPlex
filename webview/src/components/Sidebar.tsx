@@ -324,6 +324,10 @@ function SetupLink({ sparse, shallow }: { sparse: boolean; shallow: boolean }) {
         <Icon name="code:settings-gear" />
         Project setup
       </button>
+      <button type="button" className="link" onClick={() => void client.request('openActivity', {})}>
+        <Icon name="code:graph" />
+        Project activity
+      </button>
       {sparse && <p className="hint">Only some folders of this project are on your disk. You can change that in the setup.</p>}
       {shallow && (
         <p className="hint">
@@ -462,9 +466,18 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
     setMessage(text);
     client.saveDraft(text, repo.root);
   };
-  const commit = async () => {
-    if (!ready || busy) return;
-    const result = await start({ type: 'commit', message, amend: amending, all, ...(skipping ? { skipHooks: true } : {}), ...(coAuthors.length > 0 ? { coAuthors } : {}) });
+  const offersEmpty = !beginner && repo.head.oid !== null && repo.inProgress === null && repo.staged.length === 0 && !amending;
+  const commit = async (empty = false) => {
+    if (busy || (empty ? message.trim() === '' : !ready)) return;
+    const result = await start({
+      type: 'commit',
+      message,
+      amend: amending,
+      all: all && !empty,
+      ...(skipping ? { skipHooks: true } : {}),
+      ...(coAuthors.length > 0 ? { coAuthors } : {}),
+      ...(empty ? { empty } : {}),
+    });
     if (result?.status !== 'done') return;
     update('');
     setAmend(false);
@@ -527,6 +540,15 @@ function CommitBox({ repo, beginner }: { repo: RepoState; beginner: boolean }) {
         <Icon name="commit" />
         {amending ? 'Amend commit' : all ? 'Stage all and commit' : 'Commit'}
       </button>
+      {offersEmpty && (
+        <>
+          <button type="button" className="link" disabled={busy || message.trim() === '' || repo.conflicted.length > 0} onClick={() => void commit(true)}>
+            <Icon name="commit" />
+            Commit without changes
+          </button>
+          <p className="hint">A commit that changes no files, for starting an automatic build again. It needs a message.</p>
+        </>
+      )}
       {repo.staged.length > 0 && repo.head.oid && repo.inProgress === null && !amending && (
         <button
           type="button"

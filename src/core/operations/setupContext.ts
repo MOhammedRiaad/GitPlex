@@ -2,8 +2,10 @@ import { join } from 'node:path';
 import type { OperationRequest, RepoState, ShownFolders, Signing } from '../../shared/types';
 import { ignoredInHidden, projectFolders, readFolders, withoutNested } from '../git/folders';
 import { readHookContent, readHooks } from '../git/hooks';
+import { isNotesRef, notesRef, readNote } from '../git/notes';
 import { hugeFiles, readLargeFiles } from '../git/largeFiles';
 import type { Repository } from '../git/repository';
+import { readSettled, rememberedIds } from '../git/rerere';
 import { readSigning, SIGNING_SETTINGS } from '../git/signing';
 import { readRemotes } from '../git/remotes';
 import { identityFrom, readSettings } from '../git/settings';
@@ -70,6 +72,25 @@ export async function setupContext(repo: Repository, state: RepoState, request: 
       ]);
       return { signing: { ...signing, local: SIGNING_SETTINGS.filter((_, index) => own[index] !== null) } };
     }
+    case 'setNote':
+    case 'pushNotes':
+    case 'getNotes': {
+      const ref = await notesRef(repo);
+      const usable = isNotesRef(ref);
+      const [{ note }, any] = await Promise.all([
+        usable && request.type === 'setNote' ? readNote(repo, request.commit) : Promise.resolve({ note: undefined }),
+        usable ? repo.resolve(ref) : null,
+      ]);
+      return { notes: { ref, note: note ?? null, any: any !== null } };
+    }
+    case 'forgetSolution': {
+      const [settled] = await readSettled(repo, state.conflicted.filter((file) => file.path === request.path));
+      return { settled: settled ?? null };
+    }
+    case 'forgetAllSolutions':
+      return { remembered: (await rememberedIds(repo)).size };
+    case 'renameTag':
+      return { tagFacts: await readTag(repo, request.tag) };
     case 'createTag':
       return { signsTags: (await repo.setting('tag.gpgSign', '--type=bool')) === 'true' };
     case 'getPullRequest':
@@ -79,7 +100,7 @@ export async function setupContext(repo: Repository, state: RepoState, request: 
     case 'setIdentity':
     case 'setPreference': {
       const settings = await readSettings(repo);
-      return { identity: identityFrom(settings), ownSettings: new Set(settings.own.keys()) };
+      return { identity: identityFrom(settings), ownSettings: new Set(settings.own.keys()), fsmonitor: settings.all.get('core.fsmonitor') };
     }
     case 'deleteIgnored': {
       const paths = await repo.ignored();
@@ -102,4 +123,16 @@ async function matchingFiles(repo: Repository, text: string): Promise<string[]> 
   const glob = pattern.includes('/') ? pattern : `**/${pattern}`;
   const { stdout, code } = await repo.read(['ls-files', '-z', '--', `:(glob)${glob}`], { okCodes: [0, 128] });
   return code === 0 ? stdout.split('\0').filter(Boolean) : [];
+}
+
+async function readTag(repo: Repository, tag: string): Promise<PlanContext['tagFacts']> {
+  const { stdout } = await repo.read(['for-each-ref', '--format=%(objectname) %(objecttype) %(refname)', 'refs/tags']);
+  const tags = stdout.split('\n').flatMap((line) => {
+    const [, oid, type, name] = /^(\S+) (\S+) refs\/tags\/(.+)$/.exec(line) ?? [];
+    return name ? [{ oid: oid!, type, name }] : [];
+  });
+  const found = tags.find((each) => each.name === tag);
+  if (!found) return null;
+  const object = found.type === 'tag' ? await repo.readBuffer(['cat-file', 'tag', found.oid]) : null;
+  return { oid: found.oid, object, names: tags.map((each) => each.name) };
 }

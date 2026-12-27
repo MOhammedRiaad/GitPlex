@@ -48,6 +48,16 @@ describe('operation messages', () => {
     { type: 'setIdentity', name: 'Ada', email: 'ada@example.com', everywhere: true },
     { type: 'setPreference', name: 'pushTags', enabled: true },
     { type: 'optimize' },
+    { type: 'setNote', commit: OID('a'), text: '-n “x” ünï\nmore' },
+    { type: 'setNote', commit: OID('a'), text: '' },
+    { type: 'pushNotes', remote: 'origin' },
+    { type: 'getNotes', remote: 'my remote' },
+    { type: 'forgetSolution', path: '-dash “x” ünï.txt' },
+    { type: 'forgetAllSolutions' },
+    { type: 'setPreference', name: 'fileWatcher', enabled: false },
+    { type: 'setPreference', name: 'commitGraph', enabled: true },
+    { type: 'commit', message: 'again', amend: false, all: false, empty: true },
+    { type: 'renameTag', tag: 'v1', to: 'v2 “ü”', onRemote: true },
     { type: 'deleteIgnored', paths: ['build/', '.env'] },
     { type: 'moveBranch', commit: OID('a'), keep: 'staged' },
     { type: 'merge', source: 'a', strategy: 'rebase' },
@@ -156,6 +166,17 @@ describe('operation messages', () => {
     ['no ignored files', { type: 'deleteIgnored', paths: [] }],
     ['an option instead of a tag', { type: 'pushTag', tag: '--all' }],
     ['an option instead of a remote to remove', { type: 'removeRemote', remote: '--x' }],
+    ['a note on a name', { type: 'setNote', commit: 'HEAD', text: 'x' }],
+    ['a note with a null byte', { type: 'setNote', commit: OID('a'), text: 'a\0' }],
+    ['a note on another ref', { type: 'setNote', commit: OID('a'), text: 'x', ref: 'refs/heads/main' }],
+    ['an option instead of a remote for notes', { type: 'pushNotes', remote: '--mirror' }],
+    ['an option instead of a remote to get from', { type: 'getNotes', remote: '--upload-pack=x' }],
+    ['a solution of a file outside', { type: 'forgetSolution', path: '../a' }],
+    ['a solution of no file', { type: 'forgetSolution' }],
+    ['forgetting solutions in a folder', { type: 'forgetAllSolutions', folder: '/tmp' }],
+    ['an option instead of a tag to rename', { type: 'renameTag', tag: '-d', to: 'x' }],
+    ['a tag renamed to nothing', { type: 'renameTag', tag: 'v1' }],
+    ['a setting by its Git name', { type: 'setPreference', name: 'core.fsmonitor', enabled: true }],
     ['a tag on a name', { type: 'createTag', name: 'v1', commit: 'HEAD', message: '' }],
     ['a branch moved to a name', { type: 'moveBranch', commit: 'HEAD~1', keep: 'staged' }],
     ['an unknown way to move', { type: 'moveBranch', commit: OID('a'), keep: 'merge' }],
@@ -313,5 +334,24 @@ describe('other messages', () => {
     ['a missing id', { kind: 'request', method: 'getState', params: {} }],
   ])('refuses %s', (_name, value) => {
     expect(parseWebviewMessage(value)).toBeNull();
+  });
+});
+
+describe('asking about the project’s activity', () => {
+  const ask = (method: string, params: unknown) => parseWebviewMessage({ kind: 'request', id: 1, method, params });
+
+  it('takes a period and a branch by its full name', () => {
+    expect(ask('getActivity', { period: '30d', ref: null })).not.toBeNull();
+    expect(ask('getActivity', { period: 'all', ref: 'refs/remotes/origin/main' })).not.toBeNull();
+    expect(ask('openActivity', {})).not.toBeNull();
+  });
+
+  it.each([
+    { period: 'week', ref: null },
+    { period: 'all', ref: '--all' },
+    { period: 'all', ref: 'HEAD' },
+    { period: 'all' },
+  ])('refuses %o', (params) => {
+    expect(ask('getActivity', params)).toBeNull();
   });
 });

@@ -69,6 +69,7 @@ const FORMS: ReadonlySet<OperationRequest['type']> = new Set([
   'addHook',
   'moveBranch',
   'createTag',
+  'renameTag',
   'addRemote',
   'editRemote',
 ]);

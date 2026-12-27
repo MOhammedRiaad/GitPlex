@@ -67,7 +67,12 @@ First version.
 - Run checks before each commit or push (hooks), and see what a check said when it stops one
 - Sign commits with an SSH or GPG key, and see whether a commit is signed
 - Split a commit into two, by file or by line
-- Tag commits, and push or delete tags
+- Tag commits, and push, rename or delete tags
+- Add notes to commits, mark them in the graph, and send them to a remote or get them
+- Say which conflicts Git solved from memory, bring one back, and forget remembered solutions
+- See how many commits there were lately, who made them, and which files changed most often
+- Make a commit without changes, to start an automatic build again
+- Turn on settings that make Git faster in large projects
 - Connect to remotes, change or remove them, and delete branches on them
 - Put your commits on top of another branch (rebase)
 - Move a branch to another commit, and choose what happens to the changes (reset)

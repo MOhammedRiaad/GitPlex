@@ -3,6 +3,7 @@ import type { CommitDetails, CommitSummary, Ref, RepoState, Signature, WebsiteIn
 import { combinedMessage, currentVersion, fullDate, goBackMessage, partlyRevertedMessage, plural } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
+import { CommitNote } from './CommitNote';
 import { FileList } from './FileList';
 import { RefLabel } from './Graph';
 import { Avatar } from './Avatar';
@@ -55,7 +56,7 @@ export function CommitPanel({
     return () => {
       current = false;
     };
-  }, [client, oid, repo.head.oid]);
+  }, [client, oid, repo.head.oid, repo.notes]);
 
   const edit = (line: CommitSummary[], stopHere = false) =>
     void start(
@@ -92,6 +93,7 @@ export function CommitPanel({
             </code>
           </div>
           {commit.signature && <SignatureNote signature={commit.signature} />}
+          <CommitNote commit={commit} repo={repo} expert={expert} />
           <div className="button-row">
             <button
               type="button"

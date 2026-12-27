@@ -50,13 +50,14 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 - **Keep some commits to yourself.** Push everything up to a commit you choose. Newer ones stay on your computer.
 - **Every line shows as changed?** That's often because Windows ends lines in another way than Mac and Linux. Store them the same way for everyone, with one action.
 - **Rename files so that Git notices.** That includes changes of only upper and lower case, which Windows and Mac often miss. You can also mark a script as a program, even on Windows, so that Mac and Linux can run it.
-- **Tag versions.** Tag any commit, with or without a message, then push one tag or all of them, or delete a tag. Git UI can write the release notes from the commits since the last version. Edit them, copy them, or put them into the tag's message.
+- **Tag versions.** Tag any commit, with or without a message, then push one tag or all of them, rename a tag, or delete it. Git UI can write the release notes from the commits since the last version. Edit them, copy them, or put them into the tag's message.
 - **Recover lost work.** Bring back single files from before any recorded action, and find commits that no branch holds anymore. Files that a commit deleted long ago are listed too, and come back with one click.
 - **Get the full history.** If a project was downloaded without its older commits (a shallow clone), Git UI says so and downloads the rest. Until then, it stops you from changing the oldest commit you have, because Git would cut your branch off from its history.
 - **Set up a project.** The setup page covers what you do once per project:
   - Tell Git your name and email, for all your projects or only for this one.
   - Connect to a remote, such as a repository on GitHub or GitLab. Change its address, or disconnect.
   - Turn on helpful Git settings, such as remembering how you resolve conflicts.
+  - In large projects, turn on settings that make Git faster there.
   - Download repositories inside this one, add them, and keep them at the right version (submodules).
   - Keep only the folders you work on, in very large projects (sparse checkout).
   - Store large files outside the history (Git LFS). Git UI also warns you before you commit a file over 50 MB.
@@ -65,6 +66,10 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
   - Free up disk space. Tidy up the history, or choose ignored files to delete.
   - Test the connection to a remote. If it fails, Git UI says why and what to do about it.
   - Check whether the history is damaged, for example after a power cut, and repair it. Missing parts come from your own files or from the remote.
+- **Add notes to commits.** Write something about a commit without changing it, also after it was pushed. Commits with a note are marked in the graph. In expert mode, send your notes to a remote and get the ones others wrote.
+- **A conflict you solved before.** With the setting for remembering conflicts, Git fills in the same solution next time. Git UI says which files it filled in, and can bring the conflict back if the old solution doesn't fit.
+- **See what happened lately.** How many commits there were, who made them, how many per week, and which files changed most often. It counts, and doesn't rank anybody.
+- **Start an automatic build again.** In expert mode, make a commit without any changes.
 - **Choose your level.** Beginner mode explains each step and previews every action. Expert mode adds more options and previews only the risky ones.
 
 ## Getting started
@@ -81,9 +86,11 @@ You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for mer
 
 - **Pushes.** Other people may already have the commits. Revert them instead.
 - **Branches and tags deleted on a remote.** The preview warns you if a branch has commits that are nowhere else.
+- **A tag renamed on a remote.** Undo gives it the old name back on your computer. The remote keeps the new one.
+- **Remembered conflict solutions that you forget.** Git can't get them back. It remembers what you decide the next time.
 - **A password that others have seen.** You can remove it from your history, but not from theirs. Change it first. So that you can undo the removal, Git UI also keeps the old commits on your computer, until 50 newer actions have replaced that restore point and Git has tidied up.
 - **Ignored files.** Restore points leave out files that `.gitignore` excludes. If you delete them to free up space, they're gone. When another branch or commit would replace one, such as a file with your own settings, Git UI warns you and keeps your copy in the restore point. It can't know that for commits that only arrive during a pull, so fetch first if you have such files.
-- **Backups.** A backup is a file outside your project, so delete it yourself if you don't need it. It doesn't have stashes, uncommitted changes or restore points. Git UI tells you when it leaves something out.
+- **Backups.** A backup is a file outside your project, so delete it yourself if you don't need it. It doesn't have stashes, notes, uncommitted changes or restore points. Git UI tells you when it leaves something out.
 - **Files you keep to yourself.** Undo doesn't touch them. If it would have to, it stops and names them, so that you can show their changes again first.
 - **Repairs.** Undo can't take back a repair of a damaged project. The repair deletes nothing, though: it moves damaged files to a folder inside `.git` and tells you which one. If a branch has lost its place, it points it to the newest version that's still complete.
 - **Large new files.** Untracked files over 10 MB are left out. Git UI warns you before discarding one, and you can change the limit.
@@ -91,6 +98,7 @@ You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for mer
 - **Other repositories inside this one.** Undo brings back which version your project uses, not files or commits inside the other repository.
 - **Ignored files in a folder you renamed.** Undo gives the folder its old name back, but ignored files in it stay under the new one.
 - **A rule to ignore files only on this computer.** Delete its line in `.git/info/exclude` to take it back. Undo works for rules in `.gitignore`.
+- **Notes you got or sent.** Undo takes back notes that you got from a remote, but not notes that you sent there.
 - **Changes on the setup page to your name, remotes, Git settings, folders, checks and signing.** You can change each of them back there. Disconnecting from a remote also removes its branches from the graph, until you connect again and fetch. Hiding a folder deletes the ignored files in it. The preview lists those files first.
 - **Changes made outside Git UI.** If a terminal command moved a branch, Git UI refuses to undo rather than guess.
 

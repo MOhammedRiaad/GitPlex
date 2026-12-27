@@ -165,14 +165,21 @@ export class Repository {
   }
 
   async refs(): Promise<Ref[]> {
+    return (await this.refsAndNotes()).refs;
+  }
+
+  /** In one command, with something that changes whenever the notes do, or null without any. */
+  async refsAndNotes(): Promise<{ refs: Ref[]; notes: string | null }> {
     const { stdout } = await this.read([
       'for-each-ref',
       `--format=${REF_FORMAT}`,
       'refs/heads',
       'refs/remotes',
       'refs/tags',
+      'refs/notes',
     ]);
-    return parseRefs(stdout);
+    const notes = stdout.split('\n').filter((line) => line.startsWith('refs/notes/')).map((line) => line.split('\0')[1]);
+    return { refs: parseRefs(stdout), notes: notes.length > 0 ? notes.join(' ') : null };
   }
 
   async remotes(): Promise<string[]> {

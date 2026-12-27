@@ -30,6 +30,9 @@ export interface PlannedOperation {
   okCodes?: readonly number[];
   /** A change to a hook, which is a file and has no Git command. */
   hook?: HookChange;
+  /** Remembered conflict solutions to remove, by their IDs, or all of them. There’s no Git command for these. */
+  forgets?: string[];
+  forgetsAll?: boolean;
   /** Untracked files that the steps delete. Git before 2.27 skips some of them without saying so. */
   deletes?: string[];
   /** Commands that leave the operation the steps started, in case one of them fails. */
@@ -77,6 +80,8 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
   input?: Buffer;
   okCodes?: readonly number[];
   hook?: HookChange;
+  forgets?: string[];
+  forgetsAll?: boolean;
   deletes?: string[];
   rollback?: string[][];
   returnTo?: string;
@@ -91,7 +96,7 @@ interface Draft extends Omit<OperationPlan, 'fingerprint' | 'warnings'> {
 }
 
 export function accept(draft: Draft): Planned {
-  const { label, doneMessage, restorePoint = true, script, rebuild, spread, input, okCodes, hook, deletes, rollback, returnTo, writes, check, marks, staysOnDisk, skipCapture, seal, state, warnings = [], ...rest } = draft;
+  const { label, doneMessage, restorePoint = true, script, rebuild, spread, input, okCodes, hook, forgets, forgetsAll, deletes, rollback, returnTo, writes, check, marks, staysOnDisk, skipCapture, seal, state, warnings = [], ...rest } = draft;
   const plan = { ...rest, warnings };
   return {
     ok: true,
@@ -106,6 +111,8 @@ export function accept(draft: Draft): Planned {
       ...(input ? { input } : {}),
       ...(okCodes ? { okCodes } : {}),
       ...(hook ? { hook } : {}),
+      ...(forgets ? { forgets } : {}),
+      ...(forgetsAll ? { forgetsAll } : {}),
       ...(deletes ? { deletes } : {}),
       ...(rollback ? { rollback } : {}),
       ...(returnTo ? { returnTo } : {}),

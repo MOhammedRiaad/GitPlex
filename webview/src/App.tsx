@@ -1,5 +1,6 @@
 import { Component, type ReactNode, useState } from 'react';
 import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, SearchTarget, ViewState } from '../../src/shared/protocol';
+import { Activity } from './components/Activity';
 import { Blame } from './components/Blame';
 import { Compare } from './components/Compare';
 import { ConflictEditor } from './components/ConflictEditor';
@@ -13,7 +14,7 @@ import { Sidebar } from './components/Sidebar';
 import { useClient, useViewState } from './lib/host';
 import { OperationsProvider } from './lib/operations';
 
-export type ViewKind = 'sidebar' | 'graph' | 'setup' | 'lines' | 'blame' | 'conflict' | 'compare' | 'search';
+export type ViewKind = 'sidebar' | 'graph' | 'setup' | 'lines' | 'blame' | 'conflict' | 'compare' | 'search' | 'activity';
 export type Target = LinesTarget | BlameTarget | ConflictTarget | CompareTarget | SearchTarget;
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -72,6 +73,8 @@ function View({ view, target = null, state }: { view: ViewKind; target?: Target 
           <Blame repo={repo} target={target as BlameTarget} />
         ) : view === 'graph' ? (
           <Graph repo={repo} mode={mode} />
+        ) : view === 'activity' ? (
+          <Activity repo={repo} />
         ) : view === 'setup' ? (
           <Setup repo={repo} mode={mode} />
         ) : (

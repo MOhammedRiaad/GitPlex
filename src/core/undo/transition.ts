@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { sameBisect, writeBisectSnapshot } from '../git/bisect';
 import { ignoredOnDisk } from '../git/ignoredOnDisk';
 import { describeKept, keptAmong } from '../git/kept';
+import { namesClash } from '../../shared/branchName';
 import type { TreeChange } from '../git/parsers';
 import { isObjectId, type Repository } from '../git/repository';
 import { isPathInside, resolveContained } from '../git/safePath';
@@ -45,7 +46,7 @@ export async function prepareReversal(
     return {
       ok: false,
       problem: 'The repository changed after this action, so it can’t be undone safely.',
-      suggestion: 'Something outside Git UI, such as a terminal command, moved a branch or changed the stashes.',
+      suggestion: 'Something outside Git UI, such as a terminal command, moved a branch or a tag, or changed the notes or stashes.',
     };
   }
 
@@ -253,6 +254,11 @@ async function restoreRefs(repo: Repository, point: RestorePoint): Promise<void>
     if (commands.length === 0) return;
     await runInternal(repo, ['update-ref', '-m', message, '-z', '--stdin'], { stdin: commands.join('') });
   };
+  // Windows and macOS can’t hold two tags whose names differ only in case, or where one is the folder of the
+  // other. So a tag that’s going away may have to go before the one that comes back.
+  const coming = point.refs.filter((change) => change.after === null && change.ref.startsWith('refs/tags/')).map((change) => change.ref);
+  const inTheWay = point.refs.filter((change) => change.before === null && coming.some((ref) => namesClash(ref, change.ref)));
+  await transaction(inTheWay.map((change) => `delete ${change.ref}\0${change.after}\0`));
   await transaction(
     point.refs
       .filter((change) => change.before !== null)
@@ -271,7 +277,7 @@ async function restoreRefs(repo: Repository, point: RestorePoint): Promise<void>
     await runInternal(repo, ['update-ref', '--no-deref', '-m', message, 'HEAD', point.before.headOid]);
   }
   const deleted = point.refs.filter((change) => change.before === null);
-  await transaction(deleted.map((change) => `delete ${change.ref}\0${change.after}\0`));
+  await transaction(deleted.filter((change) => !inTheWay.includes(change)).map((change) => `delete ${change.ref}\0${change.after}\0`));
 
   for (const { ref } of deleted) {
     if (!ref.startsWith('refs/heads/')) continue;

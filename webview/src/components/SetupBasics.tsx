@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import type { Connection, DiskSpace, Identity, Preference, PreferenceName, Remote } from '../../../src/shared/types';
+import type { Connection, DiskSpace, Identity, Preference, PreferenceName, Remote, Speed, SpeedName } from '../../../src/shared/types';
 import { fileSize } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
@@ -180,7 +180,7 @@ function ConnectionResult({ name, result: { reads, pushes, problem, advice, deta
   );
 }
 
-const PREFERENCE: Record<PreferenceName, { label: string; about: string }> = {
+const PREFERENCE: Record<Exclude<PreferenceName, SpeedName>, { label: string; about: string }> = {
   rememberConflicts: {
     label: 'Remember how I resolve conflicts',
     about: 'Fills in the same answer when a conflict comes up again. Handy when you rebase often.',
@@ -210,7 +210,7 @@ export function Preferences({ preferences }: { preferences: Preference[] }) {
       {preferences.map(({ name, enabled }) => (
         <li key={name}>
           <PreferenceBox
-            {...PREFERENCE[name]}
+            {...PREFERENCE[name as Exclude<PreferenceName, SpeedName>]}
             enabled={enabled}
             disabled={busy}
             onChange={(next) => void start({ type: 'setPreference', name, enabled: next })}
@@ -253,6 +253,51 @@ function PreferenceBox({
   );
 }
 
+const SPEED: Record<SpeedName, { label: string; about: string }> = {
+  fileWatcher: { label: 'Watch for changed files', about: 'Git keeps a small program running that notices changes (core.fsmonitor).' },
+  untrackedCache: { label: 'Remember folders without new files', about: 'Git skips folders where nothing was added (core.untrackedCache).' },
+  commitGraph: { label: 'Index commits when fetching', about: 'Reading the history gets quicker (fetch.writeCommitGraph).' },
+};
+
+export function Speeds({ speed }: { speed: Speed[] }) {
+  const { start, busy } = useOperations();
+  return (
+    <ul className="setup-list" aria-label="Faster in large projects">
+      {speed.map(({ name, enabled, unavailable }) => (
+        <li key={name}>
+          <PreferenceBox
+            label={SPEED[name].label}
+            about={unavailable ?? SPEED[name].about}
+            enabled={enabled}
+            disabled={busy || unavailable !== undefined}
+            onChange={(next) => void start({ type: 'setPreference', name, enabled: next })}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What Git remembers about solved conflicts, next to the setting for it. */
+export function Memory({ count }: { count: number }) {
+  const { start, busy } = useOperations();
+  if (count === 0) return <p className="hint">No solutions to conflicts are remembered in this project.</p>;
+  return (
+    <>
+      <p>
+        Git remembers {count === 1 ? '1 solution' : `${count} solutions`} to conflicts in this project.
+      </p>
+      <div className="button-row">
+        <button type="button" className="secondary" disabled={busy} onClick={() => void start({ type: 'forgetAllSolutions' })}>
+          <Icon name="code:trash" />
+          Forget them all
+        </button>
+      </div>
+      <p className="hint">That can’t be undone.</p>
+    </>
+  );
+}
+
 export function LineEndings() {
   const { start, busy } = useOperations();
   return (
@@ -274,7 +319,7 @@ export function Backup({ hasCommits }: { hasCommits: boolean }) {
   const { busy, report } = useOperations();
   return (
     <>
-      <p>A backup has every branch and tag, with the whole history. It doesn’t have uncommitted changes, stashes or settings.</p>
+      <p>A backup has every branch and tag, with the whole history. It doesn’t have uncommitted changes, stashes, notes or settings.</p>
       <div className="button-row">
         <button type="button" className="secondary" disabled={busy || !hasCommits} onClick={() => void client.request('saveBackup', {}).catch(report)}>
           <Icon name="code:save" />
