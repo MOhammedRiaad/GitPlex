@@ -89,6 +89,8 @@ interface OpenDialog {
   /** Set when the repository changed while the user was reading. */
   outdated: boolean;
   finish(result: OperationResult | null): void;
+  /** Had the focus when the action was started, and gets it back. */
+  opener: Element | null;
 }
 
 export function OperationsProvider({ expert, children }: { expert: boolean; children: ReactNode }) {
@@ -100,6 +102,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
   const [notices, setNotices] = useState<Notice[]>([]);
   const nextNotice = useRef(1);
   const nextDialog = useRef(1);
+  const returnTo = useRef<Element | null>(null);
 
   const notify = useCallback((notice: Omit<Notice, 'id'>) => {
     // Only the newest matters. Older ones would describe a state that’s gone.
@@ -153,12 +156,12 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
     (
       operation: OperationRequest,
       plan: OperationPlan | null,
-      { outdated = false, lists = {} }: { outdated?: boolean; lists?: FormLists } = {},
+      { outdated = false, lists = {}, opener = document.activeElement }: { outdated?: boolean; lists?: FormLists; opener?: Element | null } = {},
     ) => {
       // Never silently replace an active confirmation dialog under the user’s cursor/Enter key.
       if (dialogRef.current !== null) return Promise.resolve<OperationResult | null>(null);
       return new Promise<OperationResult | null>((finish) => {
-        const entry: OpenDialog = { id: nextDialog.current++, operation, plan, lists, outdated, finish };
+        const entry: OpenDialog = { id: nextDialog.current++, operation, plan, lists, outdated, finish, opener };
         dialogRef.current = entry;
         setDialog(entry);
       });
@@ -168,7 +171,9 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
 
   const start = useCallback(
     async (operation: OperationRequest, lists: FormLists = {}): Promise<OperationResult | null> => {
-      if (hasForm(operation)) return open(operation, null, { lists });
+      // Looked up now, because buttons lose the focus while they’re off during planning.
+      const opener = document.activeElement;
+      if (hasForm(operation)) return open(operation, null, { lists, opener });
       setRunning((count) => count + 1);
       let planned: Awaited<ReturnType<typeof client.request<'plan'>>>;
       try {
@@ -180,12 +185,14 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
         setRunning((count) => count - 1);
       }
       if (!planned.ok) {
+        returnTo.current = opener;
         notify({ tone: 'info', message: planned.problem, suggestion: planned.suggestion });
         return null;
       }
-      if (planned.needsConfirm) return await open(operation, planned.plan);
+      if (planned.needsConfirm) return await open(operation, planned.plan, { opener });
+      returnTo.current = opener;
       const result = await run(operation, planned.plan);
-      return result?.status === 'changed' ? await open(operation, result.plan, { outdated: true }) : result;
+      return result?.status === 'changed' ? await open(operation, result.plan, { outdated: true, opener }) : result;
     },
     [client, notify, open, reportError, run],
   );
@@ -205,9 +212,19 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
       return;
     }
     dialogRef.current = null;
+    returnTo.current = current.opener;
     setDialog(null);
     current.finish(result);
   };
+
+  // Once the dialog is gone and nothing runs, what opened it can take the focus again.
+  useEffect(() => {
+    if (dialog || running > 0 || !returnTo.current) return;
+    const back = returnTo.current;
+    returnTo.current = null;
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (lost && back.isConnected && back instanceof HTMLElement) back.focus();
+  }, [dialog, running]);
 
   const value = useMemo(() => ({ start, busy: running > 0, report: reportError }), [start, running, reportError]);
   return (
@@ -234,6 +251,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
           onCancel={() => {
             const current = dialogRef.current;
             dialogRef.current = null;
+            returnTo.current = current?.opener ?? null;
             setDialog(null);
             current?.finish(null);
           }}

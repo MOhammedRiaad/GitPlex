@@ -384,7 +384,7 @@ export async function buildContext(
     case 'removeFromHistory': {
       const path = cleanPath(request.path);
       if (!head || pathProblem(path)) break;
-      const past = await readPast(repo, head, path);
+      const past = await readPast(repo, { head, stashes: state.stashes, worktrees: state.worktrees }, path);
       context.past = past;
       const [items, ignoring] = await Promise.all([
         past.changes.length > 0 ? repo.commits(['--no-walk=unsorted', ...past.changes.slice(0, 20)]) : NO_COMMITS,

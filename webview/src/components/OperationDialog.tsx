@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import type { KeepChanges, MergeStrategy, OperationPlan, OperationRequest } from '../../../src/shared/types';
 import { patchLines, timeAgo, versionName } from '../lib/format';
+import { asCopied } from '../../../src/shared/visible';
 import { notesText } from '../../../src/shared/releaseNotes';
 import { ignoreChoices } from '../../../src/shared/ignoreChoices';
 import { useClient } from '../lib/host';
@@ -188,8 +189,10 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
   useEffect(() => {
     const element = dialog.current!;
     element.showModal();
-    // React focuses elements before the dialog opens, when they can't take focus yet.
-    element.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
+    // React focuses elements before the dialog opens, when they can't take focus yet. Without one that’s meant
+    // to get it, the first one does, as browsers would do on their own.
+    const first = element.querySelector<HTMLElement>('[data-initial-focus]') ?? element.querySelector<HTMLElement>('input, select, textarea, button:enabled');
+    first?.focus();
     return () => {
       if (element.open && typeof element.close === 'function') element.close();
     };
@@ -290,9 +293,10 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
           {shown?.title ?? (operation.type === 'pickFiles' ? `${operation.reverse ? 'Revert' : 'Copy'} some files of a commit` : TITLES[operation.type]) ?? 'Review'}
         </h1>
         <div className="dialog-body">
-          {outdated && (
-            <Message tone="warning">The repository changed, so your files stayed as they were. Check the updated plan.</Message>
-          )}
+          {/* Announced, because it appears under the hands of somebody who just agreed to something else. */}
+          <div role="alert">
+            {outdated && <Message tone="warning">The repository changed, so your files stayed as they were. Check the updated plan.</Message>}
+          </div>
           {fields}
           {canTakeAlong(operation) && stacked.length > 0 && (
             <TakeAlong names={stacked} checked={operation.along ?? false} onChange={(along) => change({ ...operation, along })} />
@@ -473,7 +477,17 @@ function Plan({ plan }: { plan: OperationPlan }) {
       {plan.steps.length > 0 && (
         <section>
           <h2>{plan.steps.length === 1 ? 'Git command' : 'Git commands'}</h2>
-          <ol className="plan-steps">
+          {/* Somebody who copies a command gets the real characters, not the marks. */}
+          <ol
+            className="plan-steps"
+            onCopy={(event) => {
+              const selected = window.getSelection()?.toString() ?? '';
+              const copied = asCopied(selected, plan.steps.map((step) => step.command).join('\n'));
+              if (copied === selected) return;
+              event.clipboardData.setData('text/plain', copied);
+              event.preventDefault();
+            }}
+          >
             {plan.steps.map((step, index) => (
               <li key={`${index}-${step.command}`}>
                 <code tabIndex={0}>{step.command}</code>

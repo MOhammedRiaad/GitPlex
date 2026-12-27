@@ -4,6 +4,7 @@ import type { Repository } from '../core/git/repository';
 import type { Editor, HostSettings } from '../host/controller';
 import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, Params, SearchTarget } from '../shared/protocol';
 import type { Mode } from '../shared/types';
+import { visible } from '../shared/visible';
 import { BlobProvider } from './blobs';
 
 const MODES = new Set<Mode>(['beginner', 'expert']);
@@ -57,7 +58,7 @@ export class VsCodeEditor implements Editor {
 
     if (side === 'conflicted') {
       if (!(await diskExists(onDisk))) {
-        void vscode.window.showInformationMessage(`“${name}” isn’t on disk. Choose whether to keep or delete it from the sidebar.`);
+        void vscode.window.showInformationMessage(visible(`“${name}” isn’t on disk. Choose whether to keep or delete it from the sidebar.`));
         return;
       }
       await vscode.window.showTextDocument(onDisk);
@@ -80,7 +81,7 @@ export class VsCodeEditor implements Editor {
       right = await diskOrEmpty(onDisk);
       title = `${name} (not staged)`;
     }
-    await vscode.commands.executeCommand('vscode.diff', left, right, title, { preview: true });
+    await vscode.commands.executeCommand('vscode.diff', left, right, visible(title), { preview: true });
   }
 
   async openGraph(): Promise<void> {
@@ -130,7 +131,7 @@ export class VsCodeEditor implements Editor {
 
   offerSettings(message: string, setting: string): void {
     const open = 'Open Settings';
-    void vscode.window.showInformationMessage(message, open).then((choice) => {
+    void vscode.window.showInformationMessage(visible(message), open).then((choice) => {
       if (choice === open) void vscode.commands.executeCommand('workbench.action.openSettings', setting);
     });
   }
@@ -150,7 +151,7 @@ export class VsCodeEditor implements Editor {
     });
     if (!target) return;
     await vscode.workspace.fs.writeFile(target, content);
-    void vscode.window.showInformationMessage(`Saved ${basename(target.fsPath)}. Anyone with the project can apply it.`);
+    void vscode.window.showInformationMessage(visible(`Saved ${basename(target.fsPath)}. Anyone with the project can apply it.`));
   }
 
   async pickArchive(name: string, root: string): Promise<string | undefined> {
@@ -164,7 +165,7 @@ export class VsCodeEditor implements Editor {
 
   showSaved(path: string, note?: string): void {
     const show = 'Show in Folder';
-    void vscode.window.showInformationMessage(`Saved ${basename(path)}.${note ? ` ${note}` : ''}`, show).then((choice) => {
+    void vscode.window.showInformationMessage(visible(`Saved ${basename(path)}.${note ? ` ${note}` : ''}`), show).then((choice) => {
       if (choice === show) void vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(path));
     });
   }
@@ -214,8 +215,8 @@ export class VsCodeEditor implements Editor {
 
   async pickRepository(repositories: Repository[]): Promise<Repository | undefined> {
     const items = repositories.map((repository) => ({
-      label: repository.name,
-      description: repository.root,
+      label: visible(repository.name),
+      description: visible(repository.root),
       repository,
     }));
     const choice = await vscode.window.showQuickPick(items, { placeHolder: 'Choose a repository' });

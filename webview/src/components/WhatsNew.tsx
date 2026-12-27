@@ -25,8 +25,8 @@ function Notes({ left, right, refs }: { left: string; right: string; refs: reado
   const { value, error } = useLoaded<ReleaseNotes>(() => client.request('getReleaseNotes', { left, right }), left, right, tips);
   const [markdown, setMarkdown] = useState(true);
   const [names, setNames] = useState(false);
-  if (error) return <p className="hint">{error}</p>;
-  if (!value) return <p className="hint">Collecting the changes…</p>;
+  if (error) return <p role="alert" className="hint">{error}</p>;
+  if (!value) return <p role="status" className="hint">Collecting the changes…</p>;
   if (value.groups.length === 0) {
     return <p className="hint">{value.takenBack > 0 ? 'Every change was taken back again, so there’s nothing to list.' : 'There’s nothing to list. Merges and copies of older changes don’t count.'}</p>;
   }

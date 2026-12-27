@@ -47,6 +47,7 @@ describe('removing a file from the history', () => {
     otherNames: [],
     published: false,
     tracked: [],
+    keepers: { stashes: [], folders: [] },
     ...overrides,
   });
   const ignoring = { file: '.gitignore', content: null, unusable: null, hasRule: false, tracked: [], all: [], nested: false };
@@ -60,6 +61,20 @@ describe('removing a file from the history', () => {
     ]);
     expect(plan(request, {}, { ...facts, gitVersion: [2, 25, 0] }).commands[0]).toBe('git fast-import --quiet --date-format=raw');
     expect(plan(request, {}, { past: past() }).commands).toHaveLength(2);
+  });
+
+  it('names what else on this computer keeps the file', () => {
+    const stash = (name: string | null) => ({ oid: OID('d'), name, branch: 'main', date: 1 });
+    const text = (stashes: (string | null)[], folders: string[] = []) =>
+      plan(request, {}, { past: past({ keepers: { stashes: stashes.map(stash), folders } }) }).warnings.join('\n');
+    expect(text([])).not.toMatch(/stash|without a branch/);
+    expect(text(['Idea'])).toContain('A stash still has it (“Idea”), and this doesn’t change stashes.');
+    expect(text(['Idea', null])).toContain('2 stashes still have it, and');
+    expect(text([], ['copy'])).toContain('“copy” is a folder of this project that is at a commit with this file');
+    expect(text([], ['a', 'b', 'c', 'd', 'e', 'f'])).toContain('“e” and 1 more are folders');
+    const nothing = { rebuild: { path: 'a.env', commits: [], dropped: new Set<string>(), tips: [] }, changes: [] };
+    expect(problem(request, {}, { past: past({ ...nothing, keepers: { stashes: [stash('Idea')], folders: [] } }) })).toMatch(/^No branch or tag has “a\.env”, but a stash still has it \(“Idea”\)\./);
+    expect(problem(request, {}, { past: past(nothing) })).toMatch(/^No commit has/);
   });
 
   it('says that passwords have to change, and how the old commits stay', () => {

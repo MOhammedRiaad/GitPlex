@@ -104,8 +104,12 @@ describe('the note of a commit', () => {
   it('is sent and fetched with each remote', async () => {
     const { host, user } = await open({ mode: 'expert', state: { notes: 'x', remotes: ['origin', 'fork'] } });
     const section = within(await select(user, 'Newest'));
-    await user.click(section.getByRole('button', { name: 'Send notes to fork' }));
-    await user.click(section.getByRole('button', { name: 'Get notes from origin' }));
+    const remote = section.getByRole('combobox', { name: 'Share notes with' });
+    expect(remote).toHaveValue('origin');
+    await user.selectOptions(remote, 'fork');
+    await user.click(section.getByRole('button', { name: 'Send notes' }));
+    await user.selectOptions(remote, 'origin');
+    await user.click(section.getByRole('button', { name: 'Get notes' }));
     await waitFor(() =>
       expect(host.executed()).toEqual([
         { type: 'pushNotes', remote: 'fork' },

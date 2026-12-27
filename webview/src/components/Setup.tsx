@@ -36,8 +36,8 @@ export function Setup({ repo, mode }: { repo: RepoState; mode: Mode }) {
         </h1>
         {beginner && <p className="hint">Most projects only need your name and a remote. Everything else is optional.</p>}
       </header>
-      {error && <p className="hint">{error}</p>}
-      {!setup && !error && <p className="hint">Loading…</p>}
+      {error && <p role="alert" className="hint">{error}</p>}
+      {!setup && !error && <p role="status" className="hint">Loading…</p>}
       {setup && (
         <>
           <Part

@@ -4,6 +4,7 @@ import { readStopPoint, takeBackLast } from '../../src/core/git/checkCommand';
 import type { OperationRequest } from '../../src/shared/types';
 import { brokenHistory } from '../helpers/history';
 import { TestRepo } from '../helpers/testRepo';
+import { wait } from '../helpers/wait';
 
 const run = (command: string): OperationRequest => ({ type: 'bisectRun', command });
 
@@ -14,8 +15,6 @@ async function started(broken = 5) {
   return { test, commits, before };
 }
 
-/** Some installations of Git have no “sleep”. */
-const wait = (ms: number) => `node -e "setTimeout(() => {}, ${ms})"`;
 const result = async (test: TestRepo) => (await test.service.state()).bisect!.result?.map(({ oid }) => oid);
 
 describe('a command that can’t say whether a version works', () => {

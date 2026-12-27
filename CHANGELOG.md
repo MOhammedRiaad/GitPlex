@@ -7,11 +7,16 @@ First version.
 - Commit graph with search, details and keyboard support
 - Find an action by describing what you want to do
 - Show only the current branch or chosen branches and tags in the graph, or only the main line
-- Open a project, branch, commit or lines of a file on GitHub, GitLab, Bitbucket Cloud, Azure DevOps or Gitea, copy the link, and start a pull request
-- Stage, commit, amend, take back and revert commits
+- Open a project, branch, commit or lines of a file on GitHub, GitLab, Bitbucket Cloud, Azure DevOps, Gitea, Forgejo or Codeberg, copy the link, and start a pull request
+- Create a repository, or copy one from a server
+- Stage, discard, commit, amend, take back and revert
 - Create, switch, rename, delete and merge branches
 - Fetch, pull, push, publish and safe force push
-- Preview with the exact Git command before an action runs
+- Preview with the exact Git command before actions that change your history or branches
+- Command log with every Git command that ran
+- Choose which repository to work on, when a folder has several
+- Characters that can’t be seen are shown as marks, so that names and changes can’t mislead
+- Keyboard use, screen reader names and announcements, and high contrast themes
 - Undo and redo for actions on your computer
 - Notice when you changed commits that are already pushed, and lead to a force push instead of a pull that brings them back
 - Help with conflicts in merges, rebases, cherry-picks and reverts
@@ -41,7 +46,7 @@ First version.
 - Move commits from the wrong branch to a new one
 - Copy several commits from another branch at once
 - Revert several commits at once, or everything since a commit
-- Remove a file or folder from the whole history, such as a password or a huge file, with undo
+- Remove a file or folder from the history of all branches and tags, such as a password or a huge file, with undo
 - Choose whose lines win when a merge has conflicts
 - Name the people who worked on a commit with you (co-authors)
 - Save any version of the project as a zip file

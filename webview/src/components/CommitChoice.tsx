@@ -39,7 +39,7 @@ export function CommitChoice({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [suggested]);
 
-  if (error) return <p className="hint">{error}</p>;
+  if (error) return <p role="alert" className="hint">{error}</p>;
   const commits = value?.commits ?? [];
   const isListed = commit === '' || commits.some(({ oid }) => oid === commit);
   return (

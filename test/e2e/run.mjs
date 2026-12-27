@@ -1,6 +1,6 @@
 // Runs the built extension inside a separate copy of VS Code, on a throwaway repository.
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runTests } from '@vscode/test-electron';
@@ -23,19 +23,27 @@ try {
 
   // Set when this runs in a VS Code terminal, and would start Electron as plain Node.
   delete process.env['ELECTRON_RUN_AS_NODE'];
-  await runTests({
-    version: process.env['VSCODE_TEST_VERSION'] ?? 'stable',
-    extensionDevelopmentPath: root,
-    extensionTestsPath: join(import.meta.dirname, 'suite.cjs'),
-    launchArgs: [
-      project,
-      '--disable-workspace-trust',
-      '--skip-welcome',
-      '--skip-release-notes',
-      `--user-data-dir=${join(folder, 'user')}`,
-      `--extensions-dir=${join(folder, 'extensions')}`,
-    ],
-  });
+  const open = (workspace, env = {}) =>
+    runTests({
+      version: process.env['VSCODE_TEST_VERSION'] ?? 'stable',
+      extensionDevelopmentPath: root,
+      extensionTestsPath: join(import.meta.dirname, 'suite.cjs'),
+      extensionTestsEnv: env,
+      launchArgs: [
+        workspace,
+        '--disable-workspace-trust',
+        '--skip-welcome',
+        '--skip-release-notes',
+        `--user-data-dir=${join(folder, 'user')}`,
+        `--extensions-dir=${join(folder, 'extensions')}`,
+      ],
+    });
+  await open(project);
+  // Once more in a folder that has no repository.
+  const plain = join(folder, 'plain');
+  mkdirSync(plain);
+  writeFileSync(join(plain, 'README.md'), 'no repository here\n');
+  await open(plain, { GIT_UI_E2E_EMPTY: '1' });
 } catch (error) {
   console.error(error);
   failed = true;

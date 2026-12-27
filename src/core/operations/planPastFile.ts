@@ -1,5 +1,5 @@
 import { ignoreChoices } from '../../shared/ignoreChoices';
-import type { OperationRequest } from '../../shared/types';
+import type { OperationRequest, Stash } from '../../shared/types';
 import { withLine } from '../git/ignoring';
 import { rebuildCommands } from '../git/pastFile';
 import { versionAtLeast } from '../git/parsers';
@@ -22,6 +22,16 @@ export function pathProblem(path: string): string | null {
   return parts[0]!.toLowerCase() === '.git' ? 'Git doesn’t keep that folder in the history.' : null;
 }
 
+const quoted = (names: readonly string[]) => names.slice(0, 5).map((name) => `“${name}”`).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '');
+const capital = (text: string) => text[0]!.toUpperCase() + text.slice(1);
+
+/** As part of a sentence. Not every stash has a name. */
+function stashesWithIt(stashes: readonly Stash[]): string {
+  const names = stashes.flatMap(({ name }) => (name ? [name] : []));
+  const count = stashes.length === 1 ? 'a stash still has it' : `${stashes.length} stashes still have it`;
+  return names.length === stashes.length ? `${count} (${quoted(names)})` : count;
+}
+
 /** Takes a file out of every commit on every branch, such as one with a password in it. */
 export function planRemoveFromHistory(request: Extract<OperationRequest, { type: 'removeFromHistory' }>, context: PlanContext): Planned {
   const { state, past, cutOff, ignoring, gitVersion } = context;
@@ -30,9 +40,12 @@ export function planRemoveFromHistory(request: Extract<OperationRequest, { type:
   if (problem) return refuse(problem);
   if (!state.head.oid || !past) return refuse('There are no commits yet.');
   if (state.conflicted.length > 0) return refuse('Some files still have conflicts.', 'Resolve and stage them first.');
-  const { rebuild, changes, folder, otherNames, published, tracked } = past;
+  const { rebuild, changes, folder, otherNames, published, tracked, keepers } = past;
   const { commits, tips } = rebuild;
   if (commits.length === 0) {
+    if (keepers.stashes.length > 0) {
+      return refuse(`No branch or tag has “${path}”, but ${stashesWithIt(keepers.stashes)}.`, 'Delete what you don’t need under “Stashes”. This action only changes branches and tags.');
+    }
     return published
       ? refuse(`Only branches on the remote have “${path}” in their history.`, 'Switch to one of them first. Then it’s on your computer too.')
       : refuse(`No commit has “${path}”.`, 'Enter the name exactly as it was, with its folders. Upper and lower case count.');
@@ -76,7 +89,13 @@ export function planRemoveFromHistory(request: Extract<OperationRequest, { type:
         : `If there’s a password in it and anyone else could see it, change that password too.`,
       ...(published && tags!.length > 0 ? ['Tags on the remote stay as they are. Delete them there, then push yours again.'] : []),
       ...(otherNames.length > 0
-        ? [`It was also called ${otherNames.slice(0, 5).map((name) => `“${name}”`).join(', ')}. That stays in the history, so remove it afterwards if you need to.`]
+        ? [`It was also called ${quoted(otherNames)}. That stays in the history, so remove it afterwards if you need to.`]
+        : []),
+      ...(keepers.stashes.length > 0
+        ? [`${capital(stashesWithIt(keepers.stashes))}, and this doesn’t change stashes. To get rid of the ${what} there too, delete what you don’t need under “Stashes” afterwards.`]
+        : []),
+      ...(keepers.folders.length > 0
+        ? [`${quoted(keepers.folders)} ${keepers.folders.length === 1 ? 'is a folder of this project that is' : 'are folders of this project that are'} at a commit with this ${what}, and without a branch. That stays as it is, so switch to a branch there or remove the folder.`]
         : []),
       `So that you can undo this, Git UI keeps the old commits on this computer. They don’t get pushed.`,
       ...(tracked.length > 0 && !rule && !ignoring?.hasRule ? [`Afterwards the ${what} counts as new. Don’t commit it again by accident.`] : []),

@@ -9,8 +9,10 @@ permissions:
   contents: read
 
 jobs:
+  # Once on each system. Linux runs every test here, so that the coverage thresholds count. On Windows and
+  # macOS starting Git is slow, and the integration tests run in the parts below.
   check:
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -25,13 +27,39 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm run test:coverage
+      - name: All tests with coverage
+        if: runner.os == 'Linux'
+        run: npm run test:coverage
+      - name: Unit and webview tests
+        if: runner.os != 'Linux'
+        run: npm test -- --project unit --project webview
       - name: End-to-end tests
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run test:e2e
+
+  integration:
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        shard: [1, 2, 3, 4]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test -- --project integration --shard=${{ matrix.shard }}/4
 
   # The README promises that Git 2.25 is enough. Ubuntu 20.04 comes with it.
   oldest-git:
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     container: ubuntu:20.04
     steps:
@@ -42,4 +70,4 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: npm test -- --project integration
+      - run: npm test -- --project integration --shard=${{ matrix.shard }}/4

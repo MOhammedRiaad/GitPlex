@@ -24,6 +24,54 @@ async function performWith(ask, operation) {
   assert.equal(result.status, 'done', JSON.stringify(result));
 }
 
+/**
+ * Runs every command of the palette, and fails when one throws or leaves an error that nothing handled. Nothing
+ * reaches the computer: dialogs for files are answered with “cancel”, and the browser and clipboard stay closed.
+ */
+async function runEveryCommand({ extension, controller }) {
+  const host = controller.editor;
+  const replaced = ['pickArchive', 'pickBackupTarget', 'pickBackup', 'pickPatch', 'saveFile', 'openWebsite', 'copyText', 'openFolder'];
+  for (const method of replaced) host[method] = async () => undefined;
+  const unhandled = [];
+  const note = (error) => unhandled.push(error);
+  process.on('unhandledRejection', note);
+  process.on('uncaughtException', note);
+  try {
+    const file = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md');
+    const withFile = new Set(['copyLink', 'openOnWebsite', 'fileHistory', 'blame', 'ignore', 'removeFromHistory', 'renameFile', 'setRunnable'].map((name) => `gitUi.${name}`));
+    for (const { command } of extension.packageJSON.contributes.commands) {
+      let outcome = null;
+      vscode.commands.executeCommand(command, ...(withFile.has(command) ? [file] : [])).then(
+        () => (outcome = { ok: true }),
+        (error) => (outcome = { error }),
+      );
+      // A message or a list to choose from keeps the command waiting until it’s closed.
+      await until(`${command} finishes`, async () => {
+        if (outcome) return true;
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await vscode.commands.executeCommand('notifications.clearAll');
+        await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+        return outcome !== null;
+      });
+      assert.ok(outcome.ok, `${command}: ${outcome.error?.stack ?? outcome.error}`);
+    }
+    // Some work goes on after a command returns.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off('unhandledRejection', note);
+    process.off('uncaughtException', note);
+    for (const method of replaced) delete host[method];
+  }
+}
+
+const withoutRepository = {
+  async 'runs every command in a folder without a repository'(context) {
+    assert.equal(context.controller.repository, null);
+    await runEveryCommand(context);
+  },
+};
+
 const tests = {
   'activates and finds the repository'({ controller }) {
     assert.ok(controller.repository);
@@ -659,6 +707,11 @@ const tests = {
     await vscode.commands.executeCommand('gitUi.toggleMode');
     assert.equal(vscode.workspace.getConfiguration('gitUi').get('mode'), 'expert');
   },
+
+  // Last, because it opens tabs and lists.
+  async 'runs every command in a project with commits'(context) {
+    await runEveryCommand(context);
+  },
 };
 
 exports.run = async function run() {
@@ -690,7 +743,8 @@ exports.run = async function run() {
   let failures = 0;
   // Part of a name runs only the tests that have it.
   const only = process.env.GIT_UI_E2E ?? '';
-  for (const [name, test] of Object.entries(tests)) {
+  const chosen = process.env.GIT_UI_E2E_EMPTY ? withoutRepository : tests;
+  for (const [name, test] of Object.entries(chosen)) {
     if (!name.includes(only)) continue;
     try {
       await test({ extension, controller, requests, states, ask });

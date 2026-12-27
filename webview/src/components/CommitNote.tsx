@@ -69,22 +69,42 @@ export function CommitNote({ commit, repo, expert }: { commit: CommitDetails; re
           </div>
         </>
       )}
-      {expert && repo.remotes.length > 0 && (
-        <div className="button-row">
-          {repo.remotes.map((remote) => (
-            <span key={remote} className="button-row">
-              {repo.notes && (
-                <button type="button" className="link" disabled={busy} onClick={() => void start({ type: 'pushNotes', remote })}>
-                  Send notes to {remote}
-                </button>
-              )}
-              <button type="button" className="link" disabled={busy} onClick={() => void start({ type: 'getNotes', remote })}>
-                Get notes from {remote}
-              </button>
-            </span>
-          ))}
+      {expert && repo.remotes.length > 0 && <ShareNotes repo={repo} />}
+    </section>
+  );
+}
+
+/** Sends notes to a remote and gets them from there. With several remotes, one is chosen first. */
+function ShareNotes({ repo: { remotes, notes } }: { repo: RepoState }) {
+  const { start, busy } = useOperations();
+  const id = useId();
+  const [chosen, setChosen] = useState('');
+  const remote = remotes.includes(chosen) ? chosen : remotes.includes('origin') ? 'origin' : remotes[0]!;
+  const several = remotes.length > 1;
+  return (
+    <>
+      {several && (
+        <div className="field note-remotes">
+          <label htmlFor={id}>Share notes with</label>
+          <select id={id} value={remote} onChange={(event) => setChosen(event.target.value)}>
+            {remotes.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
         </div>
       )}
-    </section>
+      <div className="button-row">
+        {notes && (
+          <button type="button" className="link" disabled={busy} onClick={() => void start({ type: 'pushNotes', remote })}>
+            {several ? 'Send notes' : `Send notes to ${remote}`}
+          </button>
+        )}
+        <button type="button" className="link" disabled={busy} onClick={() => void start({ type: 'getNotes', remote })}>
+          {several ? 'Get notes' : `Get notes from ${remote}`}
+        </button>
+      </div>
+    </>
   );
 }

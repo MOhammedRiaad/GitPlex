@@ -1,9 +1,9 @@
-import { execFile } from 'node:child_process';
 import { access, lstat, readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Signature, Signing, SigningKey } from '../../shared/types';
 import type { Repository } from './repository';
+import { outputOf } from './runner';
 import { assertSafeRef } from './safePath';
 
 /** Signing commits, so that others can check who made them. */
@@ -127,17 +127,6 @@ async function resolveGpgProgram(repo: Repository): Promise<string> {
   return 'gpg';
 }
 
-function runDirect(program: string, args: readonly string[]): Promise<string> {
-  return new Promise((resolveOutput) => {
-    execFile(
-      program,
-      args,
-      { timeout: GPG_TIMEOUT_MS, maxBuffer: GPG_MAX_BUFFER, windowsHide: true, encoding: 'utf8' },
-      (error, stdout) => resolveOutput(error ? '' : stdout),
-    );
-  });
-}
-
 async function gpgKeys(repo: Repository): Promise<SigningKey[]> {
   // Asking creates the folder for keys when there is none, and then there are no keys anyway.
   const { GNUPGHOME, APPDATA } = process.env;
@@ -147,7 +136,7 @@ async function gpgKeys(repo: Repository): Promise<SigningKey[]> {
   const found = await Promise.all(homes.map((path) => access(path).then(() => true, () => false)));
   if (!found.includes(true)) return [];
   const program = await resolveGpgProgram(repo);
-  const stdout = await runDirect(program, ['--batch', '--list-secret-keys', '--with-colons']);
+  const stdout = await outputOf(program, ['--batch', '--list-secret-keys', '--with-colons'], { timeoutMs: GPG_TIMEOUT_MS, maxBuffer: GPG_MAX_BUFFER });
   return parseSecretKeys(stdout);
 }
 

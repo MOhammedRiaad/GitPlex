@@ -8,6 +8,7 @@ import { type CommandLogEntry, GitRunner } from '../../src/core/git/runner';
 import { branchNameProblem } from '../../src/shared/branchName';
 import { gitSupports } from '../helpers/gitVersion';
 import { temporaryFolder, TestRepo } from '../helpers/testRepo';
+import { wait } from '../helpers/wait';
 
 describe('opening a repository', () => {
   it('finds the top folder from a subfolder', async () => {
@@ -161,17 +162,17 @@ describe('GitRunner', () => {
 
   it('stops when cancelled or out of time', async () => {
     const test = await TestRepo.create();
-    const wait = ['-c', 'alias.wait=!sleep 5', 'wait'];
+    const waiting = ['-c', `alias.wait=!${wait(5000)}`, 'wait'];
     const signal = AbortSignal.abort();
-    await expect(test.runner.run(test.root, wait, { signal })).rejects.toMatchObject({ kind: 'cancelled' });
-    await expect(test.runner.run(test.root, wait, { timeoutMs: 100 })).rejects.toMatchObject({ kind: 'timeout' });
+    await expect(test.runner.run(test.root, waiting, { signal })).rejects.toMatchObject({ kind: 'cancelled' });
+    await expect(test.runner.run(test.root, waiting, { timeoutMs: 100 })).rejects.toMatchObject({ kind: 'timeout' });
   });
 
   // Elsewhere, Git passes the signal on by itself.
   it.runIf(process.platform === 'win32')('also stops the programs that Git started', async () => {
     const test = await TestRepo.create();
     const stop = new AbortController();
-    const running = test.runner.run(test.root, ['-c', 'alias.wait=!echo > started; sleep 3; echo > finished', 'wait'], { signal: stop.signal });
+    const running = test.runner.run(test.root, ['-c', `alias.wait=!echo > started; ${wait(3000)}; echo > finished`, 'wait'], { signal: stop.signal });
     await expect.poll(() => test.read('started'), { timeout: 10_000 }).not.toBeNull();
     stop.abort();
     await expect(running).rejects.toMatchObject({ kind: 'cancelled' });

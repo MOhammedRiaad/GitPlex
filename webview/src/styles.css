@@ -132,6 +132,7 @@ code {
   stroke-dasharray: 2.2 1.8;
 }
 
+/* The tint stays light, so that the initials are readable on every color. A unit test checks that. */
 .avatar {
   display: inline-grid;
   place-items: center;
@@ -142,7 +143,7 @@ code {
   font-weight: 600;
   line-height: 1;
   color: var(--vscode-foreground);
-  background: color-mix(in srgb, var(--tone) 28%, transparent);
+  background: color-mix(in srgb, var(--tone) 18%, transparent);
   border: 1px solid color-mix(in srgb, var(--tone) 60%, transparent);
   border-radius: 50%;
 }
@@ -322,23 +323,31 @@ textarea {
 
 .title-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 2px 10px;
 }
 
+/* Without room next to it, what follows a heading goes below, instead of breaking the heading into letters. */
 .title-row > :first-child {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
-/* In a narrow sidebar the buttons go below, instead of breaking the heading into letters. */
-.sidebar .title-row {
-  flex-wrap: wrap;
-  row-gap: 2px;
+/* The same for rows of buttons and links: each gets a line of its own before its text wraps. */
+.button-row > * {
+  max-width: 100%;
+  min-width: 0;
 }
 
-.sidebar .title-row > :first-child {
-  flex: 1 1 auto;
+:is(.button-row, .graph-note, .footer-links) .link {
+  max-width: 100%;
+  text-align: start;
+  white-space: normal;
+}
+
+.note-remotes {
+  margin-top: 4px;
 }
 
 .count {
@@ -641,6 +650,8 @@ button .count {
 
 .mode-switch {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 2px;
   background: var(--vscode-textCodeBlock-background);
   border: 1px solid var(--edge);
@@ -858,7 +869,6 @@ button .count {
 }
 
 .compare-view .title-row {
-  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -967,14 +977,26 @@ button .count {
 
 .rewrite-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 
 .rewrite-pair summary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  column-gap: 8px;
   min-height: 28px;
+}
+
+.rewrite-pair summary .row-name {
+  flex: 1 1 8em;
+  min-width: 0;
+}
+
+.rewrite-pair summary .row-detail {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .rewrite-kind {
@@ -983,17 +1005,21 @@ button .count {
   color: var(--vscode-descriptionForeground);
 }
 
+/* The colors of files are for icons. As words, some of them are too faint. */
 .rewrite-changed .rewrite-kind,
+.rewrite-added .rewrite-kind,
+.rewrite-gone .rewrite-kind {
+  color: var(--vscode-foreground);
+}
+
 .rewrite-changed summary .codicon {
   color: var(--vscode-gitDecoration-modifiedResourceForeground);
 }
 
-.rewrite-added .rewrite-kind,
 .rewrite-added summary .codicon {
   color: var(--vscode-gitDecoration-addedResourceForeground);
 }
 
-.rewrite-gone .rewrite-kind,
 .rewrite-gone summary .codicon {
   color: var(--vscode-gitDecoration-deletedResourceForeground);
 }
@@ -1018,10 +1044,6 @@ button .count {
 
 .compare-body > button {
   justify-self: start;
-}
-
-.compare-body .title-row {
-  flex-wrap: wrap;
 }
 
 .compare-body summary {
@@ -1895,6 +1917,11 @@ body:has(.notice) :is(.sidebar, .lines-view, .setup-view, .blame-view, .conflict
   overflow-y: auto;
 }
 
+/* It has to be there before it gets something to announce, without taking a place in the grid. */
+.dialog-body > [role='alert']:empty {
+  position: absolute;
+}
+
 .dialog-body > div[aria-live] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2184,6 +2211,23 @@ body[data-view='graph'] #root {
   align-items: center;
 }
 
+/* A long name of a branch gets shorter, and the title of the commit keeps some room. */
+.commit-subject > .ellipsis {
+  flex: 1 1 0;
+  min-width: 4em;
+  max-width: max-content;
+}
+
+.commit-subject .ref {
+  min-width: 46px;
+  max-width: min(18em, 45%);
+}
+
+/* A short one like “main” stays whole. */
+.commit-subject .ref-short {
+  flex: none;
+}
+
 .commit-author {
   display: flex;
   align-items: center;
@@ -2225,6 +2269,7 @@ body[data-view='graph'] #root {
 .ref {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
   gap: 4px;
   height: 20px;
   margin-inline-end: 6px;
@@ -2237,7 +2282,15 @@ body[data-view='graph'] #root {
   border-radius: 10px;
 }
 
+.ref-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ref :is(.git-icon, .codicon) {
+  flex: none;
   --icon-accent: var(--tone);
 
   width: 12px;
@@ -2258,7 +2311,7 @@ body[data-view='graph'] #root {
 
 .ref-current {
   font-weight: 600;
-  background: color-mix(in srgb, var(--tone) 30%, transparent);
+  background: color-mix(in srgb, var(--tone) 22%, transparent);
   border-color: var(--tone);
 }
 
@@ -2427,4 +2480,34 @@ body[data-view='graph'] #root {
   flex: 1 1 160px;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* The interface reads from left to right, so names in other scripts line up with the rest. */
+[dir='rtl'] {
+  text-align: left;
+}
+
+/* Names and folders are all there is to read here, so they wrap instead of being cut off. */
+.activity-what > * {
+  white-space: normal;
+}
+
+/* Windows’ contrast themes remove backgrounds, so what only a tint says gets a line. */
+@media (forced-colors: active) {
+  .blame-block.related {
+    outline: 1px dashed CanvasText;
+    outline-offset: -1px;
+  }
+
+  .commit-row[aria-selected='true'],
+  .blame-block.selected,
+  .action-option[aria-selected='true'],
+  .mode-switch [aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .row[aria-current] {
+    border-inline-start: 3px solid Highlight;
+  }
 }

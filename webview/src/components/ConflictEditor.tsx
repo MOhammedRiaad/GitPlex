@@ -49,8 +49,8 @@ function Content({ repo, file }: { repo: RepoState; file: FileChange }) {
   const { path } = file;
   const names = repo.sides ?? { ours: 'your version', theirs: 'the other version' };
   const { value, error } = useLoaded<ConflictFile>(() => client.request('getConflict', { path }), repo);
-  if (error) return <p className="empty">{error}</p>;
-  if (!value) return <p className="empty">Loading…</p>;
+  if (error) return <p role="alert" className="empty">{error}</p>;
+  if (!value) return <p role="status" className="empty">Loading…</p>;
   switch (value.status) {
     case 'places':
       return <Places path={path} id={value.id} places={value.places} names={names} />;

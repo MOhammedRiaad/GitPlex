@@ -49,7 +49,7 @@ function AddPerson({ chosen, onAdd, onCancel }: { chosen: readonly Person[]; onA
   const [picked, setPicked] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  if (!value && !error) return <p className="hint">Looking for people…</p>;
+  if (!value && !error) return <p role="status" className="hint">Looking for people…</p>;
   const taken = new Set(chosen.map((person) => person.email.toLowerCase()));
   const people = (value ?? []).filter((person) => !taken.has(person.email.toLowerCase()));
   const isOther = people.length === 0 || picked === OTHER;

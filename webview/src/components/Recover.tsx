@@ -34,8 +34,8 @@ function RecoverList({ repo }: { repo: RepoState }) {
   const client = useClient();
   const { start, busy } = useOperations();
   const { value, error } = useLoaded<Recovery>(() => client.request('getRecovery', {}), repo);
-  if (error) return <p className="hint">{error}</p>;
-  if (!value) return <p className="hint">Loading…</p>;
+  if (error) return <p role="alert" className="hint">{error}</p>;
+  if (!value) return <p role="status" className="hint">Loading…</p>;
   const { entries, lost } = value;
   return (
     <div className="recover">
@@ -106,8 +106,8 @@ function EntryFiles({ entry, head }: { entry: RecoveryEntry; head: string | null
     () => client.request('getRecoveryFiles', { entry: entry.id }),
     entry.id,
   );
-  if (error) return <p className="hint">{error}</p>;
-  if (!files) return <p className="hint">Loading…</p>;
+  if (error) return <p role="alert" className="hint">{error}</p>;
+  if (!files) return <p role="status" className="hint">Loading…</p>;
   const restore = (paths: string[]) => void start({ type: 'restoreFiles', entry: entry.id, paths });
   const { commit, after } = entry;
   return (

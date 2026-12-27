@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
@@ -21,7 +22,9 @@ export default defineConfig({
         },
       },
       {
-        oxc: { jsx: { runtime: 'automatic' } },
+        // The same element factory as in the build.
+        oxc: { jsx: { runtime: 'automatic', importSource: 'shown-jsx' } },
+        resolve: { alias: { 'shown-jsx': fileURLToPath(new URL('webview/src/jsx', import.meta.url)) } },
         test: {
           name: 'webview',
           include: ['test/webview/**/*.test.tsx'],

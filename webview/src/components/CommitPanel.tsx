@@ -75,7 +75,7 @@ export function CommitPanel({
         <h2>{commit ? commit.subject || '(no message)' : error ? 'Commit' : 'Loading…'}</h2>
         <IconButton icon="code:close" label="Close details" onClick={onClose} />
       </div>
-      {error && <p className="hint">{error}</p>}
+      {error && <p role="alert" className="hint">{error}</p>}
       {commit && (
         <>
           {commit.body && <p className="commit-body">{commit.body}</p>}

@@ -18,8 +18,8 @@ export function RewriteList({ left, right, names, refs }: { left: string; right:
   const client = useClient();
   const tips = useMemo(() => JSON.stringify(refs.map((ref) => [ref.fullName, ref.oid])), [refs]);
   const { value, error } = useLoaded<Rewrite>(() => client.request('getRewrite', { left, right }), left, right, tips);
-  if (error) return <p className="hint">{error}</p>;
-  if (!value) return <p className="hint">Comparing the commits…</p>;
+  if (error) return <p role="alert" className="hint">{error}</p>;
+  if (!value) return <p role="status" className="hint">Comparing the commits…</p>;
   const { pairs, tooMany, merges, main } = value;
   if (tooMany !== null) {
     return <p className="hint">One of these has {tooMany} commits that the other doesn’t, which is too many to compare one by one. The files below still show what’s different.</p>;

@@ -84,8 +84,8 @@ function Version({
     return oldest === Infinity ? { oldest: 0, newest: 0 } : { oldest, newest };
   }, [blame]);
 
-  if (error) return <p className="empty">{error}</p>;
-  if (!blame) return <p className="empty">Loading…</p>;
+  if (error) return <p role="alert" className="empty">{error}</p>;
+  if (!blame) return <p role="status" className="empty">Loading…</p>;
   if (blame.status === 'unsupported') return <p className="empty">{blame.reason}</p>;
   const { blocks, commits, skips } = blame;
   const block = blocks.find(({ first }) => first === selected) ?? null;

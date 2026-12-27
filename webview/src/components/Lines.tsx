@@ -51,8 +51,8 @@ export function Lines({ repo, mode, target }: { repo: RepoState; mode: Mode; tar
 function Changes({ repo, path, side, beginner }: { repo: RepoState; path: string; side: LineSide; beginner: boolean }) {
   const client = useClient();
   const { value: diff, error } = useLoaded<FileDiff>(() => client.request('getFileDiff', { path, side }), repo);
-  if (error) return <p className="empty">{error}</p>;
-  if (!diff) return <p className="empty">Loading…</p>;
+  if (error) return <p role="alert" className="empty">{error}</p>;
+  if (!diff) return <p role="status" className="empty">Loading…</p>;
   switch (diff.status) {
     case 'none':
       return (

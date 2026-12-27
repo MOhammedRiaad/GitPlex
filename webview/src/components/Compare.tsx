@@ -47,8 +47,8 @@ function Differences({ repo, left, right, commits, notes }: { repo: RepoState; l
   // Only moving a branch changes the answer, not every edited file.
   const tips = useMemo(() => JSON.stringify(repo.refs.map((ref) => [ref.fullName, ref.oid])), [repo.refs]);
   const { value, error } = useLoaded<Comparison>(() => client.request('getComparison', { left, right, whole }), left, right, whole, tips);
-  if (error) return <p className="empty">{error}</p>;
-  if (!value) return <p className="empty">Comparing…</p>;
+  if (error) return <p role="alert" className="empty">{error}</p>;
+  if (!value) return <p role="status" className="empty">Comparing…</p>;
   const names = { left: versionName(left), right: versionName(right) };
   const { onlyLeft, onlyRight, files, related } = value;
   const branch = repo.refs.find((ref) => ref.fullName === right && ref.kind !== 'tag');

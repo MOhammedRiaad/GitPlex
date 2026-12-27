@@ -91,8 +91,8 @@ function FileLines({
   const { value: diff, error } = useLoaded(() => client.request('getCommitDiff', { commit, path }), commit, path);
 
   let content: ReactNode;
-  if (error) content = <Problem>{error}</Problem>;
-  else if (!diff) content = <p className="hint">Loading…</p>;
+  if (error) content = <Problem alert>{error}</Problem>;
+  else if (!diff) content = <p role="status" className="hint">Loading…</p>;
   else if (diff.status !== 'lines') {
     content = <Problem>{diff.status === 'none' ? 'This file isn’t in the commit.' : diff.reason}</Problem>;
   } else {
@@ -124,9 +124,9 @@ function FileLines({
   );
 }
 
-function Problem({ children }: { children: ReactNode }) {
+function Problem({ children, alert }: { children: ReactNode; alert?: boolean }) {
   return (
-    <p className="message message-info">
+    <p role={alert ? 'alert' : 'status'} className="message message-info">
       <Icon name="code:info" />
       <span>{children}</span>
     </p>

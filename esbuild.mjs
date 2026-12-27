@@ -29,6 +29,10 @@ const builds = [
     format: 'iife',
     target: 'chrome128',
     loader: { '.ttf': 'file' },
+    // Elements are created through webview/src/jsx, which makes hidden characters visible.
+    jsx: 'automatic',
+    jsxImportSource: 'shown-jsx',
+    alias: { 'shown-jsx': './webview/src/jsx' },
     assetNames: '[name]',
   },
 ];

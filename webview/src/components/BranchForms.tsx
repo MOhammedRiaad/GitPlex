@@ -33,8 +33,8 @@ export function CleanUpForm({ operation, onChange }: Form<'deleteBranches'>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
-  if (error) return <p className="hint">{error}</p>;
-  if (!value) return <p className="hint">Looking for finished branches…</p>;
+  if (error) return <p role="alert" className="hint">{error}</p>;
+  if (!value) return <p role="status" className="hint">Looking for finished branches…</p>;
   const main = value.main ?? 'the main branch';
   const items = [...value.branches]
     .sort((a, b) => ORDER.indexOf(a.reason) - ORDER.indexOf(b.reason) || a.date - b.date)

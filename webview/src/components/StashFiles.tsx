@@ -9,8 +9,8 @@ export function StashFiles({ stash, name }: { stash: string; name: string }) {
   const client = useClient();
   const { start, busy, report } = useOperations();
   const { value: files, error } = useLoaded(() => client.request('getStashedFiles', { stash }), stash);
-  if (error) return <p className="hint stash-files">{error}</p>;
-  if (!files) return <p className="hint stash-files">Loading…</p>;
+  if (error) return <p role="alert" className="hint stash-files">{error}</p>;
+  if (!files) return <p role="status" className="hint stash-files">Loading…</p>;
   return (
     <div className="stash-files">
       <FileList

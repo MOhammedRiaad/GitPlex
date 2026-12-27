@@ -1,3 +1,4 @@
+import type { RepoState, Stash } from '../../shared/types';
 import { mapLimit } from './safePath';
 import type { Repository } from './repository';
 
@@ -36,6 +37,8 @@ export interface PastFacts {
   published: boolean;
   /** Of the file, or in the folder, what Git tracks now. */
   tracked: string[];
+  /** What else on this computer has it, and doesn’t change. */
+  keepers: { stashes: Stash[]; folders: string[] };
 }
 
 const LITERAL = { GIT_LITERAL_PATHSPECS: '1' };
@@ -46,15 +49,25 @@ const lines = (output: string) => output.split('\n').filter(Boolean);
 const list = (names: Iterable<string>) => [...names, ''].join('\n');
 const isIn = (path: string) => (name: string) => name === path || name.startsWith(`${path}/`);
 
-export async function readPast(repo: Repository, head: string, path: string): Promise<PastFacts> {
+export async function readPast(repo: Repository, { head, stashes, worktrees }: Pick<RepoState, 'stashes' | 'worktrees'> & { head: string }, path: string): Promise<PastFacts> {
   const tips = await readTips(repo, head);
   const stdin = list(new Set(tips.map((tip) => tip.commit)));
-  const [all, touched, published, index] = await Promise.all([
+  // A stash also leads to the commit it was made on, so it holds on to all older ones.
+  const has = async (oid: string) => (await repo.read(['rev-list', '--full-history', '--max-count=1', oid, '--', path], { env: LITERAL })).stdout !== '';
+  const holding = async <T>(items: readonly T[], oid: (item: T) => string) => {
+    const found = await mapLimit(items, 8, (item) => has(oid(item)));
+    return items.filter((_, index) => found[index]);
+  };
+  // A folder with a branch has its commits on that branch. This one is among the tips.
+  const loose = worktrees.filter(({ branch, commit, current }) => !branch && commit && !current);
+  const [all, touched, published, index, inStashes, inFolders] = await Promise.all([
     repo.read(['rev-list', '--topo-order', '--reverse', '--parents', '--stdin'], { stdin }),
     // Without this, Git leaves out branches that added the file and took it away again.
     repo.read(['rev-list', '--full-history', '--stdin', '--', path], { stdin, env: LITERAL }),
     repo.read(['rev-list', '--full-history', '--max-count=1', '--remotes', '--', path], { env: LITERAL }),
     repo.read(['ls-files', '-z', '--', path], { env: LITERAL }),
+    holding(stashes, ({ oid }) => oid),
+    holding(loose, ({ commit }) => commit!),
   ]);
   const changes = lines(touched.stdout);
   const { names, renames } = await readChanges(repo, changes);
@@ -80,6 +93,7 @@ export async function readPast(repo: Repository, head: string, path: string): Pr
     otherNames: [...new Set(renames.filter((pair) => pair.includes(path)).flat())].filter((name) => name !== path),
     published: published.stdout !== '',
     tracked,
+    keepers: { stashes: inStashes, folders: inFolders.map(({ name }) => name) },
   };
 }
 

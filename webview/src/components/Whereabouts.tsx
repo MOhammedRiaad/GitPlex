@@ -30,8 +30,8 @@ function Answer({ oid, refs }: { oid: string; refs: readonly Ref[] }) {
   const client = useClient();
   const tips = useMemo(() => JSON.stringify(refs.map((ref) => [ref.fullName, ref.oid])), [refs]);
   const { value, error } = useLoaded<Places>(() => client.request('getWhereabouts', { oid }), oid, tips);
-  if (error) return <p className="hint">{error}</p>;
-  if (!value) return <p className="hint">Looking through your branches…</p>;
+  if (error) return <p role="alert" className="hint">{error}</p>;
+  if (!value) return <p role="status" className="hint">Looking through your branches…</p>;
   const shown = value.branches.filter((branch) => branch.state !== 'no' || branch.main || branch.current);
   const others = value.branches.filter((branch) => !shown.includes(branch));
   return (

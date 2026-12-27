@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import * as vscode from 'vscode';
 import { formatCommand, hidePassword } from '../shared/quote';
+import { visible } from '../shared/visible';
 import type { Repository } from '../core/git/repository';
 import { GitRunner } from '../core/git/runner';
 import { Controller } from '../host/controller';
@@ -12,15 +13,20 @@ import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, SearchTar
 import type { OperationRequest } from '../shared/types';
 import { Views } from './views';
 
+/** Says why something didn’t work. The message can quote names from the repository. */
+const explain = (error: Error) => vscode.window.showInformationMessage(visible(error.message));
+
 /** Returns internals only to the end-to-end tests. */
 export async function activate(context: vscode.ExtensionContext): Promise<{ controller: Controller } | undefined> {
   const log = vscode.window.createOutputChannel('Git UI', { log: true });
+  const report = (error: unknown) => log.error(visible(error instanceof Error ? (error.stack ?? error.message) : String(error)));
   const runner = new GitRunner({
     gitPath: configuredGitPath(),
     onCommand: ({ args, code, durationMs, stderr }) => {
-      const line = `${hidePassword(formatCommand(args))} [${durationMs} ms]`;
+      const line = `${visible(hidePassword(formatCommand(args)))} [${durationMs} ms]`;
       if (code === 0) log.debug(line);
-      else log.info(`${line} exit code ${code}\n${hidePassword(stderr.trim())}`);
+      // Progress is written over itself with a return, which isn’t something to mark.
+      else log.info(`${line} exit code ${code}\n${visible(hidePassword(stderr.trim()).replace(/\r\n?/g, '\n'))}`);
     },
   });
   const editor = new VsCodeEditor(log);
@@ -29,7 +35,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
 
   const safeRefresh = () => {
     if (!controller.hasViews || controller.isExecuting) return;
-    void controller.refresh().catch((error: unknown) => log.error(error instanceof Error ? error : String(error)));
+    void controller.refresh().catch(report);
   };
   const refresh = debounce(safeRefresh, 300, 2000);
   let watchers: vscode.Disposable[] = [];
@@ -50,7 +56,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
       await vscode.window.showInformationMessage('Open a file first.');
       return;
     }
-    await run(file.fsPath).catch((error: Error) => vscode.window.showInformationMessage(error.message));
+    await run(file.fsPath).catch(explain);
   };
   /** The page of a file, with the lines that are selected when it’s the one in the editor. */
   const linkFile = (action: 'open' | 'copy') => (uri?: vscode.Uri, others?: unknown) =>
@@ -76,7 +82,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     controller.requestOperation(operation);
   };
   const safeDiscover = () => {
-    void controller.discover().catch((error: unknown) => log.error(error instanceof Error ? error : String(error)));
+    void controller.discover().catch(report);
   };
   context.subscriptions.push(
     log,
@@ -111,9 +117,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     command('openSearch', (target: SearchTarget) => {
       if (target && typeof target.version === 'string') views.openSearch(target);
     }),
-    command('searchFiles', () => controller.showSearch().catch((error: Error) => vscode.window.showInformationMessage(error.message))),
+    command('searchFiles', () => controller.showSearch().catch(explain)),
     command('compare', () =>
-      controller.showCompare().catch((error: Error) => vscode.window.showInformationMessage(error.message)),
+      controller.showCompare().catch(explain),
     ),
     command('addToCommit', () => startInSidebar({ type: 'addToCommit', commit: '' })),
     command('spreadChanges', () => startInSidebar({ type: 'spreadChanges', pushed: false })),
@@ -144,9 +150,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
       }),
     ),
     command('fixLineEndings', () => startInSidebar({ type: 'fixLineEndings' })),
-    command('saveArchive', () => controller.saveArchive().catch((error: Error) => vscode.window.showInformationMessage(error.message))),
-    command('saveBackup', () => controller.saveBackup().catch((error: Error) => vscode.window.showInformationMessage(error.message))),
-    command('openBackup', () => controller.openBackup().catch((error: Error) => vscode.window.showInformationMessage(error.message))),
+    command('saveArchive', () => controller.saveArchive().catch(explain)),
+    command('saveBackup', () => controller.saveBackup().catch(explain)),
+    command('openBackup', () => controller.openBackup().catch(explain)),
     command('getPullRequest', () => startInSidebar({ type: 'getPullRequest', which: '' })),
     command('applyPatch', async (uri?: vscode.Uri) => {
       if (uri && uri.scheme !== 'file') {
@@ -154,21 +160,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
         return;
       }
       await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
-      await controller.startPatch(uri?.fsPath).catch((error: Error) => vscode.window.showInformationMessage(error.message));
+      await controller.startPatch(uri?.fsPath).catch(explain);
     }),
     command('savePatch', () =>
-      controller.savePatch({ staged: true }).catch((error: Error) => vscode.window.showInformationMessage(error.message)),
+      controller.savePatch({ staged: true }).catch(explain),
     ),
     command('fileHistory', (uri?: vscode.Uri) => withFile(uri, (path) => controller.showFileHistory(path))),
     command('blame', (uri?: vscode.Uri) => withFile(uri, (path) => controller.showBlame(path))),
     command('findBrokenCommit', () => startInSidebar({ type: 'bisectStart', good: '' })),
     command('addFolder', () => startInSidebar({ type: 'addWorktree', branch: '', create: true, folder: '' })),
-    command('refresh', () => controller.discover().catch((error: unknown) => log.error(error instanceof Error ? error : String(error)))),
+    command('refresh', () => controller.discover().catch(report)),
     command('undo', () => startInSidebar({ type: 'undo' })),
     command('redo', () => startInSidebar({ type: 'redo' })),
     command('stash', () => startInSidebar({ type: 'stash', message: '', untracked: true })),
     command('selectRepository', () =>
-      controller.selectRepository().catch((error: unknown) => log.error(error instanceof Error ? error : String(error))),
+      controller.selectRepository().catch(report),
     ),
     command('toggleMode', async () => {
       await editor.setMode(editor.settings().mode === 'beginner' ? 'expert' : 'beginner');

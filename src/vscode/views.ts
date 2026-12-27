@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import type { Controller } from '../host/controller';
 import { escapeAttribute } from '../host/html';
 import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, SearchTarget } from '../shared/protocol';
+import { visible } from '../shared/visible';
 
 /** Views about something, such as a file. */
 type TargetKind = 'lines' | 'blame' | 'conflict' | 'compare' | 'search';
@@ -57,15 +58,15 @@ export class Views implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   openLines(target: LinesTarget): void {
-    this.openTab('lines', `Lines: ${basename(target.path)}`, target);
+    this.openTab('lines', `Lines: ${visible(basename(target.path))}`, target);
   }
 
   openBlame(target: BlameTarget): void {
-    this.openTab('blame', `Who changed: ${basename(target.path)}`, target);
+    this.openTab('blame', `Who changed: ${visible(basename(target.path))}`, target);
   }
 
   openConflict(target: ConflictTarget): void {
-    this.openTab('conflict', `Conflicts: ${basename(target.path)}`, target);
+    this.openTab('conflict', `Conflicts: ${visible(basename(target.path))}`, target);
   }
 
   openCompare(target: CompareTarget): void {

@@ -60,6 +60,34 @@ describe('removing a file from the history, with care', () => {
     expect(await everyName(test)).not.toContain(SECRET);
   });
 
+  it('says when a stash or another folder keeps the file, and leaves both alone', async () => {
+    const test = await TestRepo.create();
+    await test.write('untracked.env', 'only in the stash\n');
+    await test.git('stash', 'push', '--quiet', '--include-untracked', '-m', 'Before it');
+    await test.commitFile('secret', 'a password\n', 'Leak');
+    expect(JSON.stringify(await test.plan(remove('secret')))).not.toContain('stash still');
+    await test.write('README.md', 'half done\n');
+    // Doesn’t touch the file itself, but is made on a commit that has it.
+    await test.git('stash', 'push', '--quiet', '-m', 'After it');
+    const folder = `${test.root}-copy`;
+    await test.git('worktree', 'add', '--quiet', '--detach', folder);
+    try {
+      const planned = await test.plan(remove('secret'));
+      expect(planned).toMatchObject({
+        plan: { warnings: expect.arrayContaining([expect.stringContaining('A stash still has it (“After it”)'), expect.stringContaining('is a folder of this project that is at a commit with this file')]) },
+      });
+      const [stash, there] = [await test.git('rev-parse', 'stash@{0}'), await test.git('-C', folder, 'rev-parse', 'HEAD')];
+      await test.performOk(remove('secret'));
+      expect(await test.git('rev-parse', 'stash@{0}')).toBe(stash);
+      expect(await test.git('-C', folder, 'rev-parse', 'HEAD')).toBe(there);
+      expect(await test.git('cat-file', '-p', 'stash@{0}:secret')).toBe('a password');
+      expect(await test.plan(remove('secret'))).toMatchObject({ ok: false, problem: 'No branch or tag has “secret”, but a stash still has it (“After it”).' });
+      expect(await test.plan(remove('untracked.env'))).toMatchObject({ ok: false, problem: expect.stringContaining('(“Before it”)') });
+    } finally {
+      await test.git('worktree', 'remove', '--force', folder);
+    }
+  });
+
   it('says what the file was called before', async () => {
     const test = await TestRepo.create();
     await test.commitFile('old.env', 'a long enough password\n');

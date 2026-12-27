@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { hidePassword } from '../../shared/quote';
 import { describeGitFailure, GitError } from './errors';
 import { parseGitVersion } from './parsers';
@@ -205,6 +205,16 @@ export class GitRunner {
       child.stdin.end(options.stdin);
     });
   }
+}
+
+/**
+ * What another program prints, such as GPG, or nothing when it fails. No shell, like for Git. This file is
+ * the only one that starts programs.
+ */
+export function outputOf(program: string, args: readonly string[], { timeoutMs, maxBuffer }: { timeoutMs: number; maxBuffer: number }): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(program, args, { timeout: timeoutMs, maxBuffer, windowsHide: true, encoding: 'utf8' }, (error, stdout) => resolve(error ? '' : stdout));
+  });
 }
 
 function terminateTree(child: ReturnType<typeof spawn>, wholeTree = false): void {

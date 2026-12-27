@@ -90,7 +90,7 @@ function NotReady({ state, canRepair }: { state: Exclude<ViewState, { status: 'r
   const [problem, setProblem] = useState<string | null>(null);
   switch (state.status) {
     case 'loading':
-      return <p className="empty">Looking for a repository…</p>;
+      return <p role="status" className="empty">Looking for a repository…</p>;
     case 'error':
       return (
         <main className="empty">

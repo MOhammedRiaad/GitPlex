@@ -116,23 +116,26 @@ function Weeks({ counted: { weeks, weeksPerBar } }: { counted: Counted }) {
           {weeks.length > 1 && <span>{day(weeks[weeks.length - 1]!.start)}</span>}
         </p>
       </div>
-      <table className="visually-hidden">
-        <caption>{title}</caption>
-        <thead>
-          <tr>
-            <th scope="col">From</th>
-            <th scope="col">Commits</th>
-          </tr>
-        </thead>
-        <tbody>
-          {weeks.map((week) => (
-            <tr key={week.start}>
-              <th scope="row">{day(week.start)}</th>
-              <td>{week.commits}</td>
+      {/* A table doesn’t get as narrow as it’s told, so the box around it hides it. */}
+      <div className="visually-hidden">
+        <table>
+          <caption>{title}</caption>
+          <thead>
+            <tr>
+              <th scope="col">From</th>
+              <th scope="col">Commits</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {weeks.map((week) => (
+              <tr key={week.start}>
+                <th scope="row">{day(week.start)}</th>
+                <td>{week.commits}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
