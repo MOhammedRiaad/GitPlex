@@ -3,7 +3,7 @@
   "displayName": "Git UI: Safe Visual Git",
   "description": "Use Git from a friendly interface. See what every action will do before it runs, learn the command behind it, and undo it with one click.",
   "version": "0.1.0",
-  "publisher": "git-ui-dev",
+  "publisher": "MohamedRiaad",
   "license": "MIT",
   "private": true,
   "engines": {
@@ -96,6 +96,12 @@
         "command": "gitUi.toggleMode",
         "title": "Switch Between Beginner and Expert Mode",
         "category": "Git UI"
+      },
+      {
+        "command": "gitUi.findAction",
+        "title": "Find an Action",
+        "category": "Git UI",
+        "icon": "$(search)"
       },
       {
         "command": "gitUi.findBrokenCommit",
@@ -204,6 +210,16 @@
         "category": "Git UI"
       },
       {
+        "command": "gitUi.copyLink",
+        "title": "Copy Link to These Lines",
+        "category": "Git UI"
+      },
+      {
+        "command": "gitUi.openOnWebsite",
+        "title": "Open on the Website",
+        "category": "Git UI"
+      },
+      {
         "command": "gitUi.openSetup",
         "title": "Open Project Setup",
         "category": "Git UI",
@@ -254,32 +270,47 @@
           "group": "3_help@1"
         },
         {
-          "command": "gitUi.findBrokenCommit",
+          "command": "gitUi.findAction",
           "when": "view == gitUi.sidebar",
           "group": "2_tools@1"
         },
         {
-          "command": "gitUi.addFolder",
+          "command": "gitUi.findBrokenCommit",
           "when": "view == gitUi.sidebar",
           "group": "2_tools@2"
         },
         {
-          "command": "gitUi.moveCommits",
+          "command": "gitUi.addFolder",
           "when": "view == gitUi.sidebar",
           "group": "2_tools@3"
         },
         {
-          "command": "gitUi.applyPatch",
+          "command": "gitUi.moveCommits",
           "when": "view == gitUi.sidebar",
           "group": "2_tools@4"
         },
         {
-          "command": "gitUi.openSetup",
+          "command": "gitUi.applyPatch",
           "when": "view == gitUi.sidebar",
           "group": "2_tools@5"
+        },
+        {
+          "command": "gitUi.openSetup",
+          "when": "view == gitUi.sidebar",
+          "group": "2_tools@6"
         }
       ],
       "explorer/context": [
+        {
+          "command": "gitUi.openOnWebsite",
+          "when": "resourceScheme == file && !explorerResourceIsFolder",
+          "group": "4_timeline@12"
+        },
+        {
+          "command": "gitUi.copyLink",
+          "when": "resourceScheme == file && !explorerResourceIsFolder",
+          "group": "4_timeline@13"
+        },
         {
           "command": "gitUi.fileHistory",
           "when": "resourceScheme == file && !explorerResourceIsRoot",
@@ -313,6 +344,16 @@
       ],
       "editor/context": [
         {
+          "command": "gitUi.openOnWebsite",
+          "when": "resourceScheme == file",
+          "group": "4_timeline@11"
+        },
+        {
+          "command": "gitUi.copyLink",
+          "when": "resourceScheme == file",
+          "group": "4_timeline@12"
+        },
+        {
           "command": "gitUi.blame",
           "when": "resourceScheme == file",
           "group": "4_timeline@10"
@@ -328,7 +369,7 @@
           {
             "id": "open",
             "title": "Open your project",
-            "description": "Git UI has its own icon in the activity bar. If your folder has no repository yet, you can create one there or copy one from a server.\n[Open Git UI](command:gitUi.sidebar.focus)",
+            "description": "Git UI has its own icon in the activity bar. If your folder has no repository yet, you can create one there or copy one from a server. When you know what you want but not where it is, use Find an Action.\n[Open Git UI](command:gitUi.sidebar.focus)\n[Find an Action](command:gitUi.findAction)",
             "media": {
               "svg": "media/guide/open.svg",
               "altText": "The Git UI icon in the activity bar, next to a list of changed files."
@@ -416,6 +457,21 @@
           ],
           "default": "auto",
           "description": "When to show a preview before running an action."
+        },
+        "gitUi.websites": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "github",
+              "gitlab",
+              "bitbucket",
+              "azure",
+              "gitea"
+            ]
+          },
+          "default": {},
+          "markdownDescription": "What runs on servers whose name doesn’t say, such as `{ \"git.example.com\": \"gitlab\" }`. Git UI uses it to open pages and copy links."
         },
         "gitUi.restorePoints.maxFileSizeMB": {
           "type": "number",

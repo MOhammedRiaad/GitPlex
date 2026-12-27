@@ -52,6 +52,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     }
     await run(file.fsPath).catch((error: Error) => vscode.window.showInformationMessage(error.message));
   };
+  /** The page of a file, with the lines that are selected when it’s the one in the editor. */
+  const linkFile = (action: 'open' | 'copy') => (uri?: vscode.Uri, others?: unknown) =>
+    withFile(uri, async (path) => {
+      const active = vscode.window.activeTextEditor;
+      // The explorer passes the list of chosen files, and then lines don’t matter.
+      const here = !Array.isArray(others) && active?.document.uri.fsPath === path ? active : undefined;
+      let lines: { from: number; to: number } | undefined;
+      if (here && (action === 'copy' || !here.selection.isEmpty)) {
+        const { start, end } = here.selection;
+        // A selection that ends before the first character of a line doesn’t have that line.
+        const last = end.line > start.line && end.character === 0 ? end.line - 1 : end.line;
+        lines = { from: start.line + 1, to: last + 1 };
+        if (here.document.isDirty) {
+          await vscode.window.showInformationMessage('Save the file first, so that the lines can be matched.');
+          return;
+        }
+      }
+      await controller.linkToFile(path, action, lines);
+    });
   const startInSidebar = async (operation: OperationRequest) => {
     await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
     controller.requestOperation(operation);
@@ -69,6 +88,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     vscode.window.registerWebviewViewProvider(Views.sidebarId, views),
     command('openGraph', () => views.openGraph()),
     command('openSetup', () => views.openSetup()),
+    command('copyLink', linkFile('copy')),
+    command('openOnWebsite', linkFile('open')),
+    command('findAction', async () => {
+      await vscode.commands.executeCommand(`${Views.sidebarId}.focus`);
+      controller.requestFind();
+    }),
     // Only for the views. It isn’t in the command palette, because it needs a target.
     command('openLines', (target: LinesTarget) => {
       if (target && typeof target.path === 'string' && (target.side === 'staged' || target.side === 'unstaged')) views.openLines(target);

@@ -629,6 +629,24 @@ export interface RepoState {
   damaged?: boolean;
 }
 
+/** What to show on the website of a remote. The address itself is never chosen by the views. */
+export type WebTarget =
+  | { kind: 'project' }
+  /** By its full name, under refs/heads or refs/remotes. */
+  | { kind: 'branch'; ref: string }
+  | { kind: 'commit'; commit: string }
+  | { kind: 'file'; commit: string; path: string; from?: number; to?: number }
+  | { kind: 'pullRequest'; ref: string };
+
+export interface WebsiteInfo {
+  /** Some remote has a website, or could have with a setting. */
+  available: boolean;
+  /** Such as GitHub, or null when that isn’t known. */
+  name: string | null;
+  /** What the server calls a pull request, when one can be started for the current branch. */
+  request: string | null;
+}
+
 export interface LogPage {
   commits: CommitSummary[];
   hasMore: boolean;

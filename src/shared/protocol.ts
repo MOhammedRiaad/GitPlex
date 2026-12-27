@@ -29,6 +29,8 @@ import type {
   SearchKind,
   StashedFile,
   Whereabouts,
+  WebsiteInfo,
+  WebTarget,
 } from './types';
 
 export type DiffSide = 'staged' | 'unstaged' | 'conflicted';
@@ -83,7 +85,8 @@ export type ViewState =
 /** Requests the webview can make, as method name to [params, result]. */
 export interface Methods {
   getState: [Record<string, never>, ViewState];
-  getLog: [{ limit: number }, LogPage];
+  /** With `refs`, only the history of these branches and tags, by their full names. */
+  getLog: [{ limit: number; refs?: string[]; firstParent?: boolean }, LogPage];
   getCommit: [{ oid: string }, CommitDetails];
   /** Which branches and versions have a commit. */
   getWhereabouts: [{ oid: string }, Whereabouts];
@@ -153,6 +156,9 @@ export interface Methods {
   choosePatch: [Record<string, never>, null];
   openWorktree: [{ path: string }, null];
   openSetup: [Record<string, never>, null];
+  getWebsite: [Record<string, never>, WebsiteInfo];
+  openWebsite: [{ target: WebTarget }, null];
+  copyLink: [{ target: WebTarget }, null];
   /** Opens the folder of a submodule in its own window. */
   openSubmodule: [{ path: string }, null];
   /** Opens the file of a check in the editor. */
@@ -178,5 +184,7 @@ export type HostMessage =
   | { kind: 'state'; state: ViewState }
   | { kind: 'openOperation'; operation: OperationRequest }
   | { kind: 'show'; target: GraphTarget }
+  /** Opens the list of actions in the sidebar. */
+  | { kind: 'findAction' }
   /** Another view ran an action, so messages about earlier ones are out of date. */
   | { kind: 'acted' };

@@ -48,6 +48,7 @@ export class HostClient {
   private readonly waiting = new Map<number, Waiting>();
   private readonly showListener = new Inbox<GraphTarget>();
   private readonly operationListener = new Inbox<OperationRequest>();
+  private readonly findListener = new Inbox<true>();
   private readonly actedListeners = new Set<() => void>();
   private readonly stateListeners = new Set<(state: ViewState) => void>();
   private readonly onMessage: (event: Event) => void;
@@ -94,6 +95,11 @@ export class HostClient {
 
   onOperation(listener: (operation: OperationRequest) => void): () => void {
     return this.operationListener.listen(listener);
+  }
+
+  /** The list of actions, asked for elsewhere. */
+  onFind(listener: () => void): () => void {
+    return this.findListener.listen(listener);
   }
 
   /** Something to show in the graph, asked for elsewhere. */
@@ -153,6 +159,9 @@ export class HostClient {
         if (typeof message.operation === 'object' && message.operation !== null) {
           this.operationListener.deliver(message.operation);
         }
+        break;
+      case 'findAction':
+        this.findListener.deliver(true);
         break;
       case 'acted':
         for (const listener of this.actedListeners) listener();

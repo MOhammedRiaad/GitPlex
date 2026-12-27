@@ -1,5 +1,6 @@
 import type { OperationRequest, Remote, RepoState } from '../../shared/types';
 import { branchNameConflict } from '../../shared/branchName';
+import { serverOf, splitAddress } from '../../shared/website';
 import { findRef, type PlanContext } from './context';
 import { accept, carriesChanges, defaultRemote, localNames, NO_REMOTE, orphanNotice, type Planned, refuse, step, UNDO_YES } from './planning';
 import { openElsewhere } from './planWorktrees';
@@ -8,13 +9,13 @@ import { openElsewhere } from './planWorktrees';
  * Where servers keep pull requests for Git to fetch. GitHub, Gitea and Forgejo do it the same way. Azure
  * only has the result of merging them.
  */
-const SERVERS = {
+const PULL_REFS = {
   github: (number: string) => `refs/pull/${number}/head`,
   gitlab: (number: string) => `refs/merge-requests/${number}/head`,
   bitbucket: (number: string) => `refs/pull-requests/${number}/from`,
   azure: (number: string) => `refs/pull/${number}/merge`,
 };
-type Server = keyof typeof SERVERS;
+type Server = keyof typeof PULL_REFS;
 
 /** What somebody typed or pasted. The server is null when that only says the number. */
 export interface Named {
@@ -56,16 +57,8 @@ function toUrl(text: string): URL | null {
 
 /** The host and project in the address of a remote, in any of the ways to write one. */
 export function readAddress(address: string): { host: string; project: string } | null {
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(address)) {
-    try {
-      const { hostname, pathname } = new URL(address);
-      return hostname ? { host: hostname, project: projectPath(pathname) } : null;
-    } catch {
-      return null;
-    }
-  }
-  const short = /^(?:[^@/\\]+@)?([^:/\\]{2,}):(?!\/\/)(.+)$/.exec(address);
-  return short ? { host: short[1]!, project: projectPath(short[2]!) } : null;
+  const split = splitAddress(address);
+  return split ? { host: split.host, project: projectPath(split.path) } : null;
 }
 
 /** The same project has different paths in links and in addresses, depending on the server. */
@@ -89,13 +82,6 @@ function projectPath(path: string): string {
 function sameHost(left: string, right: string): boolean {
   const [a, b] = [left.toLowerCase(), right.toLowerCase()];
   return a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`) || !a.includes('.') || !b.includes('.');
-}
-
-function serverOf(host: string | undefined): Server | null {
-  if (!host) return null;
-  if (/(^|\.)(dev\.azure\.com|visualstudio\.com)$/i.test(host)) return 'azure';
-  if (/gitlab/i.test(host)) return 'gitlab';
-  return /bitbucket/i.test(host) ? 'bitbucket' : null;
 }
 
 function findRemote(named: Named, chosen: string | undefined, remotes: readonly Remote[], state: RepoState): Remote | null {
@@ -135,11 +121,13 @@ export function planGetPullRequest(
   if (host && /(^|\.)bitbucket\.org$/i.test(host)) {
     return refuse('Bitbucket Cloud doesn’t let Git fetch pull requests by number.', 'Fetch, then choose the branch that the pull request names.');
   }
-  const server = named.server ?? serverOf(host) ?? 'github';
+  const found = named.server ?? serverOf(host);
+  // Gitea and Forgejo keep them where GitHub does.
+  const server: Server = found === null || found === 'gitea' ? 'github' : found;
   // GitLab has its own word for them.
   const what = `${server === 'gitlab' ? 'merge' : 'pull'} request ${number}`;
   const branch = `${server === 'gitlab' ? 'mr' : 'pr'}-${number}`;
-  const source = SERVERS[server](number);
+  const source = PULL_REFS[server](number);
   const exists = findRef(state, 'local', branch) !== null;
   const care = 'Someone else wrote this. Look at it before you run it.';
   const shared = {

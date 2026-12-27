@@ -23,6 +23,9 @@ const paths = z.array(path).min(1);
 const anyPaths = z.array(path);
 // eslint-disable-next-line no-control-regex
 const revision = z.string().min(1).max(1000).refine((value) => !value.startsWith('-') && !/[\x00-\x1f\x7f]/.test(value));
+/** A branch or tag by its full name. Characters that Git doesn’t allow in one would make it something else. */
+// eslint-disable-next-line no-control-regex
+const fullRef = z.string().max(1000).regex(/^refs\/(?:heads|remotes|tags)\/(?!.*(?:\.\.|@\{))[^\x00-\x20\x7f~^:?*[\\]+$/);
 const oid = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
 /** Says which content something was chosen from. */
@@ -48,6 +51,17 @@ const lineNumber = z.number().int().min(1).max(10_000_000);
 const lineRange = z
   .strictObject({ path, commit: oid, from: lineNumber, to: lineNumber })
   .refine(({ from, to }) => from <= to);
+
+const branchRef = fullRef.refine((value) => !value.startsWith('refs/tags/'));
+const webTarget = z
+  .discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('project') }),
+    z.strictObject({ kind: z.literal('branch'), ref: branchRef }),
+    z.strictObject({ kind: z.literal('commit'), commit: oid }),
+    z.strictObject({ kind: z.literal('file'), commit: oid, path, from: lineNumber.optional(), to: lineNumber.optional() }),
+    z.strictObject({ kind: z.literal('pullRequest'), ref: fullRef.refine((value) => value.startsWith('refs/heads/')) }),
+  ])
+  .refine((target) => target.kind !== 'file' || (target.from === undefined ? target.to === undefined : target.to !== undefined && target.from <= target.to));
 
 /** Whether other branches come along. */
 const along = z.boolean().optional();
@@ -216,7 +230,14 @@ const request = <M extends string, P extends z.ZodType>(method: M, params: P) =>
 
 const messageSchema = z.discriminatedUnion('method', [
   request('getState', empty),
-  request('getLog', z.strictObject({ limit: z.number().int().min(1).max(100_000) })),
+  request(
+    'getLog',
+    z.strictObject({
+      limit: z.number().int().min(1).max(100_000),
+      refs: z.array(fullRef).min(1).max(200).optional(),
+      firstParent: z.boolean().optional(),
+    }),
+  ),
   request('getCommit', z.strictObject({ oid })),
   request('getWhereabouts', z.strictObject({ oid })),
   request(
@@ -294,6 +315,9 @@ const messageSchema = z.discriminatedUnion('method', [
   request('openBackup', empty),
   request('openWorktree', z.strictObject({ path: folderPath })),
   request('openSetup', empty),
+  request('getWebsite', empty),
+  request('openWebsite', z.strictObject({ target: webTarget })),
+  request('copyLink', z.strictObject({ target: webTarget })),
   request('openSubmodule', z.strictObject({ path })),
   request('openHook', z.strictObject({ name: hookName })),
   request('setMode', z.strictObject({ mode: z.enum(['beginner', 'expert']) })),

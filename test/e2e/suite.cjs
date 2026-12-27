@@ -592,6 +592,40 @@ const tests = {
     await performWith(ask, { type: 'toggleHook', name: 'pre-commit', enabled: false });
   },
 
+  async 'finds an action from the command palette'({ extension }) {
+    await vscode.commands.executeCommand('gitUi.findAction');
+    const [first] = extension.packageJSON.contributes.menus['view/title'].filter(({ group }) => group.startsWith('2_tools'));
+    assert.equal(first.command, 'gitUi.findAction');
+  },
+
+  async 'copies a link to the selected lines of a file'({ ask, controller }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    writeFileSync(join(root, 'linked.txt'), 'one\ntwo\nthree\n');
+    git('add', 'linked.txt');
+    git('commit', '--quiet', '--message', 'Add a file to link to');
+    const commit = git('rev-parse', 'HEAD');
+    git('remote', 'add', 'origin', 'git@github.com:ada/project.git');
+    git('update-ref', 'refs/remotes/origin/main', commit);
+    // The clipboard belongs to whoever uses this computer, so the test only looks at what would go there.
+    const { editor: host } = controller;
+    const copied = [];
+    host.copyText = async (text) => void copied.push(text);
+    try {
+      assert.equal((await ask('getWebsite', {})).name, 'GitHub');
+      const editor = await vscode.window.showTextDocument(vscode.Uri.file(join(root, 'linked.txt')));
+      editor.selection = new vscode.Selection(1, 0, 2, 0);
+      await vscode.commands.executeCommand('gitUi.copyLink');
+      const expected = `https://github.com/ada/project/blob/${commit}/linked.txt#L2`;
+      const state = () => `copied ${JSON.stringify(copied)}, active file ${vscode.window.activeTextEditor?.document.uri.fsPath}`;
+      assert.deepEqual(copied, [expected], state());
+    } finally {
+      delete host.copyText;
+      git('remote', 'remove', 'origin');
+      git('reset', '--quiet', '--keep', start);
+    }
+  },
+
   async 'opens the sidebar for undo from the command palette'({ requests }) {
     requests.length = 0;
     await vscode.commands.executeCommand('gitUi.undo');

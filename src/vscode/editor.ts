@@ -9,6 +9,10 @@ import { BlobProvider } from './blobs';
 const MODES = new Set<Mode>(['beginner', 'expert']);
 const PREVIEWS = new Set<HostSettings['preview']>(['auto', 'always', 'risky']);
 
+function isTextRecord(value: unknown): value is Record<string, string> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.values(value).every((entry) => typeof entry === 'string');
+}
+
 export class VsCodeEditor implements Editor {
   constructor(private readonly log: vscode.LogOutputChannel) {}
 
@@ -18,7 +22,9 @@ export class VsCodeEditor implements Editor {
     const rawPreview = config.get<HostSettings['preview']>('preview', 'auto');
     const rawMB = config.get<number>('restorePoints.maxFileSizeMB', 10);
     const maxMB = typeof rawMB === 'number' && Number.isFinite(rawMB) && rawMB >= 0 ? Math.min(rawMB, 1024) : 10;
+    const websites = config.get<unknown>('websites');
     return {
+      websites: isTextRecord(websites) ? websites : {},
       mode: MODES.has(rawMode) ? rawMode : 'beginner',
       preview: PREVIEWS.has(rawPreview) ? rawPreview : 'auto',
       maxFileSize: maxMB * 1024 * 1024,
@@ -105,6 +111,24 @@ export class VsCodeEditor implements Editor {
     if (!(await repository.blobExists(commit, path))) throw new Error(`“${basename(path)}” isn’t in that version.`);
     const at = new vscode.Position(line - 1, 0);
     await vscode.window.showTextDocument(BlobProvider.uri(repository, commit, path), { preview: true, selection: new vscode.Range(at, at) });
+  }
+
+  async openWebsite(url: string): Promise<void> {
+    // A Uri would be encoded a second time, which breaks questions and branch names in the address.
+    // VS Code takes the text as it is.
+    await vscode.env.openExternal(url as unknown as vscode.Uri);
+  }
+
+  async copyText(text: string): Promise<void> {
+    await vscode.env.clipboard.writeText(text);
+    vscode.window.setStatusBarMessage('Link copied', 4000);
+  }
+
+  offerSettings(message: string, setting: string): void {
+    const open = 'Open Settings';
+    void vscode.window.showInformationMessage(message, open).then((choice) => {
+      if (choice === open) void vscode.commands.executeCommand('workbench.action.openSettings', setting);
+    });
   }
 
   async openSetup(): Promise<void> {

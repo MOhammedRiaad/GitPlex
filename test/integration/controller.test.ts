@@ -17,6 +17,9 @@ function fakeEditor(folders: string[]) {
     openDiff: vi.fn(async () => undefined),
     openGraph: vi.fn(async () => undefined),
     openSetup: vi.fn(async () => undefined),
+    openWebsite: vi.fn(async (_url: string) => undefined),
+    copyText: vi.fn(async (_text: string) => undefined),
+    offerSettings: vi.fn(),
     openFile: vi.fn(async () => undefined),
     openLines: vi.fn(async () => undefined),
     openBlame: vi.fn(async () => undefined),
@@ -265,6 +268,80 @@ describe('answering a view', () => {
     controller.requestOperation({ type: 'redo' });
     expect(opened()).toHaveLength(2);
     expect(other).toEqual([]);
+  });
+
+  it('opens the list of actions once, when the main view shows a repository', async () => {
+    const test = await TestRepo.create();
+    const { controller, ask, messages } = start([test.root]);
+    const other: HostMessage[] = [];
+    controller.connect((message) => void other.push(message), { primary: false });
+    const asked = () => messages.filter((message) => message.kind === 'findAction');
+    controller.requestFind();
+    expect(asked()).toHaveLength(0);
+    await ask('getState');
+    // Still looking for the repository, so it waits.
+    expect(asked()).toHaveLength(0);
+    await controller.discover();
+    expect(asked()).toHaveLength(1);
+    await controller.refresh();
+    expect(asked()).toHaveLength(1);
+    controller.requestFind();
+    expect(asked()).toHaveLength(2);
+    expect(other.filter((message) => message.kind === 'findAction')).toEqual([]);
+  });
+
+  it('forgets the list of actions without a repository, so that it doesn’t open later', async () => {
+    const folder = await temporaryFolder();
+    const { controller, ask, messages } = start([folder]);
+    await controller.discover();
+    await ask('getState');
+    controller.requestFind();
+    await new GitRunner().run(folder, ['init', '--quiet']);
+    await controller.discover();
+    expect(messages.filter((message) => message.kind === 'findAction')).toEqual([]);
+  });
+
+  it('builds the address of a page itself, and opens or copies it', async () => {
+    const { local } = await TestRepo.withRemote();
+    await local.git('remote', 'set-url', 'origin', 'https://ada:secret@github.com/Team/App.git');
+    const { controller, ask, editor } = start([local.root]);
+    await controller.discover();
+    await ask('openWebsite', { target: { kind: 'project' } });
+    expect(editor.openWebsite).toHaveBeenLastCalledWith('https://github.com/Team/App');
+    const commit = await local.git('rev-parse', 'HEAD');
+    await ask('copyLink', { target: { kind: 'commit', commit } });
+    expect(editor.copyText).toHaveBeenLastCalledWith(`https://github.com/Team/App/commit/${commit}`);
+    expect(await ask('getWebsite')).toMatchObject({ result: { available: true, name: 'GitHub', request: null } });
+    expect(await ask('openWebsite', { target: { kind: 'branch', ref: 'refs/heads/gone' } })).toMatchObject({
+      ok: false,
+      error: { message: expect.stringContaining('isn’t on a remote yet'), suggestion: 'Push it first, then try again.' },
+    });
+  });
+
+  it('offers the setting for a server it doesn’t know, and then uses it', async () => {
+    const { local } = await TestRepo.withRemote();
+    await local.git('remote', 'set-url', 'origin', 'git@git.example.com:team/app.git');
+    const { controller, ask, editor } = start([local.root]);
+    await controller.discover();
+    expect(await ask('openWebsite', { target: { kind: 'project' } })).toMatchObject({ ok: true });
+    expect(editor.openWebsite).not.toHaveBeenCalled();
+    expect(editor.offerSettings).toHaveBeenCalledWith(expect.stringContaining('git.example.com'), 'gitUi.websites');
+    Object.assign(editor.settings(), { websites: { 'git.example.com': 'gitlab' } });
+    await ask('openWebsite', { target: { kind: 'project' } });
+    expect(editor.openWebsite).toHaveBeenLastCalledWith('https://git.example.com/team/app');
+  });
+
+  it('links a file on disk at the commit that’s checked out', async () => {
+    const { local } = await TestRepo.withRemote();
+    await local.git('remote', 'set-url', 'origin', 'https://github.com/team/app.git');
+    const commit = await local.git('rev-parse', 'HEAD');
+    const { controller, editor } = start([local.root]);
+    await controller.discover();
+    await controller.linkToFile(join(local.root, 'README.md'), 'copy', { from: 1, to: 1 });
+    expect(editor.copyText).toHaveBeenLastCalledWith(`https://github.com/team/app/blob/${commit}/README.md?plain=1#L1`);
+    await controller.linkToFile(join(local.root, 'README.md'), 'open');
+    expect(editor.openWebsite).toHaveBeenLastCalledWith(`https://github.com/team/app/blob/${commit}/README.md`);
+    await expect(controller.linkToFile(join(local.root, '..', 'outside.txt'), 'open')).rejects.toThrow('isn’t part of an open Git repository');
   });
 
   it('hands something to show to the graph, once it has loaded', async () => {

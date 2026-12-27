@@ -9,7 +9,9 @@ import { useOperations } from '../lib/operations';
 import { laneColor } from '../lib/lanes';
 import { Avatar } from './Avatar';
 import { CommitPanel } from './CommitPanel';
+import { EVERYTHING, filterLabel, type GraphFilter, GraphFilterDialog, listNames, shownRefs } from './GraphFilter';
 import { Icon } from './Icon';
+import { useWebsite } from './Website';
 
 const ROW = 30;
 const LANE = 15;
@@ -42,6 +44,33 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   const [kind, setKind] = useState<SearchKind>('message');
   const [found, setFound] = useState<Found | null>(null);
   const newest = useRef(0);
+  // Here, and not for each commit, so that moving through the list stays fast.
+  const website = useWebsite(repo);
+  const [filter, setFilter] = useState<GraphFilter>(EVERYTHING);
+  const [choosing, setChoosing] = useState(false);
+  /** Why the choice was given up, until something else is chosen. */
+  const [dropped, setDropped] = useState<string | null>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
+
+  // Branches that disappeared are dropped, and with none left everything shows again.
+  useEffect(() => {
+    if (filter.show === 'chosen') {
+      const existing = new Set(repo.refs.map((ref) => ref.fullName));
+      const refs = filter.refs.filter((name) => existing.has(name));
+      if (refs.length === filter.refs.length) return;
+      if (refs.length === 0) setDropped('The branches you chose don’t exist anymore, so all of them are shown.');
+      setFilter({ ...filter, show: refs.length === 0 ? 'all' : 'chosen', refs });
+    } else if (filter.show === 'current' && !repo.head.branch) {
+      setDropped('You aren’t on a branch anymore, so all of them are shown.');
+      setFilter({ ...filter, show: 'all' });
+    }
+  }, [filter, repo.refs, repo.head.branch]);
+  const names = shownRefs(filter, repo);
+  const request = useMemo(
+    () => JSON.stringify({ ...(names ? { refs: names } : {}), ...(filter.firstParent ? { firstParent: true } : {}) }),
+    [names, filter.firstParent],
+  );
+  const filtered = filter.show !== 'all' || filter.firstParent;
 
   // Load again only when a branch, a tag or HEAD moved, not after every edited file.
   const tips = useMemo(
@@ -50,7 +79,10 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   );
   useEffect(() => {
     let current = true;
-    client.request('getLog', { limit }).then(
+    const chosen = JSON.parse(request) as { refs?: string[]; firstParent?: boolean };
+    // The branch is gone before the effect above has said so.
+    if (chosen.refs?.length === 0) return;
+    client.request('getLog', { limit, ...chosen }).then(
       (next) => {
         if (!current) return;
         setPage(next);
@@ -61,10 +93,10 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
     return () => {
       current = false;
     };
-  }, [client, limit, tips]);
+  }, [client, limit, tips, request]);
 
   const commits = page?.commits;
-  const layout = useMemo(() => layoutGraph(commits ?? []), [commits]);
+  const layout = useMemo(() => layoutGraph(filter.firstParent ? mainLines(commits ?? []) : (commits ?? [])), [commits, filter.firstParent]);
   const refs = useMemo(() => refsByCommit(repo.refs), [repo.refs]);
   const query = search.trim().toLowerCase();
   const matches = useMemo(
@@ -158,7 +190,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
 
   if (error) return <p className="empty">{error}</p>;
   if (!commits) return <p className="empty">Loading history…</p>;
-  if (commits.length === 0) {
+  if (commits.length === 0 && !filtered) {
     return <p className="empty">No commits yet. Make your first one from the Git UI sidebar.</p>;
   }
   return (
@@ -183,6 +215,10 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             </option>
           ))}
         </select>
+        <button ref={filterButton} type="button" className="secondary" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
+          <Icon name="code:filter" />
+          {filterLabel(filter)}
+        </button>
         <div className="search">
           <Icon name="code:search" />
           <input
@@ -208,14 +244,49 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
           </button>
         ) : (
           matches &&
-          page!.hasMore && (
+          (page!.hasMore || filtered) && (
             <button type="button" className="link" onClick={() => void searchAll('message', search.trim())}>
-              Search older commits too
+              {page!.hasMore ? 'Search older commits too' : 'Search hidden commits too'}
             </button>
           )
         )}
       </div>
       {repo.shallow && <Shallow />}
+      {(filtered || dropped) && !found && (
+        <p className="graph-note" role="status">
+          <Icon name="code:filter" />
+          <span>{dropped && !filtered ? dropped : describeFilter(filter, names ?? [])}</span>
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              setDropped(null);
+              setFilter(EVERYTHING);
+              filterButton.current?.focus();
+            }}
+          >
+            {!filtered ? 'Close' : filter.show === 'all' ? 'Show all commits' : 'Show all branches'}
+          </button>
+        </p>
+      )}
+      {choosing && (
+        <GraphFilterDialog
+          repo={repo}
+          mode={mode}
+          filter={filter}
+          onApply={(next) => {
+            setChoosing(false);
+            setDropped(null);
+            setSelected(null);
+            setFilter(next);
+            filterButton.current?.focus();
+          }}
+          onClose={() => {
+            setChoosing(false);
+            filterButton.current?.focus();
+          }}
+        />
+      )}
       <div className="graph-body">
         {found ? (
           <CommitList
@@ -251,6 +322,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             key={selectedCommit}
             oid={selectedCommit}
             repo={repo}
+            website={website}
             refs={refs.get(selectedCommit) ?? []}
             expert={mode === 'expert'}
             lane={layout.rows[indexByOid.get(selectedCommit) ?? -1]?.color ?? 0}
@@ -263,6 +335,21 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
       </div>
     </main>
   );
+}
+
+/**
+ * For the main line only, Git still names every parent of a merge. Lines to commits that aren’t listed would
+ * run on forever.
+ */
+function mainLines(commits: CommitSummary[]): CommitSummary[] {
+  const listed = new Set(commits.map((commit) => commit.oid));
+  return commits.map((commit) => ({ ...commit, parents: commit.parents.filter((parent, index) => index === 0 || listed.has(parent)) }));
+}
+
+function describeFilter({ show, firstParent }: GraphFilter, names: readonly string[]): string {
+  const branches = show === 'all' ? '' : `Only ${listNames(names)} ${names.length === 1 ? 'is' : 'are'} shown. Other branches are hidden.`;
+  const main = firstParent ? 'Only the main line of each branch is shown, without commits that came in through merges.' : '';
+  return [branches, main].filter(Boolean).join(' ');
 }
 
 /** Otherwise it looks as if the project began with the oldest commit here. */

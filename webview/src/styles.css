@@ -331,6 +331,16 @@ textarea {
   min-width: 0;
 }
 
+/* In a narrow sidebar the buttons go below, instead of breaking the heading into letters. */
+.sidebar .title-row {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.sidebar .title-row > :first-child {
+  flex: 1 1 auto;
+}
+
 .count {
   margin-inline-start: 4px;
   padding: 0 6px;
@@ -369,6 +379,86 @@ button .count {
 
 .all-clear .codicon {
   color: var(--vscode-charts-green);
+}
+
+/* Finding an action */
+
+.find-dialog h1 {
+  display: block;
+}
+
+.find-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0 16px;
+}
+
+.action-list {
+  max-height: max(120px, calc(100vh - 220px));
+  overflow-y: auto;
+}
+
+.action-group {
+  padding: 8px 6px 2px;
+  font-weight: 600;
+}
+
+.action-option {
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.action-option:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.action-option[aria-selected='true'] {
+  color: var(--vscode-list-activeSelectionForeground);
+  background: var(--vscode-list-activeSelectionBackground);
+  outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+}
+
+.action-option[aria-selected='true'] .hint {
+  color: inherit;
+}
+
+.action-option[aria-disabled='true'] {
+  cursor: default;
+}
+
+.action-option[aria-disabled='true']:not([aria-selected='true']) .action-title {
+  color: var(--vscode-descriptionForeground);
+}
+
+.action-text {
+  display: block;
+  min-width: 0;
+}
+
+.action-text > .hint,
+.action-reason {
+  display: block;
+}
+
+.action-badge {
+  padding: 0 4px;
+  font-size: 0.85em;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-contrastBorder));
+  border-radius: var(--radius);
+}
+
+.action-hint {
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.action-hint .link {
+  justify-self: end;
 }
 
 /* Sidebar */
@@ -2013,6 +2103,14 @@ body[data-view='graph'] #root {
 
 .graph-toolbar .search input {
   padding-inline-start: 30px;
+}
+
+.filter-kinds {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  margin: 0;
+  border: 0;
 }
 
 .graph-note {

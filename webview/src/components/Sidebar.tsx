@@ -1,9 +1,10 @@
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { formatCommand } from '../../../src/shared/quote';
 import type { DiffSide } from '../../../src/shared/protocol';
-import type { FileChange, LineSide, Mode, Person, RepoState, StoppedCommit } from '../../../src/shared/types';
+import type { FileChange, LineSide, Mode, Person, RepoState, StoppedCommit, WebsiteInfo } from '../../../src/shared/types';
 import { ignoreChoices } from '../../../src/shared/ignoreChoices';
 import { describeSync, plural } from '../lib/format';
+import { type Action, compareSides } from '../lib/actions';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { useLoaded } from '../lib/useLoaded';
@@ -13,19 +14,35 @@ import { type FileAction, FileList } from './FileList';
 import { Conflicts } from './Conflicts';
 import { CoAuthors } from './CoAuthors';
 import { Count } from './Count';
+import { FindAction } from './FindAction';
 import { Icon, IconButton } from './Icon';
 import { ProjectHealth, useHealth } from './ProjectHealth';
 import { Recover } from './Recover';
 import { Stashes } from './Stashes';
 import { SyncTrack } from './SyncTrack';
 import { Tags } from './Tags';
+import { StartPullRequest, useWebsite } from './Website';
 import { Worktrees } from './Worktrees';
 
 export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode: Mode; repositoryCount: number }) {
   const beginner = mode === 'beginner';
+  const find = useFindAction(repo, mode);
+  // Asked for once, because every answer takes several Git commands.
+  const website = useWebsite(repo);
   return (
     <main className="sidebar">
-      <Header repo={repo} repositoryCount={repositoryCount} beginner={beginner} />
+      <Header repo={repo} repositoryCount={repositoryCount} beginner={beginner} website={website} onFind={find.open} />
+      {find.hint && (
+        <section className="action-hint" aria-label="Next step">
+          <p role="status">
+            <Icon name="code:lightbulb" /> {find.hint}
+          </p>
+          <button type="button" className="link" onClick={find.closeHint}>
+            Close
+          </button>
+        </section>
+      )}
+      {find.dialog}
       {repo.inProgress && <InProgress repo={repo} />}
       <Bisect repo={repo} beginner={beginner} />
       {/* A merge ends with a commit of your own, and a rebase can stop for more. The others have their own button to finish. */}
@@ -37,7 +54,7 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
       <Changes repo={repo} beginner={beginner} />
       <Kept repo={repo} beginner={beginner} />
       <Stashes repo={repo} beginner={beginner} />
-      <Branches repo={repo} expert={!beginner} />
+      <Branches repo={repo} expert={!beginner} website={website} />
       <Tags repo={repo} />
       <Worktrees repo={repo} beginner={beginner} />
       <Recover repo={repo} />
@@ -52,7 +69,76 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
   );
 }
 
-function Header({ repo, repositoryCount, beginner }: { repo: RepoState; repositoryCount: number; beginner: boolean }) {
+/** The list of everything there is to do, and what to say once something is chosen. */
+function useFindAction(repo: RepoState, mode: Mode) {
+  const client = useClient();
+  const { start, report } = useOperations();
+  const [showing, setShowing] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+
+  const open = useCallback(() => {
+    // Another dialog is asking something already.
+    if (document.querySelector('dialog[open]')) return;
+    opener.current = document.activeElement as HTMLElement | null;
+    setShowing(true);
+  }, []);
+  useEffect(() => client.onFind(open), [client, open]);
+
+  const close = () => {
+    setShowing(false);
+    const back = opener.current;
+    if (back?.isConnected && back !== document.body) back.focus();
+    else document.querySelector<HTMLElement>('[data-find-button]')?.focus();
+  };
+
+  const choose = (action: Action) => {
+    close();
+    setHint(null);
+    const choice = action.choose(repo, mode);
+    if (choice.kind === 'start') void start(choice.operation, choice.lists);
+    else if (choice.kind === 'open') void choice.open(client).catch(report);
+    else {
+      setHint(choice.instruction);
+      if (choice.place.view === 'graph') void client.request('openGraph', {}).catch(report);
+      else if (choice.place.view === 'setup') void client.request('openSetup', {}).catch(report);
+      else if (choice.place.view === 'compare') void client.request('openCompare', compareSides(repo)).catch(report);
+      else if (choice.place.view === 'sidebar') showSection(choice.place.section);
+    }
+  };
+
+  return {
+    open,
+    hint,
+    closeHint: () => setHint(null),
+    dialog: showing && <FindAction repo={repo} mode={mode} onChoose={choose} onClose={close} />,
+  };
+}
+
+/** Moves to a part of the sidebar, and opens it when it’s closed. */
+function showSection(label: string) {
+  const section = document.querySelector<HTMLElement>(`.sidebar section[aria-label="${label}"]`);
+  if (!section) return;
+  const details = section.querySelector<HTMLDetailsElement>(':scope > details');
+  if (details) details.open = true;
+  section.tabIndex = -1;
+  section.scrollIntoView?.({ block: 'nearest' });
+  section.focus();
+}
+
+function Header({
+  repo,
+  repositoryCount,
+  beginner,
+  website,
+  onFind,
+}: {
+  repo: RepoState;
+  repositoryCount: number;
+  beginner: boolean;
+  website: WebsiteInfo | null;
+  onFind: () => void;
+}) {
   const client = useClient();
   const { start, busy } = useOperations();
   const { head, remotes, undo, redo } = repo;
@@ -77,6 +163,10 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
           Commit graph
         </button>
       </div>
+      <button type="button" className="secondary wide" data-find-button onClick={onFind}>
+        <Icon name="code:search" />
+        Find an action
+      </button>
       <SyncTrack head={head} hasRemote={hasRemote} />
       {/* The search explains where you are. */}
       {/* A rebase leaves the branch for a while, and says so itself. */}
@@ -177,6 +267,7 @@ function Header({ repo, repositoryCount, beginner }: { repo: RepoState; reposito
           )}
         </div>
       )}
+      {website?.request && repo.head.branch && <StartPullRequest branch={repo.head.branch} request={website.request} />}
       <div className="undo-row">
         <button
           type="button"

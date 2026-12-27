@@ -288,17 +288,27 @@ export class Repository {
     return code === 0 ? parseLog(stdout) : [];
   }
 
-  /** History of every branch, tag and HEAD, children before parents. */
-  async log(limit: number): Promise<LogPage> {
-    const { stdout } = await this.read([
-      'log',
-      '-z',
-      `--format=${LOG_FORMAT}`,
-      '--topo-order',
-      `--max-count=${limit + 1}`,
-      ...(await this.everywhere()),
-      '--',
-    ]);
+  /**
+   * History of every branch, tag and HEAD, or only of `refs`, children before parents. With `firstParent`,
+   * what came in through merges is left out.
+   */
+  async log(limit: number, { refs, firstParent = false }: { refs?: readonly string[]; firstParent?: boolean } = {}): Promise<LogPage> {
+    let tips: string[];
+    let stdin: string | undefined;
+    if (refs) {
+      // Names go on standard input, because hundreds of them don’t fit on a command line. Gone ones are left
+      // out here: with none left Git would show HEAD, which wasn’t asked for.
+      const listed = await this.read(['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes', 'refs/tags']);
+      const existing = new Set(listed.stdout.split('\n'));
+      const chosen = refs.filter((ref) => existing.has(ref));
+      if (chosen.length === 0) return { commits: [], hasMore: false };
+      tips = ['--stdin'];
+      stdin = chosen.map((ref) => `${ref}\n`).join('');
+    } else tips = await this.everywhere();
+    const { stdout } = await this.read(
+      ['log', '-z', `--format=${LOG_FORMAT}`, '--topo-order', `--max-count=${limit + 1}`, ...(firstParent ? ['--first-parent'] : []), ...tips, '--'],
+      { stdin },
+    );
     return toPage(parseLog(stdout), limit);
   }
 

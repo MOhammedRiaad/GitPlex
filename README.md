@@ -5,6 +5,9 @@ Use Git from a friendly interface inside VS Code. See what every action will do 
 ## What you can do
 
 - **See your history as a graph.** Every branch, tag and merge, with search and full keyboard support.
+- **Not sure where something is?** Choose **Find an action** in the sidebar, or run **Git UI: Find an Action**, and describe what you want to do in your own words. It opens the action, or tells you where it is and what to choose there.
+- **Show only some branches.** Show the graph for your current branch, or for the branches and tags you choose. In expert mode, follow only the main line of each.
+- **Open it on the website.** Open a project, branch, commit or selected lines on GitHub, GitLab, Bitbucket Cloud, Azure DevOps, Gitea, Forgejo or Codeberg, or copy the link to send to someone. Right-click in a file to do that for the lines you selected. Start a pull request or merge request for your branch.
 - **Do everyday work without the terminal.** Stage, commit, amend, branch, merge, revert, fetch, pull and push.
 - **Preview before anything happens.** The preview lists the commits you'll get, the files likely to conflict, and the exact Git command with an explanation.
 - **Undo.** Git UI takes a restore point before each action on this computer. Undo puts back branches, staged changes and files, including new files that were never committed. Redo works too.
@@ -100,10 +103,11 @@ Restore points are stored inside your repository under `refs/worktree/git-ui/`. 
 | `gitUi.mode` | `beginner` | How much guidance you get |
 | `gitUi.preview` | `auto` | When to preview an action |
 | `gitUi.restorePoints.maxFileSizeMB` | `10` | Size limit for untracked files in restore points |
+| `gitUi.websites` | `{}` | Which kind of server your own host is, so that Git UI can link to it. For example `{ "git.example.com": "gitlab" }`. The kinds are `github`, `gitlab`, `bitbucket` (Bitbucket Cloud), `azure` and `gitea` |
 
 ## Privacy
 
-Git UI has no telemetry. It runs the Git on your computer, and only uses the network when you fetch, pull, push, get a pull request, clone, delete something on a remote, test a connection, let a repair download missing parts, or download other repositories or large files. Passwords inside remote addresses are hidden in the interface and in the log.
+Git UI has no telemetry. It runs the Git on your computer, and only uses the network when you fetch, pull, push, get a pull request, clone, delete something on a remote, test a connection, let a repair download missing parts, or download other repositories or large files. Passwords inside remote addresses are hidden in the interface and in the log. When you choose to open a page on the website of your remote, your browser opens it. Git UI builds the address from your remote’s address, without any user name or password, and doesn’t contact the server itself. **Copy link** only puts the address on your clipboard.
 
 ## Development
 

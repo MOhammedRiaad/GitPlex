@@ -5,6 +5,9 @@
 First version.
 
 - Commit graph with search, details and keyboard support
+- Find an action by describing what you want to do
+- Show only the current branch or chosen branches and tags in the graph, or only the main line
+- Open a project, branch, commit or lines of a file on GitHub, GitLab, Bitbucket Cloud, Azure DevOps or Gitea, copy the link, and start a pull request
 - Stage, commit, amend, take back and revert commits
 - Create, switch, rename, delete and merge branches
 - Fetch, pull, push, publish and safe force push

@@ -8,7 +8,7 @@ export interface ForkChoice {
   branch: string;
 }
 
-const MAIN_NAMES = ['main', 'master', 'trunk', 'develop'];
+export const MAIN_NAMES = ['main', 'master', 'trunk', 'develop'];
 
 /** What’s most likely meant, or null when there’s only one remote, or no branch to update. */
 export function forkChoice({ remotes, refs, head }: Pick<RepoState, 'remotes' | 'refs' | 'head'>): ForkChoice | null {

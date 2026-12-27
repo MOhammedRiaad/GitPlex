@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { forkChoice } from '../../../src/shared/fork';
-import type { Ref, RepoState, Worktree } from '../../../src/shared/types';
+import type { Ref, RepoState, WebsiteInfo, Worktree } from '../../../src/shared/types';
 import { useClient } from '../lib/host';
 import { currentVersion } from '../lib/format';
 import { useOperations } from '../lib/operations';
+import { BranchLinks } from './Website';
 import { Count } from './Count';
 import { Icon, IconButton } from './Icon';
 
 const FILTER_FROM = 8;
 
-export function Branches({ repo, expert }: { repo: RepoState; expert: boolean }) {
+export function Branches({ repo, expert, website }: { repo: RepoState; expert: boolean; website: WebsiteInfo | null }) {
   const { start, busy } = useOperations();
   const [filter, setFilter] = useState('');
   const matches = (ref: Ref) => ref.name.toLowerCase().includes(filter.trim().toLowerCase());
@@ -23,6 +24,7 @@ export function Branches({ repo, expert }: { repo: RepoState; expert: boolean })
   const remote = all.filter((ref) => ref.kind === 'remote' && matches(ref) && !localNames.has(withoutRemote(repo, ref)));
   const upstreams = all.filter((ref) => ref.kind === 'remote');
   const fork = forkChoice(repo);
+  const onRemote = new Set(repo.refs.filter((ref) => ref.kind === 'remote').map((ref) => withoutRemote(repo, ref)));
 
   return (
     <section aria-label="Branches">
@@ -98,6 +100,8 @@ export function Branches({ repo, expert }: { repo: RepoState; expert: boolean })
             elsewhere={repo.worktrees.find((tree) => tree.branch === ref.name && !tree.current) ?? null}
             upstreams={expert ? upstreams.map((other) => other.name) : []}
             sameName={upstreams.find((other) => withoutRemote(repo, other) === ref.name)?.name ?? null}
+            // The host refuses those that aren’t on a remote, so only offer the ones that look pushed.
+            website={website?.available && (onRemote.has(ref.name) || (ref.upstream !== undefined && !ref.upstreamGone)) ? website : null}
           />
         ))}
       </ul>
@@ -122,6 +126,7 @@ export function Branches({ repo, expert }: { repo: RepoState; expert: boolean })
                   <span className="row-name">{ref.name}</span>
                 </button>
                 <span className="row-actions">
+                  {website?.available && <BranchLinks branch={ref} server={website.name} />}
                   <CompareButton branch={ref} head={currentVersion(repo.head)} />
                   <IconButton
                     icon="merge"
@@ -164,6 +169,7 @@ function LocalBranch({
   elsewhere,
   upstreams,
   sameName,
+  website,
 }: {
   branch: Ref;
   current: boolean;
@@ -174,6 +180,7 @@ function LocalBranch({
   upstreams: readonly string[];
   /** The remote branch with the same name, which is most often the right one. */
   sameName: string | null;
+  website: WebsiteInfo | null;
 }) {
   const client = useClient();
   const { start, busy, report } = useOperations();
@@ -206,6 +213,7 @@ function LocalBranch({
             onClick={() => void start({ type: 'updateBranch', branch: name })}
           />
         )}
+        {website && <BranchLinks branch={branch} server={website.name} />}
         {!current && <CompareButton branch={branch} head={head} />}
         {!current && (
           <IconButton

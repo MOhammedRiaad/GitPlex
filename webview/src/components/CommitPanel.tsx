@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CommitDetails, CommitSummary, Ref, RepoState, Signature } from '../../../src/shared/types';
+import type { CommitDetails, CommitSummary, Ref, RepoState, Signature, WebsiteInfo } from '../../../src/shared/types';
 import { combinedMessage, currentVersion, fullDate, goBackMessage, partlyRevertedMessage, plural } from '../lib/format';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
@@ -7,12 +7,14 @@ import { FileList } from './FileList';
 import { RefLabel } from './Graph';
 import { Avatar } from './Avatar';
 import { Icon, IconButton } from './Icon';
+import { WebsiteButtons } from './Website';
 import { Whereabouts } from './Whereabouts';
 
 /** The selected commit: its message, its files, and what can be done with it. */
 export function CommitPanel({
   oid,
   repo,
+  website,
   refs,
   expert,
   lane,
@@ -23,6 +25,7 @@ export function CommitPanel({
 }: {
   oid: string;
   repo: RepoState;
+  website: WebsiteInfo | null;
   refs: Ref[];
   expert: boolean;
   /** Color of the lane this commit is on. */
@@ -283,6 +286,7 @@ export function CommitPanel({
                   Save as a patch
                 </button>
               )}
+              {website?.available && <WebsiteButtons target={{ kind: 'commit', commit: oid }} name={website.name} />}
               <button
                 type="button"
                 className="secondary"

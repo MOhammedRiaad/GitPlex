@@ -15,6 +15,7 @@ import { previousVersion, readReleaseNotes } from '../core/git/releaseNotes';
 import { readRewrite } from '../core/git/rewrite';
 import { searchFiles } from '../core/git/searchFiles';
 import { readTemplate } from '../core/git/template';
+import { committedFile, websiteInfo, websiteLink, WebsiteError } from '../core/git/website';
 import { readWhereabouts } from '../core/git/whereabouts';
 import { readOlderCommits } from '../core/git/olderCommits';
 import { identityFrom, readSettings } from '../core/git/settings';
@@ -22,7 +23,7 @@ import { readSubmodules } from '../core/git/submodules';
 import { listWorktrees } from '../core/git/worktrees';
 import { OperationService, type PreviewSetting } from '../core/operations/service';
 import type { BlameTarget, CompareTarget, ConflictTarget, GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, SearchTarget, ViewState } from '../shared/protocol';
-import type { Mode, OperationRequest, OperationResult, PatchSource } from '../shared/types';
+import type { Mode, OperationRequest, OperationResult, PatchSource, WebTarget } from '../shared/types';
 import { ignoreChoices } from '../shared/ignoreChoices';
 import { parseWebviewMessage } from './validate';
 
@@ -30,6 +31,8 @@ export interface HostSettings {
   mode: Mode;
   preview: PreviewSetting;
   maxFileSize: number;
+  /** What runs on servers whose name doesn’t tell, by host name. */
+  websites?: Readonly<Record<string, string>>;
 }
 
 /** What the controller needs from the editor. Lets it run without VS Code in tests. */
@@ -40,6 +43,11 @@ export interface Editor {
   folders(): string[];
   openDiff(repository: Repository, params: Params<'openDiff'>): Promise<void>;
   openGraph(): Promise<void>;
+  /** Opens a page in the browser. */
+  openWebsite(url: string): Promise<void>;
+  copyText(text: string): Promise<void>;
+  /** Says why there’s no website, with a button for the setting that would help. */
+  offerSettings(message: string, setting: string): void;
   /** Opens the tab for submodules, folders, large files, checks and signing. */
   openSetup(): Promise<void>;
   /** Shows a tab to choose single lines of a file in. */
@@ -132,6 +140,7 @@ export class Controller {
   private readonly views = new Map<Post, View & { ready: boolean }>();
   private pending: OperationRequest | null = null;
   private pendingTarget: GraphTarget | null = null;
+  private pendingFind = false;
   private readonly searches = new Map<string, AbortController>();
   private discovering: Promise<void> | null = null;
   private discoverAgain = false;
@@ -263,6 +272,12 @@ export class Controller {
   /** Shows an action in the primary view, as soon as that view has loaded. */
   requestOperation(operation: OperationRequest): void {
     this.pending = operation;
+    this.deliverPending();
+  }
+
+  /** Opens the list of actions in the primary view, as soon as that view has loaded. */
+  requestFind(): void {
+    this.pendingFind = true;
     this.deliverPending();
   }
 
@@ -405,6 +420,11 @@ export class Controller {
       primary({ kind: 'openOperation', operation: this.pending });
       this.pending = null;
     }
+    // Without a repository there’s no list, and the start screen says what to do. It mustn’t open later.
+    if (this.pendingFind && this.view.status !== 'loading' && (primary || this.view.status !== 'ready')) {
+      if (this.view.status === 'ready') primary!({ kind: 'findAction' });
+      this.pendingFind = false;
+    }
     if (graph && this.pendingTarget) {
       graph({ kind: 'show', target: this.pendingTarget });
       this.pendingTarget = null;
@@ -426,6 +446,27 @@ export class Controller {
   private stopSearching(): void {
     for (const search of this.searches.values()) search.abort();
     this.searches.clear();
+  }
+
+  /** Opens or copies the address of a page. It’s built here, so a view can never choose where to go. */
+  private async useWebsite(target: WebTarget, action: 'open' | 'copy', { repository } = this.session()): Promise<void> {
+    let url: string;
+    try {
+      url = await websiteLink(repository, target, this.editor.settings().websites ?? {});
+    } catch (error) {
+      if (!(error instanceof WebsiteError && error.settings)) throw error;
+      this.editor.offerSettings(`${error.message} ${error.suggestion ?? ''}`.trim(), 'gitUi.websites');
+      return;
+    }
+    if (action === 'open') await this.editor.openWebsite(url);
+    else await this.editor.copyText(url);
+  }
+
+  /** The website of a file on disk as it is in the current commit, with the lines that are selected there. */
+  async linkToFile(path: string, action: 'open' | 'copy', lines?: { from: number; to: number }): Promise<void> {
+    const file = await this.fileInRepository(path);
+    const session = this.session();
+    await this.useWebsite(await committedFile(session.repository, file, lines), action, session);
   }
 
   private async openWorktree(path: string): Promise<void> {
@@ -460,7 +501,7 @@ export class Controller {
         this.deliverPending();
       }
     } catch (error) {
-      const suggestion = error instanceof GitError ? error.suggestion : undefined;
+      const suggestion = error instanceof GitError || error instanceof WebsiteError ? error.suggestion : undefined;
       const text = error instanceof Error ? error.message : 'Something went wrong.';
       post({ kind: 'response', id, ok: false, error: { message: text, ...(suggestion ? { suggestion } : {}) } });
     }
@@ -470,7 +511,7 @@ export class Controller {
     const session = () => this.sessionFor(post);
     const handlers: { [K in MethodName]: (params: Params<K>) => Promise<Result<K>> } = {
       getState: async () => this.view,
-      getLog: ({ limit }) => session().repository.log(limit),
+      getLog: ({ limit, ...filter }) => session().repository.log(limit, filter),
       getCommit: ({ oid }) => session().repository.commit(oid),
       getWhereabouts: ({ oid }) => readWhereabouts(session().repository, oid),
       searchHistory: ({ kind, query }) => this.latest('history', (signal) => this.session().repository.search(kind, query, MAX_FOUND, signal)),
@@ -517,6 +558,9 @@ export class Controller {
       choosePatch: () => done(this.startPatch()),
       openWorktree: ({ path }) => done(this.openWorktree(path)),
       openSetup: () => done(this.editor.openSetup()),
+      getWebsite: () => websiteInfo(session().repository, this.editor.settings().websites ?? {}),
+      openWebsite: ({ target }) => done(this.useWebsite(target, 'open', session())),
+      copyLink: ({ target }) => done(this.useWebsite(target, 'copy', session())),
       openSubmodule: ({ path }) => done(this.openSubmodule(path)),
       openHook: ({ name }) => done(this.openHook(name)),
       setMode: async ({ mode }) => {
@@ -609,6 +653,7 @@ export class Controller {
   private publish(state: ViewState): void {
     this.view = state;
     for (const post of this.views.keys()) post({ kind: 'state', state });
+    if (this.pendingFind) this.deliverPending();
   }
 }
 
