@@ -5,7 +5,7 @@ import { diffTrees } from '../git/trees';
 import { type BranchSetting, type Moment, runInternal, type StashRef } from './moment';
 
 /** Kept per worktree. Only `--mirror` pushes, clones or fetches them, because that takes every ref. */
-export const RESTORE_REF_PREFIX = 'refs/worktree/git-ui/';
+export const RESTORE_REF_PREFIX = 'refs/worktree/gitplex/';
 /** Keeps the tags in restore points. A tag with a message is an object of its own, which Git would clean up. */
 const TAG_PREFIX = `${RESTORE_REF_PREFIX}tags/`;
 const MAX_POINTS = 50;
@@ -285,7 +285,7 @@ export class RestorePointStore {
         ...stashes.map((stash) => stash.oid),
       ].filter((oid): oid is string => oid !== null),
     );
-    const by = `Git UI <git-ui@localhost> ${Math.floor(Date.now() / 1000)} +0000`;
+    const by = `GitPlex <gitplex@localhost> ${Math.floor(Date.now() / 1000)} +0000`;
     const content = [`tree ${tree}`, ...[...parents].map((oid) => `parent ${oid}`), `author ${by}`, `committer ${by}`, '', JSON.stringify(metadata)].join('\n');
     // Not commit-tree, which takes parents only as arguments. Windows can’t start a program with thousands of them.
     const { stdout } = await runInternal(this.repo, ['hash-object', '-t', 'commit', '-w', '--stdin'], { stdin: content });

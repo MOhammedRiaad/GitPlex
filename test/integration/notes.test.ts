@@ -180,7 +180,7 @@ describe('sharing notes', () => {
   }
   const push: OperationRequest = { type: 'pushNotes', remote: 'origin' };
   const get: OperationRequest = { type: 'getNotes', remote: 'origin' };
-  const temporary = (test: TestRepo) => test.git('for-each-ref', 'refs/worktree/git-ui-notes');
+  const temporary = (test: TestRepo) => test.git('for-each-ref', 'refs/worktree/gitplex-notes');
 
   it('sends them, and gets them where there were none, as one undo', async () => {
     const { local, other, commit } = await two();
@@ -188,9 +188,9 @@ describe('sharing notes', () => {
     await local.performOk(push);
     const planned = await other.plan(get);
     expect(planned.ok && planned.plan.steps.map((step) => step.command)).toEqual([
-      'git fetch --no-tags --no-recurse-submodules origin +refs/notes/commits:refs/worktree/git-ui-notes/incoming',
-      'git notes merge -s union refs/worktree/git-ui-notes/incoming',
-      'git update-ref -d refs/worktree/git-ui-notes/incoming',
+      'git fetch --no-tags --no-recurse-submodules origin +refs/notes/commits:refs/worktree/gitplex-notes/incoming',
+      'git notes merge -s union refs/worktree/gitplex-notes/incoming',
+      'git update-ref -d refs/worktree/gitplex-notes/incoming',
     ]);
     await there(other, get);
     expect(await noteOf(other, commit)).toBe('from here\n');

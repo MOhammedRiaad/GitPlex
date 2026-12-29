@@ -31,7 +31,7 @@ describe('removing a file from the history', () => {
     // Your copy is still there, only not part of the project.
     expect(await test.read(SECRET)).toBe('two\n');
     expect(await test.git('status', '--porcelain', '-z', '--untracked-files=all')).toBe(`?? ${SECRET}\0`);
-    expect(await test.git('for-each-ref', 'refs/worktree/git-ui-rebuild')).toBe('');
+    expect(await test.git('for-each-ref', 'refs/worktree/gitplex-rebuild')).toBe('');
     await test.git('fsck', '--strict');
   });
 

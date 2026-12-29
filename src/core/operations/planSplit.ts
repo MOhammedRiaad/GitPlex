@@ -27,7 +27,7 @@ export function planSplit(request: Extract<OperationRequest, { type: 'splitCommi
   if (!target) return refuse('That commit wasn’t found.');
   if (!target.inHead || !split) return refuse('That commit isn’t part of your branch.', 'Switch to its branch first.');
   if (target.parents.length > 1) return refuse('A merge can’t be split.');
-  if (range.length > MAX_REBASE) return refuse('That commit is too far back.', `Git UI can split the latest ${MAX_REBASE}.`);
+  if (range.length > MAX_REBASE) return refuse('That commit is too far back.', `GitPlex can split the latest ${MAX_REBASE}.`);
   if (range.some((commit) => commit.parents.length > 1)) {
     return refuse('There’s a merge after this commit, so it can’t be split.', 'Choose a commit after the merge.');
   }

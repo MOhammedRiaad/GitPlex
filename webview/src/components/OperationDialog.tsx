@@ -654,7 +654,7 @@ function renderFields(
               label="Where it is"
               value={operation.remote ?? ''}
               onChange={(remote) => change({ type: 'getPullRequest', which: operation.which, ...(remote ? { remote } : {}) })}
-              options={[['', 'Let Git UI choose'], ...remotes.map((name) => [name, name] as const)]}
+              options={[['', 'Let GitPlex choose'], ...remotes.map((name) => [name, name] as const)]}
             />
           )}
         </>

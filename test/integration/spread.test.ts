@@ -30,7 +30,7 @@ describe('spreading changes over commits', () => {
     expect(await test.git('diff', '--cached')).toBe('');
     expect(await test.read('a.txt')).toBe('ONE\nTWO\nTHREE\nnot staged\n');
     expect(await test.git('log', '--format=%an %ae %at %cn %ce %ct %s')).toBe(people);
-    expect(await test.git('for-each-ref', 'refs/git-ui-work')).toBe('');
+    expect(await test.git('for-each-ref', 'refs/gitplex-work')).toBe('');
     await test.git('fsck', '--strict');
   });
 

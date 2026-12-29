@@ -57,7 +57,7 @@ export function planUpdateBranch({ branch }: Request<'updateBranch'>, { state }:
   if (ref.upstreamGone) return refuse(`The remote branch “${ref.upstream}” no longer exists.`);
   const source = splitRemoteBranch(state, ref.upstream);
   if (!source) return refuse(`“${branch}” follows “${ref.upstream}”, which isn’t on a remote.`, 'Switch to it, then merge.');
-  if (source.remote.startsWith('-')) return refuse(`The remote name “${source.remote}” starts with a dash, so Git UI won’t fetch from it.`);
+  if (source.remote.startsWith('-')) return refuse(`The remote name “${source.remote}” starts with a dash, so GitPlex won’t fetch from it.`);
   const { ahead = 0, behind = 0 } = ref;
   if (ahead > 0) return refuse(`“${branch}” has ${countCommits(ahead)} of its own.`, 'Switch to it, then pull to combine them.');
   return accept({

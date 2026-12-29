@@ -217,7 +217,7 @@ export function planSkip({ state }: PlanContext): Planned {
 // Recovery
 
 export function planRestoreFiles(request: Request<'restoreFiles'>, { state, recovery }: PlanContext): Planned {
-  if (!recovery) return refuse('That entry no longer exists.', 'Git UI keeps the last 50 actions.');
+  if (!recovery) return refuse('That entry no longer exists.', 'GitPlex keeps the last 50 actions.');
   const available = new Set(recovery.files.map((file) => file.path));
   const paths = request.paths.filter((path) => available.has(path));
   if (paths.length === 0) return refuse('There’s no earlier version of that file here.');

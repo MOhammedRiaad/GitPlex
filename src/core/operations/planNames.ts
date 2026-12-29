@@ -4,7 +4,7 @@ import { accept, type Planned, refuse, step, UNDO_YES } from './planning';
 import { cleanPath, pathProblem } from './planPastFile';
 
 /** Between two names that are the same for the disk. */
-const temporary = (name: string) => `${name}.git-ui-renaming`;
+const temporary = (name: string) => `${name}.gitplex-renaming`;
 
 const quoted = (path: string) => `“${path}”`;
 
@@ -16,7 +16,7 @@ export function planRenameFile(request: Extract<OperationRequest, { type: 'renam
   const { path, folder, tracked, nested, ignored, target } = named;
   if (tracked.length === 0) return refuse(`Git doesn’t track ${quoted(path)}.`, 'Rename it in the Explorer, or stage it first.');
   if (path === to) return refuse('That’s the name it already has.');
-  if (nested) return refuse(`There’s a repository of its own in ${quoted(path)}.`, 'Git UI can’t undo moving that. Use “git mv” in a terminal.');
+  if (nested) return refuse(`There’s a repository of its own in ${quoted(path)}.`, 'GitPlex can’t undo moving that. Use “git mv” in a terminal.');
   const inside = new Set(tracked.map((file) => file.path));
   if (state.conflicted.some((file) => inside.has(file.path))) return refuse(`${quoted(path)} still has conflicts.`, 'Resolve and stage them first.');
   if (state.unstaged.some((file) => file.kind === 'deleted' && inside.has(file.path))) {

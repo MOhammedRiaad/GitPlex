@@ -45,7 +45,7 @@ describe('switching with changes in the way', () => {
           { command: 'git switch other' },
           { command: 'git stash pop --index' },
         ],
-        warnings: ['You have uncommitted changes in shared.txt that this could overwrite. Git UI puts your changes aside first, and brings them back at the end.'],
+        warnings: ['You have uncommitted changes in shared.txt that this could overwrite. GitPlex puts your changes aside first, and brings them back at the end.'],
       },
     });
     expect(await test.performOk(switchTo('other'))).toEqual({ status: 'done', message: 'Switched to other.', undoable: true });

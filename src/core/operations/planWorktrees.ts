@@ -49,7 +49,7 @@ export function planAddWorktree(
     const problem = branchNameProblem(branch) ?? branchNameConflict(branch, localNames(state));
     if (problem) return refuse(problem);
   } else {
-    if (branch.startsWith('-')) return refuse(`The branch name “${branch}” starts with a dash, so Git UI won’t open it in a folder.`);
+    if (branch.startsWith('-')) return refuse(`The branch name “${branch}” starts with a dash, so GitPlex won’t open it in a folder.`);
     if (!findRef(state, 'local', branch)) return refuse(`There’s no branch named “${branch}”.`);
     const other = openElsewhere(state, branch);
     if (other) return refuse(`“${branch}” is already open in the folder “${other.name}”.`);

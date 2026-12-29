@@ -462,7 +462,7 @@ export class Controller {
       url = await websiteLink(repository, target, this.editor.settings().websites ?? {});
     } catch (error) {
       if (!(error instanceof WebsiteError && error.settings)) throw error;
-      this.editor.offerSettings(`${error.message} ${error.suggestion ?? ''}`.trim(), 'gitUi.websites');
+      this.editor.offerSettings(`${error.message} ${error.suggestion ?? ''}`.trim(), 'gitplex.websites');
       return;
     }
     if (action === 'open') await this.editor.openWebsite(url);

@@ -57,7 +57,7 @@ describe('removing a file from the history', () => {
     expect(plan(request, {}, facts).commands).toEqual([
       'git fast-import --quiet --date-format=raw-permissive',
       'git update-index --force-remove -z --stdin',
-      "git update-ref -m 'git-ui: remove a file from the history' --stdin -z",
+      "git update-ref -m 'gitplex: remove a file from the history' --stdin -z",
     ]);
     expect(plan(request, {}, { ...facts, gitVersion: [2, 25, 0] }).commands[0]).toBe('git fast-import --quiet --date-format=raw');
     expect(plan(request, {}, { past: past() }).commands).toHaveLength(2);

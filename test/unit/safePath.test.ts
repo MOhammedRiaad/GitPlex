@@ -20,7 +20,7 @@ describe('isPathInside', () => {
 describe('resolveContained', () => {
   let folder: string;
   beforeAll(async () => {
-    folder = await realpath(await mkdtemp(join(tmpdir(), 'git-ui-safe-')));
+    folder = await realpath(await mkdtemp(join(tmpdir(), 'gitplex-safe-')));
     await mkdir(join(folder, 'project/real'), { recursive: true });
     await mkdir(join(folder, 'outside'));
     await writeFile(join(folder, 'project/real/a.txt'), 'a');

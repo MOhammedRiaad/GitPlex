@@ -225,7 +225,7 @@ export async function withTemporaryIndex<T>(
   options: { empty?: boolean } = {},
 ): Promise<T> {
   const original = join(repo.gitDir, 'index');
-  const temporary = join(repo.gitDir, `git-ui-index-${randomUUID()}`);
+  const temporary = join(repo.gitDir, `gitplex-index-${randomUUID()}`);
   if (!options.empty) {
     const info = await stat(original).catch(() => null);
     if (info) {

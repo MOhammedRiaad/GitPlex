@@ -14,7 +14,7 @@ export function planForgetSolution({ path }: Request<'forgetSolution'>, { state,
     title: 'Forget and settle again',
     summary: `Forgets how this conflict was solved before, and puts both versions back into “${path}” for you to decide.${
       windows
-        ? ' Git can’t find its own memory of files with Windows line endings, so Git UI removes it from the folder where Git keeps it.'
+        ? ' Git can’t find its own memory of files with Windows line endings, so GitPlex removes it from the folder where Git keeps it.'
         : ''
     } Git remembers what you decide now.`,
     steps: [

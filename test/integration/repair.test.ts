@@ -136,14 +136,14 @@ describe('repairing without a remote', () => {
 
   it('says when it can’t move a damaged file, and claims nothing', async () => {
     await damageObject(test, 'HEAD:a.txt', 'garbage');
-    await writeFile(join(test.repo.commonDir, 'git-ui-damaged'), 'in the way');
+    await writeFile(join(test.repo.commonDir, 'gitplex-damaged'), 'in the way');
     expect(await repair()).toMatchObject({ fixed: [], kept: null, trouble: expect.stringContaining('out of the way. Close other programs'), problems: ['a.txt, in the latest version'] });
   });
 
   it('can be cancelled, and leaves nothing half done', async () => {
     await damageObject(test, 'HEAD:a.txt', 'garbage');
     await expect(test.service.repair({ download: false }, AbortSignal.abort())).rejects.toMatchObject({ kind: 'cancelled' });
-    expect(await readdir(test.repo.commonDir)).not.toContain('git-ui-damaged');
+    expect(await readdir(test.repo.commonDir)).not.toContain('gitplex-damaged');
   });
 });
 

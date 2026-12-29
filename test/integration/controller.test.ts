@@ -326,7 +326,7 @@ describe('answering a view', () => {
     await controller.discover();
     expect(await ask('openWebsite', { target: { kind: 'project' } })).toMatchObject({ ok: true });
     expect(editor.openWebsite).not.toHaveBeenCalled();
-    expect(editor.offerSettings).toHaveBeenCalledWith(expect.stringContaining('git.example.com'), 'gitUi.websites');
+    expect(editor.offerSettings).toHaveBeenCalledWith(expect.stringContaining('git.example.com'), 'gitplex.websites');
     Object.assign(editor.settings(), { websites: { 'git.example.com': 'gitlab' } });
     await ask('openWebsite', { target: { kind: 'project' } });
     expect(editor.openWebsite).toHaveBeenLastCalledWith('https://git.example.com/team/app');

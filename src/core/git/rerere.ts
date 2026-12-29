@@ -47,7 +47,7 @@ export async function forgetAllSolutions(repo: Repository): Promise<void> {
   const folder = cacheFolder(repo);
   const info = await lstat(folder).catch(() => null);
   if (!info) return;
-  if (!info.isDirectory()) throw new Error('The folder with the remembered solutions is a link, so Git UI won’t delete anything in it.');
+  if (!info.isDirectory()) throw new Error('The folder with the remembered solutions is a link, so GitPlex won’t delete anything in it.');
   // The folder itself stays, because Git takes it as the wish to remember.
   for (const name of await readdir(folder)) await rm(join(folder, name), { recursive: true, force: true });
 }
@@ -103,7 +103,7 @@ async function conflictIds(repo: Repository, stages: readonly (string | null)[])
   known.set(repo, cache);
   const found = cache.get(key);
   if (found) return found;
-  const folder = join(repo.gitDir, `git-ui-rerere-${randomUUID()}`);
+  const folder = join(repo.gitDir, `gitplex-rerere-${randomUUID()}`);
   try {
     await mkdir(folder);
     const files = await Promise.all(

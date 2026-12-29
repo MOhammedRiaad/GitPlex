@@ -22,7 +22,7 @@ export function planFixLineEndings({ state, lineEndings, gitVersion }: PlanConte
   if (affected.length === 0 && rule && !isNew && state.unstaged.every(({ kind }) => kind === 'untracked')) {
     return refuse('Every text file already has the same line endings.');
   }
-  if (!rule && unusable) return refuse(`Git UI can’t add a line to the file ${ATTRIBUTES}.`, 'It’s a link, or in an encoding that Git can’t read. Fix that first.');
+  if (!rule && unusable) return refuse(`GitPlex can’t add a line to the file ${ATTRIBUTES}.`, 'It’s a link, or in an encoding that Git can’t read. Fix that first.');
 
   const setting = strict ? ['-c', 'core.safecrlf=false'] : [];
   return accept({

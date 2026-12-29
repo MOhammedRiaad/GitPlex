@@ -12,14 +12,14 @@ export function planUpdateFork({ from, branch, push }: Extract<OperationRequest,
     return refuse('This needs two remotes: your own copy, and the original project.', 'Connect to the original project under Project setup first. People often call it “upstream”.');
   }
   if (!remotes.includes(from)) return refuse(`There’s no remote named “${from}”.`);
-  if (from.startsWith('-')) return refuse(`The remote name “${from}” starts with a dash, so Git UI won’t fetch from it.`);
+  if (from.startsWith('-')) return refuse(`The remote name “${from}” starts with a dash, so GitPlex won’t fetch from it.`);
   const ref = findRef(state, 'local', branch);
   if (!ref) return refuse(`There’s no branch named “${branch}”.`, 'Switch to it first, to get your own copy of it.');
   const here = head.branch === branch;
   const other = here ? null : openElsewhere(state, branch);
   if (other) return refuse(`“${branch}” is open in the folder “${other.name}”.`, 'Update it there instead.');
   const own = forkTarget(remotes, from, ref);
-  if (push && own?.startsWith('-')) return refuse(`The remote name “${own}” starts with a dash, so Git UI won’t push to it.`);
+  if (push && own?.startsWith('-')) return refuse(`The remote name “${own}” starts with a dash, so GitPlex won’t push to it.`);
   const sends = push && own !== null;
   const source = `${from}/${branch}`;
   const [full, tracked] = [`refs/heads/${branch}`, `refs/remotes/${source}`];

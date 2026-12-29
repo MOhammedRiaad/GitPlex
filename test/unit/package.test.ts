@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MINIMUM_GIT_VERSION } from '../../src/core/git/repository';
@@ -38,8 +38,8 @@ const known = (command: string) => commands.has(command) || views.some((view) =>
 
 /** Commands that were registered but not contributed are for the views, which run them with a target. */
 function commandProblems(contributed: ReadonlySet<string>, extension: string, editor: string): string[] {
-  const registered = new Set([...extension.matchAll(/command\('(\w+)'/g)].map((match) => `gitUi.${match[1]}`));
-  const internal = new Set([...editor.matchAll(/executeCommand\('(gitUi\.\w+)', target\)/g)].map((match) => match[1]!));
+  const registered = new Set([...extension.matchAll(/command\('(\w+)'/g)].map((match) => `gitplex.${match[1]}`));
+  const internal = new Set([...editor.matchAll(/executeCommand\('(gitplex\.\w+)', target\)/g)].map((match) => match[1]!));
   return [
     ...[...contributed].filter((command) => !registered.has(command)).map((command) => `${command} isn’t registered`),
     ...[...registered].filter((command) => !contributed.has(command) && !internal.has(command)).map((command) => `${command} isn’t contributed`),
@@ -65,7 +65,7 @@ function referenceProblems(found: Manifest['contributes']): string[] {
 /** Settings that the code doesn’t read, or that the README doesn’t list with their default. */
 function settingProblems(properties: Manifest['contributes']['configuration']['properties'], code: string, readme: string): string[] {
   return Object.entries(properties).flatMap(([name, { default: value }]) => {
-    const short = name.replace(/^gitUi\./, '');
+    const short = name.replace(/^gitplex\./, '');
     const shown = typeof value === 'string' || typeof value === 'number' ? String(value) : JSON.stringify(value);
     return [
       ...(new RegExp(`config\\.get(<[^()]*>)?\\('${short}'`).test(code) ? [] : [`${name} isn’t read`]),
@@ -121,21 +121,21 @@ const code = [...sources('src'), ...sources('webview/src')];
 describe('the manifest', () => {
   it('registers exactly the commands it contributes, besides those for the views', () => {
     expect(commandProblems(commands, extension, editor)).toEqual([]);
-    expect(commandProblems(new Set([...commands, 'gitUi.nothing']), extension, editor)).toEqual(['gitUi.nothing isn’t registered']);
-    expect(commandProblems(commands, `${extension}\ncommand('forgotten', () => 1)`, editor)).toEqual(['gitUi.forgotten isn’t contributed']);
+    expect(commandProblems(new Set([...commands, 'gitplex.nothing']), extension, editor)).toEqual(['gitplex.nothing isn’t registered']);
+    expect(commandProblems(commands, `${extension}\ncommand('forgotten', () => 1)`, editor)).toEqual(['gitplex.forgotten isn’t contributed']);
   });
 
   it('only names commands and views that exist in menus, the guide and when clauses', () => {
     expect(referenceProblems(contributes)).toEqual([]);
-    const broken = JSON.parse(JSON.stringify(contributes).replace('command:gitUi.openGraph', 'command:gitUi.openGraf').replace('view == gitUi.sidebar', 'view == gitUi.side')) as Manifest['contributes'];
-    expect(referenceProblems(broken).sort()).toEqual(['gitUi.openGraf', 'gitUi.side']);
+    const broken = JSON.parse(JSON.stringify(contributes).replace('command:gitplex.openGraph', 'command:gitplex.openGraf').replace('view == gitplex.sidebar', 'view == gitplex.side')) as Manifest['contributes'];
+    expect(referenceProblems(broken).sort()).toEqual(['gitplex.openGraf', 'gitplex.side']);
   });
 
   it('has settings that the code reads and the README lists with their default', () => {
     const settings = contributes.configuration.properties;
     expect(settingProblems(settings, editor, readme)).toEqual([]);
-    expect(settingProblems(settings, editor.replace("('preview'", "('peek'"), readme)).toEqual(['gitUi.preview isn’t read']);
-    expect(settingProblems(settings, editor, readme.replace('| `10` |', '| `100` |'))).toEqual(['gitUi.restorePoints.maxFileSizeMB isn’t in the table with 10']);
+    expect(settingProblems(settings, editor.replace("('preview'", "('peek'"), readme)).toEqual(['gitplex.preview isn’t read']);
+    expect(settingProblems(settings, editor, readme.replace('| `10` |', '| `100` |'))).toEqual(['gitplex.restorePoints.maxFileSizeMB isn’t in the table with 10']);
   });
 
   it('packages every file it names', () => {
@@ -166,9 +166,16 @@ describe('the manifest', () => {
     expect(devDependencies['@types/vscode']!.slice(1)).toBe(engines.vscode.slice(1));
   });
 
-  it('has no links to local files in its texts, which packaging refuses without a public address', () => {
+  it('links to no local files in its texts, except the pictures, which the Marketplace gets from the repository', () => {
     for (const file of ['README.md', 'CHANGELOG.md']) {
-      for (const [, target] of read(file).matchAll(/\]\(([^)]+)\)/g)) expect(target).toMatch(/^(https:|#)/);
+      for (const [, picture, alt, target] of read(file).matchAll(/(!?)\[([^\]]*)\]\(([^)]+)\)/g)) {
+        if (!picture) expect(target).toMatch(/^(https:|#)/);
+        else {
+          expect(target).toMatch(/^media\/screenshots\/[\w-]+\.png$/);
+          expect(existsSync(join(root, target!)), target).toBe(true);
+          expect(alt!.length, target).toBeGreaterThan(20);
+        }
+      }
     }
   });
 });
@@ -202,7 +209,7 @@ describe('the getting started guide', () => {
       const [kind, name] = event.split(':') as [string, string];
       if (kind === 'onCommand') expect(commands).toContain(name);
       else if (kind === 'onSettingChanged') expect(contributes.configuration.properties).toHaveProperty([name]);
-      else expect(event).toBe('onView:gitUi.sidebar');
+      else expect(event).toBe('onView:gitplex.sidebar');
     }
     expect(media.altText).not.toBe('');
   });

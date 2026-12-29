@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { damageObject } from '../helpers/damage';
 import { TestRepo } from '../helpers/testRepo';
 
-const numRuns = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 4);
+const numRuns = Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 4);
 
 /** Every intact object, by asking Git for the ones it can read. */
 async function readable(test: TestRepo, oids: string[]): Promise<Set<string>> {

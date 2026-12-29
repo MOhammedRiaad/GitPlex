@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import type { OperationRequest } from '../../src/shared/types';
 import { TestRepo } from '../helpers/testRepo';
 
-const numRuns = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 4);
+const numRuns = Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 4);
 const MINE = 'mine, and nobody else knows\n';
 
 /** Commits on two branches that change the kept file, others, or both. */

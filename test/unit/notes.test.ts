@@ -72,7 +72,7 @@ describe('sharing notes', () => {
       'git push origin refs/notes/review:refs/notes/review',
     );
     expect(planned({ type: 'getNotes', remote: 'origin' }, known).plan.steps[1]!.command).toBe(
-      'git notes merge -s union refs/worktree/git-ui-notes/incoming',
+      'git notes merge -s union refs/worktree/gitplex-notes/incoming',
     );
   });
 

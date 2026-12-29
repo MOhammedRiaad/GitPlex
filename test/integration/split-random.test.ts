@@ -38,6 +38,6 @@ it('never loses or adds a line, whatever the files look like', { timeout: 480_00
       expect([...sorted(middle), ...picked.deleted].sort()).toEqual([...sorted(from), ...picked.added].sort());
       expect(await test.git('status', '--porcelain')).toBe('');
     }),
-    { numRuns: Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 12) },
+    { numRuns: Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 12) },
   );
 });

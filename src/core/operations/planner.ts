@@ -899,7 +899,7 @@ function planPush(request: { force: boolean; remote?: string; upTo?: string }, c
     const previous = upstream ? splitRemoteBranch(state, upstream) : null;
     const remote = request.remote ?? previous?.remote ?? defaultRemote(state)!;
     if (!state.remotes.includes(remote)) return refuse(`There’s no remote named “${remote}”.`);
-    if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t push to it.`);
+    if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so GitPlex won’t push to it.`);
     return accept({
       title: 'Publish branch',
       summary: `Uploads “${branch}” to “${remote}” for the first time${last ? `, up to ${last},` : ''} and links the two.${stays}`,
@@ -921,7 +921,7 @@ function planPush(request: { force: boolean; remote?: string; upTo?: string }, c
 
   const destination = splitRemoteBranch(state, upstream);
   if (!destination) return refuse(`The remote for “${upstream}” no longer exists.`);
-  if (destination.remote.startsWith('-')) return refuse(`The remote name “${destination.remote}” starts with a dash, so Git UI won’t push to it.`);
+  if (destination.remote.startsWith('-')) return refuse(`The remote name “${destination.remote}” starts with a dash, so GitPlex won’t push to it.`);
   if (outgoing.total === 0 && incoming.total === 0) return refuse(last ? `${last} is already pushed.` : 'Everything is already pushed.');
   if (incoming.total > 0 && !request.force) {
     if (state.head.replaced === state.head.behind && state.head.behind > 0) {

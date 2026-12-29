@@ -1,4 +1,4 @@
-# Working on Git UI
+# Working on GitPlex
 
 ## Setup
 
@@ -25,7 +25,7 @@ npm run build        # then press F5 in VS Code to try it
 
 The first `npm run test:e2e` downloads VS Code. On Linux without a screen, run it with `xvfb-run -a`.
 
-To run only some tests, name a part of the file name: `npm test -- --project integration stash`. For end-to-end tests, set `GIT_UI_E2E` to a part of the name of a test.
+To run only some tests, name a part of the file name: `npm test -- --project integration stash`. For end-to-end tests, set `GITPLEX_E2E` to a part of the name of a test.
 
 On Windows and macOS, the automatic checks split the integration tests into four parts with `--shard=1/4` to `--shard=4/4`.
 
@@ -75,4 +75,15 @@ A test must be able to fail. Don’t weaken or remove a test to make it pass. Te
 
 ## The oldest Git
 
-Git UI promises to work with Git 2.25. Run the integration tests with it before you rely on a newer Git command or option. Ubuntu 20.04 comes with that version, so the simplest way is to do what the `oldest-git` job in `.github/workflows/ci.yml` does, in an `ubuntu:20.04` container: install `git`, `openssh-client` and `ca-certificates` with `apt-get`, install Node.js 24, then run `npm ci` and `npm test -- --project integration` on a copy of the project without `node_modules`.
+GitPlex promises to work with Git 2.25. Run the integration tests with it before you rely on a newer Git command or option. Ubuntu 20.04 comes with that version, so the simplest way is to do what the `oldest-git` job in `.github/workflows/ci.yml` does, in an `ubuntu:20.04` container: install `git`, `openssh-client` and `ca-certificates` with `apt-get`, install Node.js 24, then run `npm ci` and `npm test -- --project integration` on a copy of the project without `node_modules`.
+
+## Releasing
+
+1. Change the version in `package.json` with `npm version --no-git-tag-version <version>`, and describe what changed under the same version in `CHANGELOG.md`.
+2. Run `npm run check` and `npm run test:e2e`, and wait until CI passes for the commit you release.
+3. Run `npm run package`. It needs the address of the repository in `package.json`, because links and pictures in the README lead there.
+4. Install the `.vsix` file with **Extensions: Install from VSIX...** and try it in a real project.
+5. Tag the commit, for example `v0.1.0`, and push the tag.
+6. Upload the same `.vsix` file on the [publisher page](https://marketplace.visualstudio.com/manage) of the Marketplace.
+
+The name `gitplex` and the publisher in `package.json` make up the ID of the extension. Changing one of them after the first release makes it a different extension, and nobody who installed the old one gets updates.

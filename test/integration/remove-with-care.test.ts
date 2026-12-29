@@ -166,6 +166,6 @@ describe('removing a file from the history, with care', () => {
     expect(await test.perform(remove(SECRET, true))).toMatchObject({ status: 'failed' });
     await test.remove('.git/refs/heads/side.lock');
     expect(await test.fingerprint()).toBe(before);
-    expect(await test.git('for-each-ref', 'refs/worktree/git-ui-rebuild')).toBe('');
+    expect(await test.git('for-each-ref', 'refs/worktree/gitplex-rebuild')).toBe('');
   });
 });

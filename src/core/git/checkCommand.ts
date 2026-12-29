@@ -6,7 +6,7 @@ import { GitError } from './errors';
 import { isObjectId, type Repository } from './repository';
 
 /** Where the output of the command goes, because Git doesn’t pass it on in every version. */
-const OUTPUT_FILE = 'git-ui-check';
+const OUTPUT_FILE = 'gitplex-check';
 const MAX_OUTPUT = 4000;
 /** Ends the search, like every code from 128 on. A program rarely uses this one itself. */
 const NOT_FOUND = 253;
@@ -72,7 +72,7 @@ async function stopGroup(repo: Repository, file: string): Promise<void> {
   const group = Number(await readFile(file, 'utf8').catch(() => ''));
   if (!Number.isSafeInteger(group) || group <= 1) return;
   // It fails when everything has stopped already.
-  await repo.run(['-c', `alias.git-ui-stop=!kill -s TERM -- -${group}`, 'git-ui-stop']).catch(() => undefined);
+  await repo.run(['-c', `alias.gitplex-stop=!kill -s TERM -- -${group}`, 'gitplex-stop']).catch(() => undefined);
 }
 
 export interface StopPoint {

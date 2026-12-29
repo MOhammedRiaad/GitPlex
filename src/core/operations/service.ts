@@ -421,7 +421,7 @@ export class OperationService {
         unchanged = failure === null && ['applyPatch', 'copyCommits', 'pickFiles', 'revert', 'revertCommits', 'getNotes'].includes(request.type) && sameMoment(before, after);
       } catch {
         // The action already ran, so don’t report it as failed. But say that undo doesn’t cover it.
-        message += ' Git UI couldn’t save a restore point for it, so you can’t undo this.';
+        message += ' GitPlex couldn’t save a restore point for it, so you can’t undo this.';
       }
     }
     if (unchanged) {

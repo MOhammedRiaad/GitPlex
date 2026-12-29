@@ -46,7 +46,7 @@ export async function prepareReversal(
     return {
       ok: false,
       problem: 'The repository changed after this action, so it can’t be undone safely.',
-      suggestion: 'Something outside Git UI, such as a terminal command, moved a branch or a tag, or changed the notes or stashes.',
+      suggestion: 'Something outside GitPlex, such as a terminal command, moved a branch or a tag, or changed the notes or stashes.',
     };
   }
 
@@ -249,7 +249,7 @@ async function restoreEntries(repo: Repository, trees: PointTrees, now: Moment):
 }
 
 async function restoreRefs(repo: Repository, point: RestorePoint): Promise<void> {
-  const message = `git-ui: ${point.kind === 'undo' ? 'redo' : 'undo'} ${point.label}`;
+  const message = `gitplex: ${point.kind === 'undo' ? 'redo' : 'undo'} ${point.label}`;
   const transaction = async (commands: string[]) => {
     if (commands.length === 0) return;
     await runInternal(repo, ['update-ref', '-m', message, '-z', '--stdin'], { stdin: commands.join('') });

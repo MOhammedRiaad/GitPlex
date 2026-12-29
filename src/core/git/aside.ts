@@ -7,7 +7,7 @@ import type { Repository } from './repository';
  * they stay there until it’s finished or aborted. The stash is in the user’s own list the whole time, so
  * whatever happens in between, nobody has to know about this file to find it.
  */
-const NOTE = 'git-ui-aside';
+const NOTE = 'gitplex-aside';
 
 const note = (repo: Repository) => join(repo.gitDir, NOTE);
 

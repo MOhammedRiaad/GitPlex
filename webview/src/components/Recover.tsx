@@ -40,7 +40,7 @@ function RecoverList({ repo }: { repo: RepoState }) {
   return (
     <div className="recover">
       {entries.length === 0 && lost.length === 0 && (
-        <p className="hint">Nothing here yet. Git UI saves your files before every action, and they show up here.</p>
+        <p className="hint">Nothing here yet. GitPlex saves your files before every action, and they show up here.</p>
       )}
       {entries.length > 0 && (
         <>

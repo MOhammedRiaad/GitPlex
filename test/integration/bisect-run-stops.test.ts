@@ -28,7 +28,7 @@ describe('a command that can’t say whether a version works', () => {
     expect(stopped).toMatchObject({ status: 'failed', message: expect.stringContaining('couldn’t run'), output: expect.stringMatching(output) });
     expect(await test.fingerprint()).toBe(before);
     expect((await test.service.state()).bisect).toMatchObject({ bad: commits[7], good: [commits[0]] });
-    expect(await test.read('.git/git-ui-check')).toBeNull();
+    expect(await test.read('.git/gitplex-check')).toBeNull();
     await test.performOk(run('grep -q works app.txt'));
     expect(await result(test)).toEqual([commits[5]]);
   });

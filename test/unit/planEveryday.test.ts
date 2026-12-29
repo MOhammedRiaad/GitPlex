@@ -81,7 +81,7 @@ describe('renaming', () => {
   });
 
   it('takes a detour for a folder when only upper and lower case change', () => {
-    expect(plan(rename('Src'), {}, named(folder)).commands).toEqual(['git mv -- src Src.git-ui-renaming', 'git mv -- Src.git-ui-renaming Src']);
+    expect(plan(rename('Src'), {}, named(folder)).commands).toEqual(['git mv -- src Src.gitplex-renaming', 'git mv -- Src.gitplex-renaming Src']);
     expect(plan(rename('src/A.ts'), {}, named())).toMatchObject({ commands: ['git mv -- src/a.ts src/A.ts'], summary: expect.stringContaining('Linux doesn’t') });
   });
 

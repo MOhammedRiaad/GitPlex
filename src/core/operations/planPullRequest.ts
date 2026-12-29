@@ -116,7 +116,7 @@ export function planGetPullRequest(
       ? refuse(`That pull request belongs to “${link.project}”, and this project isn’t connected to it.`, 'Connect to it under Project setup first.')
       : refuse(`There’s no remote named “${request.remote ?? ''}”.`);
   }
-  if (remote.name.startsWith('-')) return refuse(`The remote name “${remote.name}” starts with a dash, so Git UI won’t fetch from it.`);
+  if (remote.name.startsWith('-')) return refuse(`The remote name “${remote.name}” starts with a dash, so GitPlex won’t fetch from it.`);
   const host = link?.host ?? readAddress(remote.url)?.host;
   if (host && /(^|\.)bitbucket\.org$/i.test(host)) {
     return refuse('Bitbucket Cloud doesn’t let Git fetch pull requests by number.', 'Fetch, then choose the branch that the pull request names.');

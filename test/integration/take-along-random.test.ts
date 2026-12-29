@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import type { OperationRequest, OperationResult } from '../../src/shared/types';
 import { TestRepo } from '../helpers/testRepo';
 
-const numRuns = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 4);
+const numRuns = Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 4);
 const FILES = ['a', 'b', 'dir/c'];
 const base = (name: string) => ['top', 'x', 'x', `middle of ${name}`, 'x', 'x', 'end', ''].join('\n');
 

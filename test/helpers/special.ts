@@ -20,7 +20,7 @@ let template: Promise<string> | undefined;
 /** Built once per test file and copied, because Git needs seconds for submodules on Windows. */
 function submoduleTemplate(): Promise<string> {
   template ??= (async () => {
-    const folder = await realpath(await mkdtemp(join(tmpdir(), 'git-ui-template-')));
+    const folder = await realpath(await mkdtemp(join(tmpdir(), 'gitplex-template-')));
     const [library, test] = [await TestRepo.create(), await TestRepo.create()];
     await library.commitFile('library.txt', 'one\n', 'First version');
     await Promise.all([rename(library.root, join(folder, 'library')), rename(test.root, join(folder, 'project'))]);

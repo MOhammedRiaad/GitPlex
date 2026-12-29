@@ -17,7 +17,7 @@ export interface NoteFacts {
 }
 
 function refuseRef(ref: string): Planned {
-  return refuse(`Git is set to keep notes in “${ref}”, which isn’t below refs/notes/, so Git UI won’t change them.`, 'Change the setting core.notesRef.');
+  return refuse(`Git is set to keep notes in “${ref}”, which isn’t below refs/notes/, so GitPlex won’t change them.`, 'Change the setting core.notesRef.');
 }
 
 export function planSetNote(request: Request<'setNote'>, { state, target, notes }: PlanContext): Planned {
@@ -39,7 +39,7 @@ export function planSetNote(request: Request<'setNote'>, { state, target, notes 
     steps: [
       remove
         ? step(['notes', 'remove', request.commit], 'Takes the note away.')
-        : step(['notes', 'add', '-f', '-F', '-', request.commit], 'Saves the text as the note of this commit. Git reads it from Git UI.'),
+        : step(['notes', 'add', '-f', '-F', '-', request.commit], 'Saves the text as the note of this commit. Git reads it from GitPlex.'),
     ],
     ...(remove ? {} : { input: Buffer.from(text), seal: text }),
     risk: 'safe',
@@ -56,7 +56,7 @@ export function planSetNote(request: Request<'setNote'>, { state, target, notes 
 function remoteProblem(remote: string, state: RepoState): Planned | null {
   if (state.remotes.length === 0) return refuse(NO_REMOTE.problem, NO_REMOTE.suggestion);
   if (!state.remotes.includes(remote)) return refuse(`There’s no remote named “${remote}”.`);
-  if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t use it.`);
+  if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so GitPlex won’t use it.`);
   return null;
 }
 

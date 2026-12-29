@@ -18,7 +18,7 @@ const explain = (error: Error) => vscode.window.showInformationMessage(visible(e
 
 /** Returns internals only to the end-to-end tests. */
 export async function activate(context: vscode.ExtensionContext): Promise<{ controller: Controller } | undefined> {
-  const log = vscode.window.createOutputChannel('Git UI', { log: true });
+  const log = vscode.window.createOutputChannel('GitPlex', { log: true });
   const report = (error: unknown) => log.error(visible(error instanceof Error ? (error.stack ?? error.message) : String(error)));
   const runner = new GitRunner({
     gitPath: configuredGitPath(),
@@ -48,7 +48,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
       : [];
   });
 
-  const command = <T extends unknown[]>(name: string, run: (...args: T) => unknown) => vscode.commands.registerCommand(`gitUi.${name}`, run);
+  const command = <T extends unknown[]>(name: string, run: (...args: T) => unknown) => vscode.commands.registerCommand(`gitplex.${name}`, run);
   /** Runs with the chosen file, or the one in the editor. */
   const withFile = async (uri: vscode.Uri | undefined, run: (path: string) => Promise<void>) => {
     const file = uri ?? vscode.window.activeTextEditor?.document.uri;
@@ -184,7 +184,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     command('openGuide', () => vscode.commands.executeCommand('workbench.action.openWalkthrough', `${context.extension.id}#start`)),
     vscode.workspace.onDidChangeWorkspaceFolders(safeDiscover),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration('gitUi') && controller.hasViews) refresh.call();
+      if (event.affectsConfiguration('gitplex') && controller.hasViews) refresh.call();
     }),
     vscode.window.onDidChangeWindowState((state) => {
       if (state.focused && controller.hasViews) refresh.call();

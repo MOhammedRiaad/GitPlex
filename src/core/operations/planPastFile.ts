@@ -60,7 +60,7 @@ export function planRemoveFromHistory(request: Extract<OperationRequest, { type:
 
   const pattern = request.ignore ? ignoreChoices(folder ? `${path}/` : path)[0]?.pattern : undefined;
   const rule = pattern && ignoring && !ignoring.hasRule ? pattern : null;
-  if (rule && ignoring!.unusable) return refuse('Git UI can’t add a line to the file .gitignore.', 'Leave out the rule to ignore it, or fix that file first.');
+  if (rule && ignoring!.unusable) return refuse('GitPlex can’t add a line to the file .gitignore.', 'Leave out the rule to ignore it, or fix that file first.');
 
   const what = folder ? 'folder' : 'file';
   const [branches, tags] = ['refs/heads/', 'refs/tags/'].map((kind) => tips.flatMap(({ name }) => (name.startsWith(kind) ? [name.slice(kind.length)] : [])));
@@ -97,7 +97,7 @@ export function planRemoveFromHistory(request: Extract<OperationRequest, { type:
       ...(keepers.folders.length > 0
         ? [`${quoted(keepers.folders)} ${keepers.folders.length === 1 ? 'is a folder of this project that is' : 'are folders of this project that are'} at a commit with this ${what}, and without a branch. That stays as it is, so switch to a branch there or remove the folder.`]
         : []),
-      `So that you can undo this, Git UI keeps the old commits on this computer. They don’t get pushed.`,
+      `So that you can undo this, GitPlex keeps the old commits on this computer. They don’t get pushed.`,
       ...(tracked.length > 0 && !rule && !ignoring?.hasRule ? [`Afterwards the ${what} counts as new. Don’t commit it again by accident.`] : []),
     ],
     commits: { heading: `Commits that change the ${what}`, ...context.outgoing },

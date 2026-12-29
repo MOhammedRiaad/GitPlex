@@ -40,7 +40,7 @@ export function planKeepToYourself({ path, keep }: Extract<OperationRequest, { t
     summary: `Leaves your version of “${path}” on this computer, and out of commits. Git stops listing it as changed, and others keep the version they have.`,
     steps: [step(['update-index', '--skip-worktree', '--', path], 'Marks the file, so that Git leaves it alone.')],
     risk: 'safe',
-    warnings: ['When someone else changes this file, Git can’t bring that in over yours. Git UI tells you then, and you show your changes again first.'],
+    warnings: ['When someone else changes this file, Git can’t bring that in over yours. GitPlex tells you then, and you show your changes again first.'],
     undo: { available: false, note: 'You can show your changes again at any time.' },
     confirmLabel: 'Keep to yourself',
     doneMessage: `You keep your changes to ${path} to yourself.`,

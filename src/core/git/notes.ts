@@ -5,7 +5,7 @@ import { assertSafeRef } from './safePath';
 
 export const DEFAULT_NOTES_REF = 'refs/notes/commits';
 /** Where notes from a remote wait until they’re combined with the ones here. Not below refs/notes, so restore points leave it alone. */
-export const INCOMING_NOTES_REF = 'refs/worktree/git-ui-notes/incoming';
+export const INCOMING_NOTES_REF = 'refs/worktree/gitplex-notes/incoming';
 
 /** Git refuses to keep notes anywhere else, and so does this. */
 export function isNotesRef(ref: string): boolean {

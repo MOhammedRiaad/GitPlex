@@ -21,7 +21,7 @@ export function planFullHistory({ branches }: Extract<OperationRequest, { type: 
   if (!state.shallow) return refuse('You already have the full history.');
   if (!clone) return refuse(NO_REMOTE.problem, NO_REMOTE.suggestion);
   const { remote, everyBranch } = clone;
-  if (remote.startsWith('-')) return refuse(`The name “${remote}” starts with a dash, so Git UI won’t use it.`);
+  if (remote.startsWith('-')) return refuse(`The name “${remote}” starts with a dash, so GitPlex won’t use it.`);
   const widen = branches && !everyBranch;
   return accept({
     title: 'Get the full history',

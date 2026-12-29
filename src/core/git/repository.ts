@@ -60,7 +60,7 @@ export class Repository {
       throw new GitError(
         {
           kind: 'git-missing',
-          message: `Git UI needs Git ${MINIMUM_GIT_VERSION.join('.')} or newer, and this computer has ${version.join('.')}.`,
+          message: `GitPlex needs Git ${MINIMUM_GIT_VERSION.join('.')} or newer, and this computer has ${version.join('.')}.`,
           suggestion: 'Update Git from git-scm.com.',
         },
         ['--version'],
@@ -411,7 +411,7 @@ export class Repository {
     // Newest first. Each entry says how the branch got there, so it’s also how it left the next one.
     for (const [index, line] of log.stdout.split('\n').filter(Boolean).entries()) {
       const [version = '', how = ''] = line.split('\0');
-      if (index > 0 && !/^(?:git-ui: undo |reset: |branch: Reset )/.test(left)) versions.push(version);
+      if (index > 0 && !/^(?:gitplex: undo |reset: |branch: Reset )/.test(left)) versions.push(version);
       left = how;
     }
     if (log.code !== 0 || versions.length === 0) return 0;

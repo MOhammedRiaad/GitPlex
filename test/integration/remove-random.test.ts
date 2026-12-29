@@ -43,7 +43,7 @@ async function read(test: TestRepo, path: string): Promise<Map<string, Commit>> 
   return commits;
 }
 
-const runs = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 5);
+const runs = Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 5);
 
 describe('removing any file from any history', () => {
   it('keeps every other file in every commit, and all merges', { timeout: runs * 60_000 }, async () => {

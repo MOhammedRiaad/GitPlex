@@ -336,7 +336,7 @@ export function showBlock({ removed, added }: Block): string[] {
 
 export const spreadCommands = (repo: Parameters<typeof rebuildCommands>[0]) => ({
   build: rebuildCommands(repo).build,
-  move: ['update-ref', '-m', 'git-ui: spread changes over older commits', '--stdin', '-z'],
+  move: ['update-ref', '-m', 'gitplex: spread changes over older commits', '--stdin', '-z'],
 });
 
 /** Builds the commits again and moves the branch over, together with those in `refs`. What’s staged stays staged. */

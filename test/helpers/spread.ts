@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { expect } from 'vitest';
 import { TestRepo } from './testRepo';
 
-export const numRuns = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 5);
+export const numRuns = Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 5);
 export const edit = fc.record({ file: fc.constantFrom('a.txt', 'folder/b.txt'), at: fc.nat(20), remove: fc.nat(2), add: fc.nat(3) });
 export const history = fc.array(fc.array(edit, { minLength: 1, maxLength: 3 }), { minLength: 2, maxLength: 5 });
 

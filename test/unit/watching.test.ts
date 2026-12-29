@@ -4,7 +4,7 @@ import { GIT_FILES, isInsideGitFolder, isOwnGitFile } from '../../src/host/watch
 
 describe('deciding which file changes matter', () => {
   // A folder name like this once made every change look like our own.
-  const root = join('/work', 'git-ui-project');
+  const root = join('/work', 'gitplex-project');
 
   it('separates the .git folder from the project', () => {
     expect(isInsideGitFolder(root, join(root, '.git', 'index'))).toBe(true);
@@ -25,9 +25,9 @@ describe('deciding which file changes matter', () => {
 
   it('ignores locks, temporary indexes and restore point refs', () => {
     expect(isOwnGitFile(join(root, '.git', 'index.lock'))).toBe(true);
-    expect(isOwnGitFile(join(root, '.git', 'git-ui-index-123'))).toBe(true);
-    expect(isOwnGitFile(join(root, '.git', 'refs', 'worktree', 'git-ui', '000001700000000'))).toBe(true);
-    expect(isOwnGitFile(join(root, '.git', 'refs', 'heads', 'git-ui'))).toBe(false);
+    expect(isOwnGitFile(join(root, '.git', 'gitplex-index-123'))).toBe(true);
+    expect(isOwnGitFile(join(root, '.git', 'refs', 'worktree', 'gitplex', '000001700000000'))).toBe(true);
+    expect(isOwnGitFile(join(root, '.git', 'refs', 'heads', 'gitplex'))).toBe(false);
     expect(isOwnGitFile(join(root, '.git', 'HEAD'))).toBe(false);
   });
 });

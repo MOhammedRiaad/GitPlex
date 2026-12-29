@@ -65,7 +65,7 @@ describe('deleting tags', () => {
   it('lets go of tags that no restore point needs', async () => {
     const test = await TestRepo.create();
     const commit = await head(test);
-    const kept = () => test.git('for-each-ref', '--format=%(refname)', 'refs/worktree/git-ui/tags/');
+    const kept = () => test.git('for-each-ref', '--format=%(refname)', 'refs/worktree/gitplex/tags/');
     await test.performOk({ type: 'createTag', name: 'a', commit, message: 'A' });
     const first = await test.git('rev-parse', 'refs/tags/a');
     expect(await kept()).toContain(first);

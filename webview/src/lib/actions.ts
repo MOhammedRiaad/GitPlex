@@ -267,7 +267,7 @@ export const ACTIONS: readonly Action[] = [
   {
     id: 'undo',
     title: 'Undo the last action',
-    sentence: 'Takes back the last thing you did with Git UI, including your files.',
+    sentence: 'Takes back the last thing you did with GitPlex, including your files.',
     icon: 'undo',
     words: 'undo reset reflog mistake oops go back revert what I did',
     group: 'fix',
@@ -515,7 +515,7 @@ export const ACTIONS: readonly Action[] = [
   {
     id: 'deleteBranch',
     title: 'Delete a branch',
-    sentence: 'Removes a branch that you don’t need. Git UI can bring it back.',
+    sentence: 'Removes a branch that you don’t need. GitPlex can bring it back.',
     icon: 'code:trash',
     words: 'git branch -d -D remove delete',
     unavailable: needsOtherBranch,

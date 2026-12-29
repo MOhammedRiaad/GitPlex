@@ -19,7 +19,7 @@ async function make(test: TestRepo, { file, text }: Change) {
   await test.git('commit', '--quiet', '--allow-empty', '-m', `Change ${file}`);
 }
 
-const runs = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 5);
+const runs = Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 5);
 
 describe('with any history, merges included', () => {
   it('going back gives the same files, and combining keeps them', { timeout: runs * 60_000 }, async () => {

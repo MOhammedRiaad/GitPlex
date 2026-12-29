@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runTests } from '@vscode/test-electron';
 
 const root = join(import.meta.dirname, '../..');
-const folder = mkdtempSync(join(tmpdir(), 'git-ui-e2e-'));
+const folder = mkdtempSync(join(tmpdir(), 'gitplex-e2e-'));
 const project = join(folder, 'project');
 const git = (...args) => execFileSync('git', ['-C', project, ...args]);
 
@@ -43,7 +43,7 @@ try {
   const plain = join(folder, 'plain');
   mkdirSync(plain);
   writeFileSync(join(plain, 'README.md'), 'no repository here\n');
-  await open(plain, { GIT_UI_E2E_EMPTY: '1' });
+  await open(plain, { GITPLEX_E2E_EMPTY: '1' });
 } catch (error) {
   console.error(error);
   failed = true;

@@ -40,7 +40,7 @@ export function takesExactlyTheChosenLines() {
           expect(await test.read('f.txt')).toBe(staged);
         }
       }),
-      { numRuns: Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 12) },
+      { numRuns: Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 12) },
     );
   });
 }

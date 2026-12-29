@@ -44,7 +44,7 @@ export function settlesAsGitWould() {
         }
       }),
       {
-        numRuns: Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 8),
+        numRuns: Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 8),
         // Here “git merge-file” finds another conflict than “git merge”.
         examples: [['c\na\n========\nb\nc\n\na\n', 'b\nb\n========\nb\na\n\na\n', 'a\na\n========\n']],
       },

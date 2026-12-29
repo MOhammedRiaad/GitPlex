@@ -71,7 +71,7 @@ export const isSpeed = (name: PreferenceName): name is SpeedName => Object.hasOw
 export function watcherUnavailable(value: string | undefined, version: readonly number[], platform: NodeJS.Platform): string | null {
   // Anything but yes or no names another program that watches the files.
   if (value !== undefined && !/^(true|false|yes|no|on|off|0|1)?$/i.test(value)) {
-    return 'This project already uses another file watcher (core.fsmonitor), so Git UI leaves it as it is.';
+    return 'This project already uses another file watcher (core.fsmonitor), so GitPlex leaves it as it is.';
   }
   if (platform !== 'win32' && platform !== 'darwin') return 'Git only has its own file watcher on Windows and Mac.';
   return hasWatcher(version, platform) ? null : 'This needs Git 2.37 or newer.';

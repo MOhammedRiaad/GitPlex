@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
 import { TestRepo } from '../helpers/testRepo';
 
-const numRuns = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 6);
+const numRuns = Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 6);
 const FILES = ['a', 'b c', 'dir/[d]', 'e'];
 const LINES = 12;
 

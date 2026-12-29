@@ -36,10 +36,10 @@ export function isInsideGitFolder(root: string, path: string): boolean {
   return process.platform === 'win32' || process.platform === 'darwin' ? first.toLowerCase() === '.git' : first === '.git';
 }
 
-/** Files that change while Git or Git UI works, and say nothing about the result. */
+/** Files that change while Git or GitPlex works, and say nothing about the result. */
 export function isOwnGitFile(path: string): boolean {
   const normalized = path.replaceAll('\\', '/');
-  if (normalized.includes('/refs/worktree/git-ui/')) return true;
+  if (normalized.includes('/refs/worktree/gitplex/')) return true;
   const name = basename(path);
-  return name.endsWith('.lock') || name.startsWith('git-ui-');
+  return name.endsWith('.lock') || name.startsWith('gitplex-');
 }

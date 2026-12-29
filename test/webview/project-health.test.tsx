@@ -34,7 +34,7 @@ describe('a project that can’t be read', () => {
     let finish: (result: Health) => void = () => undefined;
     const view = await open({
       check: [new Promise<Health>((resolve) => (finish = resolve))],
-      repair: [health({ fixed: ['Downloaded the history from origin.'], kept: '/work/.git/git-ui-damaged/1' })],
+      repair: [health({ fixed: ['Downloaded the history from origin.'], kept: '/work/.git/gitplex-damaged/1' })],
     });
     // The button is right there, so there’s no need to say where to find it.
     expect(screen.queryByText('Under Project setup…')).toBeNull();
@@ -51,7 +51,7 @@ describe('a project that can’t be read', () => {
     await view.user.click(screen.getByRole('button', { name: 'Repair' }));
     expect(await screen.findByText('Everything is in order again.')).toBeInTheDocument();
     expect(screen.getByText('Downloaded the history from origin.')).toBeInTheDocument();
-    expect(screen.getByText(/The damaged files are in \/work\/\.git\/git-ui-damaged\/1\./)).toBeInTheDocument();
+    expect(screen.getByText(/The damaged files are in \/work\/\.git\/gitplex-damaged\/1\./)).toBeInTheDocument();
     expect(view.host.sent('repairProject')).toEqual([{ download: true }]);
     expect(screen.queryByRole('button', { name: 'Repair' })).toBeNull();
     expect(await problems()).toEqual([]);

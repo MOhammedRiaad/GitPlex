@@ -12,7 +12,7 @@ const history = async (test: TestRepo) =>
     .map((entry) => entry.split('\n').filter(Boolean).join(' ').replaceAll('\t', ' '));
 const tree = (test: TestRepo) => test.git('rev-parse', 'HEAD^{tree}');
 const leftovers = async (test: TestRepo) =>
-  (await readdir(test.repo.gitDir)).filter((name) => /^(git-ui|rebase)/.test(name));
+  (await readdir(test.repo.gitDir)).filter((name) => /^(gitplex|rebase)/.test(name));
 
 /** “Initial commit”, then a commit by someone else with several files, then two more. */
 async function example() {

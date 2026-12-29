@@ -10,7 +10,7 @@ import type { OperationRequest, OperationResult } from '../../src/shared/types';
 export const MAX_FILE_SIZE = 64 * 1024;
 
 export async function temporaryFolder(): Promise<string> {
-  const folder = await realpath(await mkdtemp(join(tmpdir(), 'git-ui-test-')));
+  const folder = await realpath(await mkdtemp(join(tmpdir(), 'gitplex-test-')));
   onTestFinished(() => rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   return folder;
 }
@@ -26,7 +26,7 @@ let template: Promise<string> | undefined;
 /** A repository with one commit, built once per test file and copied, which is much faster than Git. */
 function templateFolder(): Promise<string> {
   template ??= (async () => {
-    const folder = await realpath(await mkdtemp(join(tmpdir(), 'git-ui-template-')));
+    const folder = await realpath(await mkdtemp(join(tmpdir(), 'gitplex-template-')));
     const runner = new GitRunner();
     await createRepository(runner, folder);
     await writeFile(join(folder, 'README.md'), 'hello\n');

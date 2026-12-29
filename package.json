@@ -1,10 +1,19 @@
 {
-  "name": "git-ui",
-  "displayName": "Git UI: Safe Visual Git",
+  "name": "gitplex",
+  "displayName": "GitPlex: Safe Visual Git",
   "description": "Use Git from a friendly interface. See what every action will do before it runs, learn the command behind it, and undo it with one click.",
   "version": "0.1.0",
   "publisher": "MohamedRiaad",
   "license": "MIT",
+  "pricing": "Free",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/MOhammedRiaad/GitPlex.git"
+  },
+  "homepage": "https://github.com/MOhammedRiaad/GitPlex#readme",
+  "bugs": {
+    "url": "https://github.com/MOhammedRiaad/GitPlex/issues"
+  },
   "private": true,
   "engines": {
     "vscode": "^1.96.0"
@@ -16,40 +25,51 @@
   ],
   "keywords": [
     "git",
+    "git client",
+    "git graph",
     "commit graph",
+    "git history",
     "undo",
     "merge",
-    "branch"
+    "merge conflict",
+    "rebase",
+    "interactive rebase",
+    "cherry-pick",
+    "stash",
+    "branch",
+    "blame",
+    "worktree",
+    "beginner"
   ],
   "main": "./dist/extension.js",
   "icon": "media/icon.png",
   "activationEvents": [
-    "onFileSystem:git-ui-blob"
+    "onFileSystem:gitplex-blob"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "Git can run programs that a repository configures, such as hooks, so Git UI only runs in trusted workspaces."
+      "description": "Git can run programs that a repository configures, such as hooks, so GitPlex only runs in trusted workspaces."
     },
     "virtualWorkspaces": {
       "supported": false,
-      "description": "Git UI needs a repository on disk."
+      "description": "GitPlex needs a repository on disk."
     }
   },
   "contributes": {
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "gitUi",
-          "title": "Git UI",
+          "id": "gitplex",
+          "title": "GitPlex",
           "icon": "media/activity.svg"
         }
       ]
     },
     "views": {
-      "gitUi": [
+      "gitplex": [
         {
-          "id": "gitUi.sidebar",
+          "id": "gitplex.sidebar",
           "name": "Repository",
           "type": "webview"
         }
@@ -57,309 +77,309 @@
     },
     "commands": [
       {
-        "command": "gitUi.openGraph",
+        "command": "gitplex.openGraph",
         "title": "Open Commit Graph",
-        "category": "Git UI",
+        "category": "GitPlex",
         "icon": "$(git-merge)"
       },
       {
-        "command": "gitUi.refresh",
+        "command": "gitplex.refresh",
         "title": "Refresh",
-        "category": "Git UI",
+        "category": "GitPlex",
         "icon": "$(refresh)"
       },
       {
-        "command": "gitUi.undo",
+        "command": "gitplex.undo",
         "title": "Undo Last Git Action",
-        "category": "Git UI",
+        "category": "GitPlex",
         "icon": "$(discard)"
       },
       {
-        "command": "gitUi.redo",
+        "command": "gitplex.redo",
         "title": "Redo Git Action",
-        "category": "Git UI",
+        "category": "GitPlex",
         "icon": "$(redo)"
       },
       {
-        "command": "gitUi.stash",
+        "command": "gitplex.stash",
         "title": "Stash Changes",
-        "category": "Git UI",
+        "category": "GitPlex",
         "icon": "$(archive)"
       },
       {
-        "command": "gitUi.selectRepository",
+        "command": "gitplex.selectRepository",
         "title": "Select Repository",
-        "category": "Git UI",
+        "category": "GitPlex",
         "icon": "$(repo)"
       },
       {
-        "command": "gitUi.toggleMode",
+        "command": "gitplex.toggleMode",
         "title": "Switch Between Beginner and Expert Mode",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.findAction",
+        "command": "gitplex.findAction",
         "title": "Find an Action",
-        "category": "Git UI",
+        "category": "GitPlex",
         "icon": "$(search)"
       },
       {
-        "command": "gitUi.findBrokenCommit",
+        "command": "gitplex.findBrokenCommit",
         "title": "Find the Commit That Broke Something",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.addFolder",
+        "command": "gitplex.addFolder",
         "title": "Create a Branch in Its Own Folder",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.compare",
+        "command": "gitplex.compare",
         "title": "Compare Branches or Commits",
-        "category": "Git UI",
+        "category": "GitPlex",
         "icon": "$(git-compare)"
       },
       {
-        "command": "gitUi.searchFiles",
+        "command": "gitplex.searchFiles",
         "title": "Search the Files of Any Version",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.openActivity",
+        "command": "gitplex.openActivity",
         "title": "Show Project Activity",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.addToCommit",
+        "command": "gitplex.addToCommit",
         "title": "Add Staged Changes to an Older Commit",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.spreadChanges",
+        "command": "gitplex.spreadChanges",
         "title": "Spread Staged Changes over Older Commits",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.moveCommits",
+        "command": "gitplex.moveCommits",
         "title": "Move Commits to a New Branch",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.cleanUpBranches",
+        "command": "gitplex.cleanUpBranches",
         "title": "Clean Up Finished Branches",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.ignore",
+        "command": "gitplex.ignore",
         "title": "Ignore or Stop Tracking",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.applyPatch",
+        "command": "gitplex.applyPatch",
         "title": "Apply a Patch",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.savePatch",
+        "command": "gitplex.savePatch",
         "title": "Save Staged Changes as a Patch",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.removeFromHistory",
+        "command": "gitplex.removeFromHistory",
         "title": "Remove a File from the History",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.renameFile",
+        "command": "gitplex.renameFile",
         "title": "Rename with Git",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.setRunnable",
+        "command": "gitplex.setRunnable",
         "title": "Let a File Run as a Program, or Stop That",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.fixLineEndings",
+        "command": "gitplex.fixLineEndings",
         "title": "Fix Line Endings",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.saveArchive",
+        "command": "gitplex.saveArchive",
         "title": "Save the Project as a Zip File",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.saveBackup",
+        "command": "gitplex.saveBackup",
         "title": "Save a Backup of the Project",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.openBackup",
+        "command": "gitplex.openBackup",
         "title": "Open a Backup as a New Project",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.getPullRequest",
+        "command": "gitplex.getPullRequest",
         "title": "Get a Pull Request",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.fileHistory",
+        "command": "gitplex.fileHistory",
         "title": "Show File History",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.blame",
+        "command": "gitplex.blame",
         "title": "Show Who Changed Each Line",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.copyLink",
+        "command": "gitplex.copyLink",
         "title": "Copy Link to These Lines",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.openOnWebsite",
+        "command": "gitplex.openOnWebsite",
         "title": "Open on the Website",
-        "category": "Git UI"
+        "category": "GitPlex"
       },
       {
-        "command": "gitUi.openSetup",
+        "command": "gitplex.openSetup",
         "title": "Open Project Setup",
-        "category": "Git UI",
+        "category": "GitPlex",
         "icon": "$(settings-gear)"
       },
       {
-        "command": "gitUi.showLog",
+        "command": "gitplex.showLog",
         "title": "Show Command Log",
-        "category": "Git UI",
+        "category": "GitPlex",
         "icon": "$(output)"
       },
       {
-        "command": "gitUi.openGuide",
+        "command": "gitplex.openGuide",
         "title": "Open Getting Started Guide",
-        "category": "Git UI"
+        "category": "GitPlex"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "gitUi.openGraph",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.openGraph",
+          "when": "view == gitplex.sidebar",
           "group": "navigation@1"
         },
         {
-          "command": "gitUi.refresh",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.refresh",
+          "when": "view == gitplex.sidebar",
           "group": "navigation@2"
         },
         {
-          "command": "gitUi.selectRepository",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.selectRepository",
+          "when": "view == gitplex.sidebar",
           "group": "1_repo@1"
         },
         {
-          "command": "gitUi.toggleMode",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.toggleMode",
+          "when": "view == gitplex.sidebar",
           "group": "1_repo@2"
         },
         {
-          "command": "gitUi.showLog",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.showLog",
+          "when": "view == gitplex.sidebar",
           "group": "1_repo@3"
         },
         {
-          "command": "gitUi.openGuide",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.openGuide",
+          "when": "view == gitplex.sidebar",
           "group": "3_help@1"
         },
         {
-          "command": "gitUi.findAction",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.findAction",
+          "when": "view == gitplex.sidebar",
           "group": "2_tools@1"
         },
         {
-          "command": "gitUi.findBrokenCommit",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.findBrokenCommit",
+          "when": "view == gitplex.sidebar",
           "group": "2_tools@2"
         },
         {
-          "command": "gitUi.addFolder",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.addFolder",
+          "when": "view == gitplex.sidebar",
           "group": "2_tools@3"
         },
         {
-          "command": "gitUi.moveCommits",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.moveCommits",
+          "when": "view == gitplex.sidebar",
           "group": "2_tools@4"
         },
         {
-          "command": "gitUi.applyPatch",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.applyPatch",
+          "when": "view == gitplex.sidebar",
           "group": "2_tools@5"
         },
         {
-          "command": "gitUi.openSetup",
-          "when": "view == gitUi.sidebar",
+          "command": "gitplex.openSetup",
+          "when": "view == gitplex.sidebar",
           "group": "2_tools@6"
         }
       ],
       "explorer/context": [
         {
-          "command": "gitUi.openOnWebsite",
+          "command": "gitplex.openOnWebsite",
           "when": "resourceScheme == file && !explorerResourceIsFolder",
           "group": "4_timeline@12"
         },
         {
-          "command": "gitUi.copyLink",
+          "command": "gitplex.copyLink",
           "when": "resourceScheme == file && !explorerResourceIsFolder",
           "group": "4_timeline@13"
         },
         {
-          "command": "gitUi.fileHistory",
+          "command": "gitplex.fileHistory",
           "when": "resourceScheme == file && !explorerResourceIsRoot",
           "group": "4_timeline@9"
         },
         {
-          "command": "gitUi.blame",
+          "command": "gitplex.blame",
           "when": "resourceScheme == file && !explorerResourceIsFolder",
           "group": "4_timeline@10"
         },
         {
-          "command": "gitUi.ignore",
+          "command": "gitplex.ignore",
           "when": "resourceScheme == file && !explorerResourceIsRoot",
           "group": "7_modification@9"
         },
         {
-          "command": "gitUi.removeFromHistory",
+          "command": "gitplex.removeFromHistory",
           "when": "resourceScheme == file && !explorerResourceIsRoot",
           "group": "7_modification@10"
         },
         {
-          "command": "gitUi.renameFile",
+          "command": "gitplex.renameFile",
           "when": "resourceScheme == file && !explorerResourceIsRoot",
           "group": "7_modification@8"
         },
         {
-          "command": "gitUi.applyPatch",
+          "command": "gitplex.applyPatch",
           "when": "resourceScheme == file && resourceExtname =~ /^\\.(patch|diff)$/",
           "group": "4_timeline@11"
         }
       ],
       "editor/context": [
         {
-          "command": "gitUi.openOnWebsite",
+          "command": "gitplex.openOnWebsite",
           "when": "resourceScheme == file",
           "group": "4_timeline@11"
         },
         {
-          "command": "gitUi.copyLink",
+          "command": "gitplex.copyLink",
           "when": "resourceScheme == file",
           "group": "4_timeline@12"
         },
         {
-          "command": "gitUi.blame",
+          "command": "gitplex.blame",
           "when": "resourceScheme == file",
           "group": "4_timeline@10"
         }
@@ -368,25 +388,25 @@
     "walkthroughs": [
       {
         "id": "start",
-        "title": "Get Started with Git UI",
+        "title": "Get Started with GitPlex",
         "description": "Save your work, look back at it and undo mistakes, without the terminal.",
         "steps": [
           {
             "id": "open",
             "title": "Open your project",
-            "description": "Git UI has its own icon in the activity bar. If your folder has no repository yet, you can create one there or copy one from a server. When you know what you want but not where it is, use Find an Action.\n[Open Git UI](command:gitUi.sidebar.focus)\n[Find an Action](command:gitUi.findAction)",
+            "description": "GitPlex has its own icon in the activity bar. If your folder has no repository yet, you can create one there or copy one from a server. When you know what you want but not where it is, use Find an Action.\n[Open GitPlex](command:gitplex.sidebar.focus)\n[Find an Action](command:gitplex.findAction)",
             "media": {
               "svg": "media/guide/open.svg",
-              "altText": "The Git UI icon in the activity bar, next to a list of changed files."
+              "altText": "The GitPlex icon in the activity bar, next to a list of changed files."
             },
             "completionEvents": [
-              "onView:gitUi.sidebar"
+              "onView:gitplex.sidebar"
             ]
           },
           {
             "id": "commit",
             "title": "Save your changes as a commit",
-            "description": "Change a file and choose what goes in, up to single lines. Write a short message about what you did, then commit.\nBefore an action changes your branches or history, Git UI shows what will happen and the exact Git command.",
+            "description": "Change a file and choose what goes in, up to single lines. Write a short message about what you did, then commit.\nBefore an action changes your branches or history, GitPlex shows what will happen and the exact Git command.",
             "media": {
               "svg": "media/guide/commit.svg",
               "altText": "Two chosen files, a message, and the Git command that saves them."
@@ -395,47 +415,47 @@
           {
             "id": "graph",
             "title": "Look at your history",
-            "description": "Each dot is a commit, and each line is a branch. Select a commit to see what changed and what you can do with it.\n[Open Commit Graph](command:gitUi.openGraph)",
+            "description": "Each dot is a commit, and each line is a branch. Select a commit to see what changed and what you can do with it.\n[Open Commit Graph](command:gitplex.openGraph)",
             "media": {
               "svg": "media/guide/graph.svg",
               "altText": "A graph of commits where one branch leaves the main line and joins it again."
             },
             "completionEvents": [
-              "onCommand:gitUi.openGraph"
+              "onCommand:gitplex.openGraph"
             ]
           },
           {
             "id": "undo",
             "title": "Undo what went wrong",
-            "description": "Git UI remembers how things were before each action. The Undo button in the sidebar goes back one step, including your files. What you have already pushed stays on the server.",
+            "description": "GitPlex remembers how things were before each action. The Undo button in the sidebar goes back one step, including your files. What you have already pushed stays on the server.",
             "media": {
               "svg": "media/guide/undo.svg",
               "altText": "A row of steps, with an arrow from the last one back to the one before."
             },
             "completionEvents": [
-              "onCommand:gitUi.undo"
+              "onCommand:gitplex.undo"
             ]
           },
           {
             "id": "level",
             "title": "Choose how much help you want",
-            "description": "Beginner mode explains each step and previews every action. Expert mode shows more options and previews only the risky ones. You can switch at any time.\n[Switch Mode](command:gitUi.toggleMode)",
+            "description": "Beginner mode explains each step and previews every action. Expert mode shows more options and previews only the risky ones. You can switch at any time.\n[Switch Mode](command:gitplex.toggleMode)",
             "media": {
               "svg": "media/guide/level.svg",
               "altText": "A switch between two modes. The first shows an explanation, and the second more options."
             },
             "completionEvents": [
-              "onCommand:gitUi.toggleMode",
-              "onSettingChanged:gitUi.mode"
+              "onCommand:gitplex.toggleMode",
+              "onSettingChanged:gitplex.mode"
             ]
           }
         ]
       }
     ],
     "configuration": {
-      "title": "Git UI",
+      "title": "GitPlex",
       "properties": {
-        "gitUi.mode": {
+        "gitplex.mode": {
           "type": "string",
           "enum": [
             "beginner",
@@ -446,9 +466,9 @@
             "All options and Git terms, with a preview only before risky actions."
           ],
           "default": "beginner",
-          "description": "How much guidance Git UI gives you."
+          "description": "How much guidance GitPlex gives you."
         },
-        "gitUi.preview": {
+        "gitplex.preview": {
           "type": "string",
           "enum": [
             "auto",
@@ -463,7 +483,7 @@
           "default": "auto",
           "description": "When to show a preview before running an action."
         },
-        "gitUi.websites": {
+        "gitplex.websites": {
           "type": "object",
           "additionalProperties": {
             "type": "string",
@@ -476,13 +496,13 @@
             ]
           },
           "default": {},
-          "markdownDescription": "What runs on servers whose name doesn’t say, such as `{ \"git.example.com\": \"gitlab\" }`. Git UI uses it to open pages and copy links."
+          "markdownDescription": "What runs on servers whose name doesn’t say, such as `{ \"git.example.com\": \"gitlab\" }`. GitPlex uses it to open pages and copy links."
         },
-        "gitUi.restorePoints.maxFileSizeMB": {
+        "gitplex.restorePoints.maxFileSizeMB": {
           "type": "number",
           "default": 10,
           "minimum": 0,
-          "description": "Untracked files larger than this are left out of restore points, so undo cannot bring them back. Git UI warns you before discarding one."
+          "description": "Untracked files larger than this are left out of restore points, so undo cannot bring them back. GitPlex warns you before discarding one."
         }
       }
     }

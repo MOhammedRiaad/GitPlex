@@ -11,7 +11,7 @@ const item = (commit: string, action: RebaseAction = 'pick', message?: string): 
 const history = async (test: TestRepo) => (await test.git('log', '--reverse', '--format=%s')).split('\n');
 /** Nothing of ours may stay behind in the Git folder. */
 const leftovers = async (test: TestRepo) =>
-  (await readdir(test.repo.gitDir)).filter((name) => /^(git-ui|rebase)/.test(name));
+  (await readdir(test.repo.gitDir)).filter((name) => /^(gitplex|rebase)/.test(name));
 
 describe('a rebase with conflicts', () => {
   /** Swapping these two conflicts, because both change the same line. */

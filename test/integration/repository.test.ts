@@ -198,9 +198,9 @@ describe('GitRunner', () => {
 
   it('follows settings from the environment, as Git in a terminal does', async () => {
     const test = await TestRepo.create();
-    Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'git-ui.test', GIT_CONFIG_VALUE_0: 'yes' });
+    Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'gitplex.test', GIT_CONFIG_VALUE_0: 'yes' });
     try {
-      const { stdout } = await new GitRunner().run(test.root, ['config', 'git-ui.test'], { okCodes: [0, 1] });
+      const { stdout } = await new GitRunner().run(test.root, ['config', 'gitplex.test'], { okCodes: [0, 1] });
       expect(stdout.trim()).toBe(gitSupports(2, 31) ? 'yes' : '');
     } finally {
       for (const name of ['COUNT', 'KEY_0', 'VALUE_0']) delete process.env[`GIT_CONFIG_${name}`];

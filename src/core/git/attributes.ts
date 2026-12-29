@@ -10,7 +10,7 @@ export const ATTRIBUTES = '.gitattributes';
 export interface AttributesFile {
   /** Null when it doesn’t exist yet. */
   content: Buffer | null;
-  /** Whether Git UI can’t add a line to it: it’s a link, very large, or in an encoding that Git doesn’t read. */
+  /** Whether GitPlex can’t add a line to it: it’s a link, very large, or in an encoding that Git doesn’t read. */
   unusable: boolean;
 }
 

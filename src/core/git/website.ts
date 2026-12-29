@@ -98,13 +98,13 @@ function refusal(remote: string, why: NoWebsite): WebsiteError {
     case 'local':
       return new WebsiteError(`“${remote}” is a folder, so it has no website.`);
     case 'unsupported':
-      return new WebsiteError(`Git UI only supports Bitbucket Cloud (bitbucket.org), not the Bitbucket server on “${why.host}”.`);
+      return new WebsiteError(`GitPlex only supports Bitbucket Cloud (bitbucket.org), not the Bitbucket server on “${why.host}”.`);
     case 'unknown':
       return why.short
         ? new WebsiteError(`“${why.host}” is a short name, probably from your SSH settings, so its website isn’t known.`, `Change the address of “${remote}” to the full name of the server.`)
-        : new WebsiteError(`Git UI doesn’t know what runs on “${why.host}”.`, 'Name it in the setting “gitUi.websites” as github, gitlab, bitbucket, azure or gitea.', true);
+        : new WebsiteError(`GitPlex doesn’t know what runs on “${why.host}”.`, 'Name it in the setting “gitplex.websites” as github, gitlab, bitbucket, azure or gitea.', true);
     default:
-      return new WebsiteError(`Git UI can’t tell which website belongs to “${remote}”.`);
+      return new WebsiteError(`GitPlex can’t tell which website belongs to “${remote}”.`);
   }
 }
 

@@ -186,7 +186,7 @@ describe.runIf(!supported)('branches built on commits that change, with an older
   });
 });
 
-const runs = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 5);
+const runs = Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 5);
 
 describe.runIf(supported)('with any instructions', () => {
   it('each branch keeps exactly what’s left of its commits', { timeout: runs * 60_000 }, async () => {

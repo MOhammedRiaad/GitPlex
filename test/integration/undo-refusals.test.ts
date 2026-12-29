@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TestRepo } from '../helpers/testRepo';
 
 describe('when undo isn’t safe', () => {
-  it('refuses after a branch moved outside Git UI', async () => {
+  it('refuses after a branch moved outside GitPlex', async () => {
     const test = await TestRepo.create();
     await test.write('a.txt', 'a');
     await test.performOk({ type: 'commit', message: 'A', amend: false, all: true });

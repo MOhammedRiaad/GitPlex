@@ -54,7 +54,7 @@ class Repair {
     now: Date,
     private readonly signal: AbortSignal | undefined,
   ) {
-    this.folder = join(repo.commonDir, 'git-ui-damaged', now.toISOString().replace(/\D/g, '').slice(0, 14));
+    this.folder = join(repo.commonDir, 'gitplex-damaged', now.toISOString().replace(/\D/g, '').slice(0, 14));
   }
 
   private say(text: string) {
@@ -74,7 +74,7 @@ class Repair {
         await rename(file, target);
       } catch {
         // Windows doesn’t move a file that a program has open, and a disk can be full.
-        this.trouble = `Git UI couldn’t move ${file} out of the way. Close other programs that use this project, make sure there’s space on the disk, and try again.`;
+        this.trouble = `GitPlex couldn’t move ${file} out of the way. Close other programs that use this project, make sure there’s space on the disk, and try again.`;
         return null;
       }
       this.kept = this.folder;
@@ -144,7 +144,7 @@ class Repair {
 
   /** A folder on the same disk, so that moving files out of it is one step. */
   private async withTemporary<T>(work: (folder: string) => Promise<T>): Promise<T> {
-    const folder = join(this.repo.commonDir, `git-ui-repair-${randomUUID()}`);
+    const folder = join(this.repo.commonDir, `gitplex-repair-${randomUUID()}`);
     await mkdir(folder);
     try {
       return await work(folder);
@@ -194,7 +194,7 @@ class Repair {
         this.say(`Downloaded the history from ${remote}.`);
       } catch (error) {
         if (!(error instanceof GitError) || error.kind === 'cancelled') throw error;
-        this.trouble = `Git UI couldn’t download the history from ${remote}. ${error.message}`;
+        this.trouble = `GitPlex couldn’t download the history from ${remote}. ${error.message}`;
       }
     }
     return changed;
@@ -240,7 +240,7 @@ class Repair {
       if (!newest && !ref.startsWith('refs/remotes/')) continue;
       await this.putAside(join(this.repo.commonDir, ref));
       if (newest) {
-        await this.repo.run(['update-ref', '-m', 'git-ui: repair', ref, newest], { signal: this.signal });
+        await this.repo.run(['update-ref', '-m', 'gitplex: repair', ref, newest], { signal: this.signal });
         const subject = (await this.repo.find(newest))?.subject || '(no message)';
         this.say(`“${branch ?? ref.replace(/^refs\/(?:remotes\/|tags\/)?/, '')}” is back at “${subject}”${newest === logged[0] ? '' : ', its newest version that’s still complete'}.`);
       } else this.say(`Forgot “${ref.slice(13)}”. The next fetch gets it again.`);

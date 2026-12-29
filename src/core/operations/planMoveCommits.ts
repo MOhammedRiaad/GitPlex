@@ -13,7 +13,7 @@ export function planMoveCommits({ commit, name }: Extract<OperationRequest, { ty
   const { branch, oid: head } = state.head;
   if (!head) return refuse('There are no commits to move yet.');
   if (!branch) return refuse('You’re not on a branch, so there’s nothing to move the commits from.', 'Create a branch here to keep them.');
-  if (branch.startsWith('-')) return refuse(`The branch name “${branch}” starts with a dash, so Git UI won’t move commits from it.`);
+  if (branch.startsWith('-')) return refuse(`The branch name “${branch}” starts with a dash, so GitPlex won’t move commits from it.`);
   if (state.conflicted.length > 0) return refuse('Some files still have conflicts.', 'Resolve them first.');
   if (commit === '') return refuse('Choose the first commit to move.');
   if (!isObjectId(commit) || !target) return refuse('That commit wasn’t found.');

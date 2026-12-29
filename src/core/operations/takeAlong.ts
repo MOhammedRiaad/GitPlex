@@ -93,8 +93,8 @@ export function takeAlong(request: OperationRequest, planned: Planned, { state, 
       warnings: [
         ...plan.warnings,
         starts
-          ? 'You have uncommitted changes. Git UI puts them aside first, and brings them back at the end.'
-          : `You have uncommitted changes in ${list(files)} that this could overwrite. Git UI puts your changes aside first, and brings them back at the end.`,
+          ? 'You have uncommitted changes. GitPlex puts them aside first, and brings them back at the end.'
+          : `You have uncommitted changes in ${list(files)} that this could overwrite. GitPlex puts your changes aside first, and brings them back at the end.`,
         ...(conflicts && conflicts.length > 0
           ? [`Your changes overlap with the new version in ${countFiles(conflicts)}: ${list(conflicts)}. You’ll choose what to keep.`]
           : []),

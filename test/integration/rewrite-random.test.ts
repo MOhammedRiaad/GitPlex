@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { readRewrite } from '../../src/core/git/rewrite';
 import { TestRepo } from '../helpers/testRepo';
 
-const numRuns = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 5);
+const numRuns = Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 5);
 const FILES = ['a', 'b c'];
 const step = fc.record({
   file: fc.constantFrom(...FILES),

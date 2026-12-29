@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { damageObject, isIntact, overwrite, packFile } from '../helpers/damage';
 import { TestRepo } from '../helpers/testRepo';
 
-const numRuns = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 4);
+const numRuns = Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 4);
 
 async function pushed(): Promise<{ local: TestRepo; remote: TestRepo }> {
   const { local, remote } = await TestRepo.withRemote();
@@ -48,7 +48,7 @@ it('says when the remote can’t be reached, and still repairs what it can', asy
   await damageObject(local, 'HEAD:a.txt', 'gone');
   await damageObject(local, 'HEAD~4:a.txt', 'gone');
   const result = await local.service.repair({ download: true });
-  expect(result.trouble).toMatch(/^Git UI couldn’t download the history from origin\. /);
+  expect(result.trouble).toMatch(/^GitPlex couldn’t download the history from origin\. /);
   expect(result.fixed).toEqual(['Took a missing part from your own files.']);
   // Commit 1 didn’t touch the file.
   expect(result.problems).toEqual([expect.stringMatching(/^a\.txt, as it was in “Commit [01]”$/)]);

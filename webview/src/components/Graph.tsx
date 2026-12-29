@@ -210,7 +210,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   if (error) return <p role="alert" className="empty">{error}</p>;
   if (!commits) return <p role="status" className="empty">Loading history…</p>;
   if (commits.length === 0 && !filtered) {
-    return <p className="empty">No commits yet. Make your first one from the Git UI sidebar.</p>;
+    return <p className="empty">No commits yet. Make your first one from the GitPlex sidebar.</p>;
   }
   return (
     <main className="graph-view">

@@ -55,7 +55,7 @@ export function planDeleteTag({ tag, onRemote = false }: Request<'deleteTag'>, {
   if (!findRef(state, 'tag', tag)) return refuse(`There’s no tag named “${tag}”.`);
   const remote = defaultRemote(state);
   if (onRemote && !remote) return refuse(NO_REMOTE.problem, NO_REMOTE.suggestion);
-  if (onRemote && remote!.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t push to it.`);
+  if (onRemote && remote!.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so GitPlex won’t push to it.`);
   const losesCommits = orphans.total > 0;
   return accept({
     title: 'Delete a tag',
@@ -131,7 +131,7 @@ export function planRenameTag({ tag, to, onRemote = false }: Request<'renameTag'
   if (problem) return refuse(problem);
   const remote = defaultRemote(state);
   if (onRemote && !remote) return refuse(NO_REMOTE.problem, NO_REMOTE.suggestion);
-  if (onRemote && remote!.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t push to it.`);
+  if (onRemote && remote!.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so GitPlex won’t push to it.`);
   // One of the two has to go before the other can be there.
   const clash = namesClash(tag, to);
   if (clash && onRemote) {
@@ -196,7 +196,7 @@ export function planPushAllTags({ state }: PlanContext): Planned {
   if (tags.length === 0) return refuse('There are no tags yet.');
   const remote = defaultRemote(state);
   if (!remote) return refuse(NO_REMOTE.problem, NO_REMOTE.suggestion);
-  if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t push to it.`);
+  if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so GitPlex won’t push to it.`);
   return accept({
     title: 'Push all tags',
     summary: `Uploads every tag that “${remote}” doesn’t have yet, together with the commits they need. Tags that are already there stay as they are.`,
@@ -221,7 +221,7 @@ export function planPushTag({ tag }: Request<'pushTag'>, { state }: PlanContext)
   if (!findRef(state, 'tag', tag)) return refuse(`There’s no tag named “${tag}”.`);
   const remote = defaultRemote(state);
   if (!remote) return refuse(NO_REMOTE.problem, NO_REMOTE.suggestion);
-  if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so Git UI won’t push to it.`);
+  if (remote.startsWith('-')) return refuse(`The remote name “${remote}” starts with a dash, so GitPlex won’t push to it.`);
   return accept({
     title: 'Push a tag',
     summary: `Uploads “${tag}” to “${remote}”, together with the commits it needs.`,

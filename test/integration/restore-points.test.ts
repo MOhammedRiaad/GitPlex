@@ -49,7 +49,7 @@ describe('restore points', () => {
     await local.performOk({ type: 'createBranch', name: 'x', checkout: false });
     await local.git('push', '--quiet', '--all');
     await local.git('push', '--quiet', '--tags');
-    expect(await remote.git('for-each-ref', '--format=%(refname)')).not.toContain('git-ui');
+    expect(await remote.git('for-each-ref', '--format=%(refname)')).not.toContain('gitplex');
   });
 
   it('are only used when they make sense', async () => {
@@ -58,7 +58,7 @@ describe('restore points', () => {
     await test.performOk({ type: 'commit', message: 'Add a', amend: false, all: true });
     const store = new RestorePointStore(test.repo);
     const [point] = await store.list();
-    const ref = `refs/worktree/git-ui/${point!.id}`;
+    const ref = `refs/worktree/gitplex/${point!.id}`;
     const { id: _id, commit: _commit, ...good } = point!;
     const list = async (metadata: unknown) => {
       const tree = await test.git('rev-parse', 'HEAD^{tree}');
@@ -78,7 +78,7 @@ describe('restore points', () => {
       { ...good, trees: { ...good.trees, beforeWorktree: '--all' } },
       { ...good, trees: { ...good.trees, beforeIndex: 'HEAD' } },
       { ...good, refs: {} },
-      { ...good, refs: [{ ...change, ref: 'refs/git-ui/x' }] },
+      { ...good, refs: [{ ...change, ref: 'refs/gitplex/x' }] },
       { ...good, refs: [{ ...change, after: 'main' }] },
       { ...good, stashes: { before: [], after: [{ oid: 'x', message: '' }] } },
       { ...good, bisect: { before: null, after: { files: { '../config': 'x' }, refs: {} } } },

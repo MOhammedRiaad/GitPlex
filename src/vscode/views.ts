@@ -13,7 +13,7 @@ type Target = LinesTarget | BlameTarget | ConflictTarget | CompareTarget | Searc
 
 /** Loads the web app into a sidebar view or an editor tab. */
 export class Views implements vscode.WebviewViewProvider, vscode.Disposable {
-  static readonly sidebarId = 'gitUi.sidebar';
+  static readonly sidebarId = 'gitplex.sidebar';
   private graph: vscode.WebviewPanel | undefined;
   private setup: vscode.WebviewPanel | undefined;
   private activity: vscode.WebviewPanel | undefined;
@@ -94,7 +94,7 @@ export class Views implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   private createPanel(kind: ViewKind, title: string, target?: Target): vscode.WebviewPanel {
-    const panel = vscode.window.createWebviewPanel(`gitUi.${kind}`, title, vscode.ViewColumn.Active, {
+    const panel = vscode.window.createWebviewPanel(`gitplex.${kind}`, title, vscode.ViewColumn.Active, {
       // The setup page reads a lot after every change, so it starts over instead of staying up to date unseen.
       retainContextWhenHidden: kind !== 'setup',
     });
@@ -143,7 +143,7 @@ function page(webview: vscode.Webview, dist: vscode.Uri, kind: ViewKind, target?
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${asset('webview.css')}">
-<title>Git UI</title>
+<title>GitPlex</title>
 </head>
 <body data-view="${kind}"${target ? ` data-target="${escapeAttribute(JSON.stringify(target))}"` : ''}>
 <div id="root"></div>

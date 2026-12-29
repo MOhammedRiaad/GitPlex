@@ -18,7 +18,7 @@ export class VsCodeEditor implements Editor {
   constructor(private readonly log: vscode.LogOutputChannel) {}
 
   settings(): HostSettings {
-    const config = vscode.workspace.getConfiguration('gitUi');
+    const config = vscode.workspace.getConfiguration('gitplex');
     const rawMode = config.get<Mode>('mode', 'beginner');
     const rawPreview = config.get<HostSettings['preview']>('preview', 'auto');
     const rawMB = config.get<number>('restorePoints.maxFileSizeMB', 10);
@@ -33,7 +33,7 @@ export class VsCodeEditor implements Editor {
   }
 
   async setMode(mode: Mode): Promise<void> {
-    await vscode.workspace.getConfiguration('gitUi').update('mode', mode, vscode.ConfigurationTarget.Global);
+    await vscode.workspace.getConfiguration('gitplex').update('mode', mode, vscode.ConfigurationTarget.Global);
   }
 
   folders(): string[] {
@@ -85,31 +85,31 @@ export class VsCodeEditor implements Editor {
   }
 
   async openGraph(): Promise<void> {
-    await vscode.commands.executeCommand('gitUi.openGraph');
+    await vscode.commands.executeCommand('gitplex.openGraph');
   }
 
   async openLines(target: LinesTarget): Promise<void> {
-    await vscode.commands.executeCommand('gitUi.openLines', target);
+    await vscode.commands.executeCommand('gitplex.openLines', target);
   }
 
   async openBlame(target: BlameTarget): Promise<void> {
-    await vscode.commands.executeCommand('gitUi.openBlame', target);
+    await vscode.commands.executeCommand('gitplex.openBlame', target);
   }
 
   async openConflict(target: ConflictTarget): Promise<void> {
-    await vscode.commands.executeCommand('gitUi.openConflict', target);
+    await vscode.commands.executeCommand('gitplex.openConflict', target);
   }
 
   async openCompare(target: CompareTarget): Promise<void> {
-    await vscode.commands.executeCommand('gitUi.openCompare', target);
+    await vscode.commands.executeCommand('gitplex.openCompare', target);
   }
 
   async openActivity(): Promise<void> {
-    await vscode.commands.executeCommand('gitUi.openActivity');
+    await vscode.commands.executeCommand('gitplex.openActivity');
   }
 
   async openSearch(target: SearchTarget): Promise<void> {
-    await vscode.commands.executeCommand('gitUi.openSearch', target);
+    await vscode.commands.executeCommand('gitplex.openSearch', target);
   }
 
   async openVersion(repository: Repository, commit: string, path: string, line: number): Promise<void> {
@@ -137,7 +137,7 @@ export class VsCodeEditor implements Editor {
   }
 
   async openSetup(): Promise<void> {
-    await vscode.commands.executeCommand('gitUi.openSetup');
+    await vscode.commands.executeCommand('gitplex.openSetup');
   }
 
   async saveFile(name: string, content: Buffer, root?: string): Promise<void> {

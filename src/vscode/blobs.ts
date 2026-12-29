@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { isObjectId, type Repository } from '../core/git/repository';
 import type { Controller } from '../host/controller';
 
-const SCHEME = 'git-ui-blob';
+const SCHEME = 'gitplex-blob';
 /** VS Code asks for the size and then for the content, so keep it for a moment. */
 const CACHE_TTL_MS = 2_000;
 const CACHE_MAX_ENTRIES = 16;

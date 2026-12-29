@@ -27,7 +27,7 @@ async function apply(test: TestRepo, { file, change, text }: Edit) {
  * action has its own test file, because files run side by side and every case starts many processes.
  */
 export function undoesExactly(...requests: (OperationRequest | ((test: TestRepo) => Promise<OperationRequest>))[]) {
-  const numRuns = Number(process.env['GIT_UI_RANDOM_RUNS'] ?? 5);
+  const numRuns = Number(process.env['GITPLEX_RANDOM_RUNS'] ?? 5);
   // A case takes up to 10 seconds on a slow computer. This is only here to notice one that hangs.
   it('puts everything back exactly', { timeout: numRuns * 40_000 }, async () => {
     await fc.assert(

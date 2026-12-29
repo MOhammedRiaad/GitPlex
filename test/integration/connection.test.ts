@@ -68,22 +68,22 @@ describe('testing a connection', () => {
   it('to nowhere', async () => {
     const [closed, unknown, folder, empty] = await Promise.all([
       connectedTo('http://127.0.0.1:1/x.git'),
-      connectedTo('https://git-ui.invalid/x.git'),
+      connectedTo('https://gitplex.invalid/x.git'),
       connectedTo(join(await TestRepo.create().then(({ root }) => root), 'gone')),
       connectedTo('x'),
     ]);
     await empty.git('config', 'remote.origin.url', '');
     expect(await testConnection(closed.repo, 'origin')).toMatchObject({ problem: '127.0.0.1 didn’t answer.' });
-    expect(await testConnection(unknown.repo, 'origin')).toMatchObject({ problem: 'There’s no server named git-ui.invalid, or you’re offline.' });
+    expect(await testConnection(unknown.repo, 'origin')).toMatchObject({ problem: 'There’s no server named gitplex.invalid, or you’re offline.' });
     expect(await testConnection(folder.repo, 'origin')).toMatchObject({ problem: 'There’s no Git repository in that folder.' });
     expect((await testConnection(empty.repo, 'origin')).reads).toBe(false);
     await expect(testConnection(folder.repo, 'other')).rejects.toThrow('There’s no remote named “other”.');
   });
 
   it('through SSH, with a key that the server doesn’t know', async () => {
-    const test = await connectedTo('git@git-ui.example:a/b.git');
-    await test.git('config', 'core.sshCommand', 'f() { echo "git@git-ui.example: Permission denied (publickey)." >&2; exit 255; }; f');
-    expect(await testConnection(test.repo, 'origin')).toMatchObject({ reads: false, problem: 'git-ui.example doesn’t know your SSH key.' });
+    const test = await connectedTo('git@gitplex.example:a/b.git');
+    await test.git('config', 'core.sshCommand', 'f() { echo "git@gitplex.example: Permission denied (publickey)." >&2; exit 255; }; f');
+    expect(await testConnection(test.repo, 'origin')).toMatchObject({ reads: false, problem: 'gitplex.example doesn’t know your SSH key.' });
   });
 
   it('never shows a password', async () => {

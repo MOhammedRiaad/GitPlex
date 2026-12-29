@@ -76,7 +76,7 @@ describe('remotes', () => {
     expect(add('origin', 'x')).toBe('A remote named “origin” already exists.');
     expect(add('a/b', 'x')).toBe('Remote names can’t contain a slash.');
     expect(add('a', ' ')).toBe('Enter the address of the repository.');
-    expect(add('a', 'fd::17')).toBe('Git UI doesn’t use this kind of address.');
+    expect(add('a', 'fd::17')).toBe('GitPlex doesn’t use this kind of address.');
     expect(add('a', 'C:\\work\\a')).toBeNull();
     expect(add('a', 'git@example.com:a/b.git')).toBeNull();
   });

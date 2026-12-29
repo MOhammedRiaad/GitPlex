@@ -20,7 +20,7 @@ describe('letting a command find the commit that broke something', () => {
     const { message } = await test.performOk(run('grep -q works app.txt'));
     expect(message).toContain(`Found it: “Change ${broken}” broke it.`);
     expect(await result(test)).toEqual([commits[broken]]);
-    expect(await test.read('.git/git-ui-check')).toBeNull();
+    expect(await test.read('.git/gitplex-check')).toBeNull();
     expect(await test.plan(run('true'))).toMatchObject({ ok: false, problem: 'The search is finished.' });
     await test.performOk({ type: 'bisectReset' });
     expect(await test.fingerprint()).toBe(before);

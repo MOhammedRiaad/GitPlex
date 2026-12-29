@@ -14,6 +14,9 @@ async function until(description, check) {
   }
 }
 
+/** Hides the sidebar, and VS Code throws away the page in it with any dialog. While one is open, no other can open. */
+const closeDialogs = () => vscode.commands.executeCommand('workbench.action.closeSidebar');
+
 const git = (...args) =>
   execFileSync('git', args, { cwd: vscode.workspace.workspaceFolders[0].uri.fsPath, encoding: 'utf8' }).trim();
 
@@ -38,7 +41,7 @@ async function runEveryCommand({ extension, controller }) {
   process.on('uncaughtException', note);
   try {
     const file = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md');
-    const withFile = new Set(['copyLink', 'openOnWebsite', 'fileHistory', 'blame', 'ignore', 'removeFromHistory', 'renameFile', 'setRunnable'].map((name) => `gitUi.${name}`));
+    const withFile = new Set(['copyLink', 'openOnWebsite', 'fileHistory', 'blame', 'ignore', 'removeFromHistory', 'renameFile', 'setRunnable'].map((name) => `gitplex.${name}`));
     for (const { command } of extension.packageJSON.contributes.commands) {
       let outcome = null;
       vscode.commands.executeCommand(command, ...(withFile.has(command) ? [file] : [])).then(
@@ -84,7 +87,7 @@ const tests = {
   },
 
   async 'loads the graph, which asks for history'({ requests }) {
-    await vscode.commands.executeCommand('gitUi.openGraph');
+    await vscode.commands.executeCommand('gitplex.openGraph');
     await until('the graph asks for history', () => requests.includes('getLog'));
     const labels = vscode.window.tabGroups.all.flatMap((group) => group.tabs.map((tab) => tab.label));
     assert.ok(labels.includes('Commit Graph'));
@@ -187,7 +190,7 @@ const tests = {
     git('tag', 'e2e-2');
     await until('the new tag is noticed', () => states.at(-1)?.repo?.refs.some((ref) => ref.name === 'e2e-2'));
 
-    await vscode.commands.executeCommand('gitUi.searchFiles');
+    await vscode.commands.executeCommand('gitplex.searchFiles');
     await until('the search tab opens', () => vscode.window.tabGroups.activeTabGroup.activeTab?.input instanceof vscode.TabInputWebview);
     const found = await ask('searchFiles', { version: 'refs/tags/e2e-2', query: 'BETA', matchCase: false, pattern: false });
     assert.ok(JSON.stringify(found).includes('versions.txt'));
@@ -212,9 +215,11 @@ const tests = {
     git('tag', '--delete', 'e2e-1', 'e2e-2');
   },
 
-  async 'counts the activity of the project in a tab'({ ask, requests }) {
+  async 'counts the activity of the project in a tab'({ ask, controller, requests }) {
+    // The test before this one moved the branch. If the tab noticed that late, it would ask again and cancel the question below.
+    await controller.refresh();
     requests.length = 0;
-    await vscode.commands.executeCommand('gitUi.openActivity');
+    await vscode.commands.executeCommand('gitplex.openActivity');
     await until('the tab asks for the activity', () => requests.includes('getActivity'));
     const counted = await ask('getActivity', { period: 'all', ref: null });
     assert.ok(JSON.stringify(counted).includes('README.md'));
@@ -237,7 +242,7 @@ const tests = {
 
   async 'shows the history of a file in the graph'({ requests }) {
     requests.length = 0;
-    await vscode.commands.executeCommand('gitUi.fileHistory', vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md'));
+    await vscode.commands.executeCommand('gitplex.fileHistory', vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md'));
     await until('the graph looks for the file', () => requests.includes('searchHistory'));
     assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.label, 'Commit Graph');
   },
@@ -245,7 +250,7 @@ const tests = {
   async 'opens a tab with who changed each line'({ ask, requests }) {
     requests.length = 0;
     const file = vscode.Uri.joinPath(vscode.workspace.workspaceFolders[0].uri, 'README.md');
-    await vscode.commands.executeCommand('gitUi.blame', file);
+    await vscode.commands.executeCommand('gitplex.blame', file);
     // The tab only asks for the authors when it knows which file it is for.
     await until('the tab asks for the authors', () => requests.includes('getBlame'));
     assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.label, 'Who changed: README.md');
@@ -297,7 +302,7 @@ const tests = {
   async 'compares two branches, and shows both versions of a file'({ ask, requests }) {
     const start = git('rev-parse', 'HEAD');
     requests.length = 0;
-    await vscode.commands.executeCommand('gitUi.compare');
+    await vscode.commands.executeCommand('gitplex.compare');
     await until('the tab opens', () => vscode.window.tabGroups.activeTabGroup.activeTab.label === 'Compare');
     const tree = git('rev-parse', 'HEAD^{tree}');
     const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: vscode.workspace.workspaceFolders[0].uri.fsPath, input: 'compared\n', encoding: 'utf8' }).trim();
@@ -368,8 +373,9 @@ const tests = {
     assert.equal(git('check-ignore', 'secret.txt'), 'secret.txt');
     // The menu entry starts from a file. The sidebar loads, asks for the state, and then plans what it was handed.
     requests.length = 0;
-    await vscode.commands.executeCommand('gitUi.ignore', vscode.Uri.joinPath(folder, 'README.md'));
+    await vscode.commands.executeCommand('gitplex.ignore', vscode.Uri.joinPath(folder, 'README.md'));
     await until('the sidebar plans it', () => requests.includes('getState') && requests.includes('plan'));
+    await closeDialogs();
 
     git('add', '.gitignore');
     git('commit', '--quiet', '--message', 'Ignore a file');
@@ -381,7 +387,10 @@ const tests = {
     const patch = join(root, '..', 'ignore.patch');
     writeFileSync(patch, execFileSync('git', ['format-patch', '--stdout', '-1', commit], { cwd: root }));
     await performWith(ask, { type: 'switchBranch', branch: 'main' });
-    await vscode.commands.executeCommand('gitUi.applyPatch', vscode.Uri.file(patch));
+    requests.length = 0;
+    await vscode.commands.executeCommand('gitplex.applyPatch', vscode.Uri.file(patch));
+    await until('the sidebar loads again and plans the patch', () => requests.includes('getState') && requests.includes('plan'));
+    await closeDialogs();
     await performWith(ask, { type: 'applyPatch', file: vscode.Uri.file(patch).fsPath, as: 'commits' });
     assert.equal(git('log', '-1', '--format=%s'), 'Ignore a file');
     assert.equal(readFileSync(join(root, 'secret.txt'), 'utf8'), 'mine\n');
@@ -454,8 +463,8 @@ const tests = {
     const handed = [];
     controller.requestOperation = (operation) => handed.push(operation);
     try {
-      await vscode.commands.executeCommand('gitUi.removeFromHistory', vscode.Uri.file(join(root, 'token.env')));
-      await vscode.commands.executeCommand('gitUi.removeFromHistory');
+      await vscode.commands.executeCommand('gitplex.removeFromHistory', vscode.Uri.file(join(root, 'token.env')));
+      await vscode.commands.executeCommand('gitplex.removeFromHistory');
     } finally {
       delete controller.requestOperation;
     }
@@ -471,7 +480,7 @@ const tests = {
     const pick = controller.editor.pickArchive;
     controller.editor.pickArchive = async () => zip;
     try {
-      await vscode.commands.executeCommand('gitUi.saveArchive');
+      await vscode.commands.executeCommand('gitplex.saveArchive');
     } finally {
       controller.editor.pickArchive = pick;
     }
@@ -497,9 +506,9 @@ const tests = {
     const handed = [];
     controller.requestOperation = (operation) => handed.push(operation);
     try {
-      await vscode.commands.executeCommand('gitUi.renameFile', vscode.Uri.file(join(root, 'start.sh')));
-      await vscode.commands.executeCommand('gitUi.setRunnable', vscode.Uri.file(join(root, 'start.sh')));
-      await vscode.commands.executeCommand('gitUi.fixLineEndings');
+      await vscode.commands.executeCommand('gitplex.renameFile', vscode.Uri.file(join(root, 'start.sh')));
+      await vscode.commands.executeCommand('gitplex.setRunnable', vscode.Uri.file(join(root, 'start.sh')));
+      await vscode.commands.executeCommand('gitplex.fixLineEndings');
     } finally {
       delete controller.requestOperation;
     }
@@ -557,8 +566,8 @@ const tests = {
     const pick = controller.editor.pickBackupTarget;
     controller.editor.pickBackupTarget = async () => file;
     try {
-      await vscode.commands.executeCommand('gitUi.getPullRequest');
-      await vscode.commands.executeCommand('gitUi.saveBackup');
+      await vscode.commands.executeCommand('gitplex.getPullRequest');
+      await vscode.commands.executeCommand('gitplex.saveBackup');
     } finally {
       delete controller.requestOperation;
       controller.editor.pickBackupTarget = pick;
@@ -617,7 +626,7 @@ const tests = {
 
   async 'opens the getting started guide'({ extension }) {
     assert.equal(extension.packageJSON.contributes.walkthroughs[0].id, 'start');
-    await vscode.commands.executeCommand('gitUi.openGuide');
+    await vscode.commands.executeCommand('gitplex.openGuide');
     await until('the guide opens', () =>
       vscode.window.tabGroups.all.some((group) => group.tabs.some((tab) => /^(Walkthrough|Welcome|Get Started)/.test(tab.label))),
     );
@@ -646,7 +655,7 @@ const tests = {
 
   async 'opens the setup page, and notices a check made elsewhere'({ ask, requests }) {
     requests.length = 0;
-    await vscode.commands.executeCommand('gitUi.openSetup');
+    await vscode.commands.executeCommand('gitplex.openSetup');
     await until('the page asks for the setup', () => requests.includes('getSetup'));
     assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.label, 'Project Setup');
 
@@ -664,9 +673,9 @@ const tests = {
   },
 
   async 'finds an action from the command palette'({ extension }) {
-    await vscode.commands.executeCommand('gitUi.findAction');
+    await vscode.commands.executeCommand('gitplex.findAction');
     const [first] = extension.packageJSON.contributes.menus['view/title'].filter(({ group }) => group.startsWith('2_tools'));
-    assert.equal(first.command, 'gitUi.findAction');
+    assert.equal(first.command, 'gitplex.findAction');
   },
 
   async 'copies a link to the selected lines of a file'({ ask, controller }) {
@@ -686,7 +695,7 @@ const tests = {
       assert.equal((await ask('getWebsite', {})).name, 'GitHub');
       const editor = await vscode.window.showTextDocument(vscode.Uri.file(join(root, 'linked.txt')));
       editor.selection = new vscode.Selection(1, 0, 2, 0);
-      await vscode.commands.executeCommand('gitUi.copyLink');
+      await vscode.commands.executeCommand('gitplex.copyLink');
       const expected = `https://github.com/ada/project/blob/${commit}/linked.txt#L2`;
       const state = () => `copied ${JSON.stringify(copied)}, active file ${vscode.window.activeTextEditor?.document.uri.fsPath}`;
       assert.deepEqual(copied, [expected], state());
@@ -699,13 +708,13 @@ const tests = {
 
   async 'opens the sidebar for undo from the command palette'({ requests }) {
     requests.length = 0;
-    await vscode.commands.executeCommand('gitUi.undo');
+    await vscode.commands.executeCommand('gitplex.undo');
     await until('the sidebar plans the undo', () => requests.includes('plan'));
   },
 
   async 'remembers the mode'() {
-    await vscode.commands.executeCommand('gitUi.toggleMode');
-    assert.equal(vscode.workspace.getConfiguration('gitUi').get('mode'), 'expert');
+    await vscode.commands.executeCommand('gitplex.toggleMode');
+    assert.equal(vscode.workspace.getConfiguration('gitplex').get('mode'), 'expert');
   },
 
   // Last, because it opens tabs and lists.
@@ -715,7 +724,7 @@ const tests = {
 };
 
 exports.run = async function run() {
-  const extension = vscode.extensions.all.find((candidate) => candidate.packageJSON.name === 'git-ui');
+  const extension = vscode.extensions.all.find((candidate) => candidate.packageJSON.name === 'gitplex');
   assert.ok(extension, 'The extension is installed');
   const { controller } = await extension.activate();
 
@@ -742,12 +751,13 @@ exports.run = async function run() {
 
   let failures = 0;
   // Part of a name runs only the tests that have it.
-  const only = process.env.GIT_UI_E2E ?? '';
-  const chosen = process.env.GIT_UI_E2E_EMPTY ? withoutRepository : tests;
+  const only = process.env.GITPLEX_E2E ?? '';
+  const chosen = process.env.GITPLEX_E2E_EMPTY ? withoutRepository : tests;
   for (const [name, test] of Object.entries(chosen)) {
     if (!name.includes(only)) continue;
     try {
       await test({ extension, controller, requests, states, ask });
+      await closeDialogs();
       console.log(`  ✓ ${name}`);
     } catch (error) {
       failures++;

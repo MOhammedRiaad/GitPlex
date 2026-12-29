@@ -10,9 +10,9 @@ export interface RebaseScript {
   messages: Record<string, string>;
 }
 
-const PREPARED = 'git-ui-rebase';
+const PREPARED = 'gitplex-rebase';
 /** Inside Git’s own rebase folder, so Git removes it when the rebase ends in any way. */
-const ACTIVE = 'rebase-merge/git-ui';
+const ACTIVE = 'rebase-merge/gitplex';
 
 /** Saves the instructions where the commands from `scriptEnvironment` find them. */
 export async function prepareScript(repo: Repository, script: RebaseScript): Promise<void> {

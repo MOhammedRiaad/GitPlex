@@ -9,7 +9,7 @@ import { sshKeys } from './signing';
 /** Someone may have to sign in first, in a window that Git’s own helper opens. */
 const TIMEOUT = 120_000;
 /** Never created, because the push is only a rehearsal. */
-const TRIAL = 'refs/heads/git-ui-connection-test';
+const TRIAL = 'refs/heads/gitplex-connection-test';
 
 export type Way = 'https' | 'http' | 'ssh' | 'git' | 'folder';
 
@@ -174,7 +174,7 @@ const FINDINGS: [RegExp, Explain][] = [
 
 export function diagnose(output: string, place: Place, facts: Facts): Finding {
   for (const [pattern, explain] of FINDINGS) if (pattern.test(output)) return explain(place, facts);
-  return { problem: 'Git couldn’t connect, and didn’t give a reason that Git UI knows.', advice: ['Read what Git said below.'] };
+  return { problem: 'Git couldn’t connect, and didn’t give a reason that GitPlex knows.', advice: ['Read what Git said below.'] };
 }
 
 function explain(error: unknown, address: string, facts: Facts): Finding & { details: string } {

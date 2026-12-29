@@ -43,7 +43,7 @@ export interface PastFacts {
 
 const LITERAL = { GIT_LITERAL_PATHSPECS: '1' };
 /** Nobody sees this one. Git needs a name while it builds commits. */
-export const WORKPLACE = 'refs/worktree/git-ui-rebuild/commits';
+export const WORKPLACE = 'refs/worktree/gitplex-rebuild/commits';
 
 const lines = (output: string) => output.split('\n').filter(Boolean);
 const list = (names: Iterable<string>) => [...names, ''].join('\n');
@@ -139,7 +139,7 @@ export const rebuildCommands = (repo: { supports(major: number, minor: number): 
   // Some old commits have dates that Git doesn’t write anymore.
   build: ['fast-import', '--quiet', `--date-format=${repo.supports(2, 28) ? 'raw-permissive' : 'raw'}`],
   untrack: ['update-index', '--force-remove', '-z', '--stdin'],
-  move: ['update-ref', '-m', 'git-ui: remove a file from the history', '--stdin', '-z'],
+  move: ['update-ref', '-m', 'gitplex: remove a file from the history', '--stdin', '-z'],
 });
 
 /** Builds the commits without the file, checks the result, and moves everything over in one go. */
