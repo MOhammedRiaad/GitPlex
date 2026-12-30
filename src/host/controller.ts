@@ -1,4 +1,4 @@
-import { isAbsolute, join, relative } from 'node:path';
+import { join, relative } from 'node:path';
 import { GitError } from '../core/git/errors';
 import { readFinishedBranches } from '../core/git/finishedBranches';
 import { archiveName, saveArchive } from '../core/git/archive';
@@ -8,6 +8,7 @@ import { readDeletedFiles } from '../core/git/deletedFiles';
 import { readPeople } from '../core/git/people';
 import { hookFile } from '../core/git/hooks';
 import { Repository } from '../core/git/repository';
+import { isPathInside, realPlace } from '../core/git/safePath';
 import { isRunnable } from '../core/git/renaming';
 import type { GitRunner } from '../core/git/runner';
 import { readComparison } from '../core/git/compare';
@@ -405,13 +406,15 @@ export class Controller {
 
   /** Switches to the repository that a file belongs to. Returns the path Git uses for the file. */
   private async fileInRepository(path: string): Promise<string> {
-    const owners = this.sessions.flatMap((session) => {
-      const file = relative(session.repository.root, path);
-      const outside = file === '' || file === '..' || file.startsWith('../') || file.startsWith('..\\') || isAbsolute(file);
-      return outside ? [] : [{ session, file }];
-    });
-    // With one repository inside another, the shortest way leads from the inner one.
-    const owner = owners.sort((a, b) => a.file.length - b.file.length)[0];
+    const find = (place: string) => {
+      const owners = this.sessions.flatMap((session) => {
+        const file = relative(session.repository.root, place);
+        return file === '' || !isPathInside(session.repository.root, place) ? [] : [{ session, file }];
+      });
+      // With one repository inside another, the shortest way leads from the inner one.
+      return owners.sort((a, b) => a.file.length - b.file.length)[0];
+    };
+    const owner = find(path) ?? find(await realPlace(path));
     if (!owner) throw new Error('This file isn’t part of an open Git repository.');
     if (owner.session !== this.active) {
       this.activate(owner.session);

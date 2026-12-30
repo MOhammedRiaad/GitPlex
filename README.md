@@ -127,6 +127,7 @@ You need Git 2.25 or newer. Predicting conflicts needs Git 2.38 or newer for mer
 - **Large new files.** Untracked files over 10 MB are left out. GitPlex warns you before discarding one, and you can change the limit.
 - **Removing a folder.** Its branch stays, but its undo history and any ignored files in it are gone. The preview lists those files first, and GitPlex never removes a folder with changes you haven't committed.
 - **Other repositories inside this one.** Undo brings back which version your project uses, not files or commits inside the other repository.
+- **Line endings that Git manages.** When a project has a rule such as `* text=auto`, Git writes text files with the line endings of your system. Undo and redo do the same for the files they bring back, like Git's own stash.
 - **Ignored files in a folder you renamed.** Undo gives the folder its old name back, but ignored files in it stay under the new one.
 - **A rule to ignore files only on this computer.** Delete its line in `.git/info/exclude` to take it back. Undo works for rules in `.gitignore`.
 - **Notes you got or sent.** Undo takes back notes that you got from a remote, but not notes that you sent there.

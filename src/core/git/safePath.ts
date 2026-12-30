@@ -1,5 +1,5 @@
 import { lstat, realpath } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 /** Whether `target` is equal to or inside `root` (handles drive roots and `..foo` names safely). */
 export function isPathInside(root: string, target: string): boolean {
@@ -35,6 +35,19 @@ export async function resolveContained(
     const parent = dirname(dir);
     if (parent === dir) return { path: full, inside: false, isSymlink };
     dir = parent;
+  }
+}
+
+/**
+ * Where a file really is, when the way to it leads through a link or a short name such as RUNNER~1. Git
+ * always says the real way. The file itself can be a link or missing, so only its folders count.
+ */
+export async function realPlace(path: string): Promise<string> {
+  const full = resolve(path);
+  for (let folder = dirname(full); ; folder = dirname(folder)) {
+    const real = await realpath(folder).catch(() => null);
+    if (real !== null) return join(real, relative(folder, full));
+    if (folder === dirname(folder)) return full;
   }
 }
 

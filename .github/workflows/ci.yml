@@ -34,6 +34,7 @@ jobs:
         if: runner.os != 'Linux'
         run: npm test -- --project unit --project webview
       - name: End-to-end tests
+        timeout-minutes: 30
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}npm run test:e2e
 
   integration:
@@ -63,7 +64,7 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:20.04
     steps:
-      - run: apt-get update && apt-get install --yes ca-certificates git openssh-client
+      - run: apt-get update && apt-get install --yes ca-certificates git git-lfs gnupg openssh-client
       - run: git --version | grep --fixed-strings 'git version 2.25.'
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

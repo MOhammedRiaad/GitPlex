@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GitRunner } from '../../src/core/git/runner';
@@ -343,6 +343,26 @@ describe('answering a view', () => {
     await controller.linkToFile(join(local.root, 'README.md'), 'open');
     expect(editor.openWebsite).toHaveBeenLastCalledWith(`https://github.com/team/app/blob/${commit}/README.md`);
     await expect(controller.linkToFile(join(local.root, '..', 'outside.txt'), 'open')).rejects.toThrow('isn’t part of an open Git repository');
+  });
+
+  it('finds the repository of a file when the way to it leads through a link', async () => {
+    const test = await TestRepo.create();
+    const link = join(test.root, '..', 'link');
+    await symlink(test.root, link, 'junction');
+    const { controller, lastState } = start([link]);
+    await controller.discover();
+    const graph: HostMessage[] = [];
+    const post = (message: HostMessage) => void graph.push(message);
+    controller.connect(post, { primary: false, graph: true });
+    await controller.receive({ kind: 'request', id: 1, method: 'getState', params: {} }, post);
+    expect(lastState()).toMatchObject({ repo: { root: test.repo.root } });
+    // Also one that isn’t there anymore, in a folder that isn’t either.
+    for (const path of ['dir/a.txt', 'gone/for/good.txt']) {
+      await controller.showFileHistory(join(link, path));
+      expect(graph.at(-1)).toEqual({ kind: 'show', target: { file: path } });
+    }
+    await expect(controller.showFileHistory(link)).rejects.toThrow('isn’t part');
+    await expect(controller.showFileHistory(join(link, '..', 'other.txt'))).rejects.toThrow('isn’t part');
   });
 
   it('hands something to show to the graph, once it has loaded', async () => {

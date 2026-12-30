@@ -98,11 +98,18 @@ describe('fixing line endings', () => {
     expect(await test.read('.gitattributes')).toBe('* text=auto\n');
   });
 
-  it('keeps new files out of it', async () => {
+  // Redo writes them as Git does, and what that is depends on the system.
+  it.each([
+    ['lf', 'x\n'],
+    ['crlf', 'x\r\n'],
+  ])('keeps new files out of it, where lines end with %s', async (eol, redone) => {
     const test = await mixed();
+    await test.git('config', 'core.eol', eol);
     await test.write('new.txt', 'x\r\n');
     await roundTrip(test);
     expect(await test.git('status', '--porcelain', '--', 'new.txt')).toBe('?? new.txt');
+    expect(await test.read('new.txt')).toBe(redone);
+    await test.performOk({ type: 'undo' });
     expect(await test.read('new.txt')).toBe('x\r\n');
   });
 

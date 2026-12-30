@@ -756,7 +756,10 @@ exports.run = async function run() {
   for (const [name, test] of Object.entries(chosen)) {
     if (!name.includes(only)) continue;
     try {
-      await test({ extension, controller, requests, states, ask });
+      // A message that waits for a click would otherwise stop everything, and nobody would know where.
+      let timer;
+      const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error('This took more than 2 minutes')), 120_000)));
+      await Promise.race([test({ extension, controller, requests, states, ask }), limit]).finally(() => clearTimeout(timer));
       await closeDialogs();
       console.log(`  ✓ ${name}`);
     } catch (error) {

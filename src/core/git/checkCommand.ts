@@ -19,7 +19,8 @@ const NOT_FOUND = 253;
 const WRAPPER = [
   // Windows loses track of which program started which here, but the shell has them all in one group.
   ...(process.platform === 'win32' ? ['{ read group </proc/$$/pgid && echo "$group" >"$0-group"; } 2>/dev/null'] : []),
-  `sh -n -c "$1" >"$0" 2>&1 || exit ${NOT_FOUND}`,
+  // The shell of Ubuntu 20.04 also refuses good commands when it gets them with -c here.
+  `printf '%s\\n' "$1" | sh -n >"$0" 2>&1 || exit ${NOT_FOUND}`,
   'sh -c "$1" >"$0" 2>&1 </dev/null',
   'code=$?',
   `case $code in 126|127) exit ${NOT_FOUND};; 253|254) exit 255;; esac`,
