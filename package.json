@@ -2,7 +2,7 @@
   "name": "gitplex",
   "displayName": "GitPlex: Safe Visual Git",
   "description": "Use Git from a friendly interface. See what every action will do before it runs, learn the command behind it, and undo it with one click.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "MohamedRiaad",
   "license": "MIT",
   "pricing": "Free",

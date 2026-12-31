@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.1](https://github.com/MOhammedRiaad/GitPlex/compare/v0.1.0...v0.1.1) (2026-12-31)
+
+### Fixed
+
+* Keep files from looking deleted after a damaged project is repaired ([35aecde](https://github.com/MOhammedRiaad/GitPlex/commit/35aecde134d7cb600e8c50565eaa1793f5c8e26a))
+
 ## 0.1.0
 
 First version.
