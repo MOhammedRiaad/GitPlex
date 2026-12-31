@@ -92,6 +92,19 @@ describe('what’s different in a commit', () => {
     expect(readParts(['@@', '  ## a ##', '-@@ a: x', '+@@ a: y', '- 1', '+ 2', ' +3'])).toEqual([]);
   });
 
+  it('tells when the same lines change in another file', () => {
+    const read = (lines: string[]) => readParts(lines).map(({ path, lines: own }) => [path, ...own.map(({ side, text }) => `${side} ${text}`)]);
+    expect(read(['- ## a ##', '+ ## b ##', '  @@', '  -1', '  +2'])).toEqual([['a', 'before changes this file'], ['b', 'after changes this file']]);
+    expect(read(['- ## a => b ##', '+ ## b ##', '  @@', '  +2'])).toEqual([['a → b', 'before renames this file'], ['b', 'after changes this file']]);
+    // A file that only one of them changes, and that Git shows no lines for.
+    expect(read(['  ## a ##', '  +1', '+ ## picture ##', '+ Binary files differ'])).toEqual([['picture', 'after changes this file']]);
+  });
+
+  it('puts lines with the file that they’re from', () => {
+    const parts = readParts(['- ## a ##', '+ ## b ##', '  @@', '-+one', '++two']);
+    expect(parts.map(({ path, lines }) => [path, ...lines.map(({ text }) => text)])).toEqual([['a', '+one'], ['b', '+two']]);
+  });
+
   it('stays short', () => {
     const [part] = readParts(['  ## a ##', ...Array.from({ length: 250 }, () => `++${'x'.repeat(1000)}`)]);
     expect(part).toMatchObject({ more: 50 });

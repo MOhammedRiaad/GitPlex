@@ -58,6 +58,18 @@ describe('two versions of the same commits', () => {
     });
   });
 
+  it('are different when the same lines change in another file', async () => {
+    const test = await TestRepo.create();
+    await test.commitFile('a', text());
+    await test.commitFile('b c', text());
+    await test.git('branch', 'base');
+    await test.git('switch', '--quiet', '--create', 'old');
+    await test.commitFile('a', text({ 5: 'five' }), 'Move');
+    await test.git('switch', '--quiet', '--create', 'new', 'base');
+    await test.commitFile('b c', text({ 5: 'five' }), 'Move');
+    expect((await compare(test, 'old', 'new')).pairs).toEqual([['changed', 'Move', 'Move', 'a: before changes this file', 'b c: after changes this file']]);
+  });
+
   it('leave out what comes from a newer main branch', async () => {
     const test = await TestRepo.create();
     await test.commitFile('a', text());

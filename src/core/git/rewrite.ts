@@ -41,6 +41,8 @@ export function parseRangeDiff(output: string): RawPair[] {
   return pairs;
 }
 
+type Side = RewritePart['lines'][number]['side'];
+const SIDES: readonly Side[] = ['before', 'after'];
 const NOTES: Readonly<Record<string, string>> = { new: 'creates this file', deleted: 'deletes this file' };
 
 /**
@@ -49,8 +51,10 @@ const NOTES: Readonly<Record<string, string>> = { new: 'creates this file', dele
  */
 export function readParts(lines: readonly string[]): RewritePart[] {
   const parts = new Map<string | null, RewritePart>();
-  let path: string | null = null;
-  const add = (side: 'before' | 'after', text: string) => {
+  // Each version has its own order of files, and the lines of one can stand between those of the other.
+  const paths: Record<Side, string | null> = { before: null, after: null };
+  const files = new Map<string, Set<Side>>();
+  const add = (side: Side, text: string, path = paths[side]) => {
     const part = parts.get(path) ?? { path, lines: [], more: 0, binary: false };
     parts.set(path, part);
     if (part.lines.length < MAX_LINES) part.lines.push({ side, text: text.length > MAX_LINE ? `${text.slice(0, MAX_LINE)}…` : text });
@@ -58,21 +62,29 @@ export function readParts(lines: readonly string[]): RewritePart[] {
   };
   for (const line of lines) {
     if (line.startsWith('@@')) continue;
-    const side = line.startsWith('-') ? ('before' as const) : line.startsWith('+') ? ('after' as const) : null;
+    const side: Side | null = line.startsWith('-') ? 'before' : line.startsWith('+') ? 'after' : null;
     const text = line.slice(1);
     const section = /^ ## (.*) ##$/.exec(text);
     if (section) {
       const name = section[1]!;
       const note = / \((new|deleted|mode change \d+ => \d+)\)$/.exec(name);
-      path = name === 'Metadata' || name === 'Commit message' ? null : name.slice(0, note?.index).replace(' => ', ' → ');
+      const path = name === 'Metadata' || name === 'Commit message' ? null : name.slice(0, note?.index).replace(' => ', ' → ');
+      for (const one of side ? [side] : SIDES) {
+        paths[one] = path;
+        if (path !== null) files.set(path, (files.get(path) ?? new Set()).add(one));
+      }
       if (side && note) add(side, NOTES[note[1]!] ?? 'changes whether this file can be run');
       continue;
     }
     if (!side) continue;
     // The message is another four spaces in, and lines of files have a second sign.
-    if (path === null) {
+    if (paths[side] === null) {
       if (text.trim()) add(side, text.replace(/^ {4}/, ''));
     } else if (/^[-+\\]/.test(text)) add(side, text);
+  }
+  // The same lines can change in another file. Then only the names of the files are different.
+  for (const [path, sides] of files) {
+    if (sides.size === 1 && !parts.has(path)) for (const side of sides) add(side, path.includes(' → ') ? 'renames this file' : 'changes this file', path);
   }
   return [...parts.values()];
 }
