@@ -3,3 +3,5 @@ dist/
 coverage/
 .vscode-test/
 *.vsix
+release.bundle
+notes.md

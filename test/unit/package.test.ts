@@ -178,6 +178,16 @@ describe('the manifest', () => {
       }
     }
   });
+
+  it('gets released from the repository it names, by the workflow that the Marketplace trusts', () => {
+    const { repository } = manifest as unknown as { repository: { url: string } };
+    // With another address, preparing a release would push to GitHub instead of to its copy.
+    expect(/repositoryUrl: '(.+)'/.exec(read('release.config.mjs'))?.[1]).toBe(repository.url);
+    expect(/^address='(.+)'$/m.exec(read('release/prepare.sh'))?.[1]).toBe(repository.url);
+    const [prepare, publish] = read('.github/workflows/publish.yml').split('\n  publish:\n');
+    expect(prepare).not.toMatch(/: write/);
+    expect(publish).toMatch(/^ {4}environment: marketplace$/m);
+  });
 });
 
 describe('the sources', () => {

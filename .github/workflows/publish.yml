@@ -1,6 +1,7 @@
-name: Publish
+name: Release
 
-# Puts a version on the Visual Studio Marketplace. Start it by hand from the tag of that version.
+# Makes a version out of the commits since the last one, and puts it on GitHub and the Visual Studio Marketplace.
+# Start it by hand on main. CONTRIBUTING.md has the steps.
 # The Marketplace trusts this file by its name and the environment below, so no access token is needed.
 # After changing one of them here, change it in the settings of the publisher too.
 on:
@@ -10,24 +11,27 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish
+  group: release
 
 jobs:
-  package:
-    timeout-minutes: 15
+  # Can’t change anything on GitHub. What it makes waits in files until someone approves it.
+  prepare:
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
-      - name: The tag is the one of this version
+      - name: Started on main
+        if: github.ref != 'refs/heads/main'
         run: |
-          version="$(node -p 'require("./package.json").version')"
-          if [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
-            echo "::error::package.json has version $version. Start this from the tag v$version, not from $GITHUB_REF."
-            exit 1
-          fi
+          echo "::error::Start this on main, not on $GITHUB_REF."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: All checks passed for this commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,32 +44,59 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
       - run: npm ci
-      - run: npm run package -- --out gitplex.vsix
+      - run: npm ci --prefix release --ignore-scripts
+      - name: Version, changelog and package
+        id: version
+        run: bash release/prepare.sh
+      - name: Tests on the new version
+        run: npm test -- --project unit
       - uses: actions/upload-artifact@v4
         with:
           name: gitplex
           path: gitplex.vsix
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            release.bundle
+            notes.md
+          if-no-files-found: error
 
   # Waits until someone approves it on GitHub. Only this job can publish, so it runs as little as possible:
-  # it takes the package from above, and nothing that comes with a dependency runs while installing.
+  # it takes everything from above, and nothing that comes with a dependency runs while installing.
+  # Each step does nothing when it’s already done, so that a failed run can be started again.
   publish:
-    needs: package
+    needs: prepare
     timeout-minutes: 15
     runs-on: ubuntu-latest
     environment: marketplace
     permissions:
-      contents: read
+      contents: write
       id-token: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@v4
         with:
-          name: gitplex
-      - run: npx --no-install vsce publish --oidc --packagePath gitplex.vsix
+          merge-multiple: true
+      # First, because it stops when main has newer commits by now.
+      - name: Commit and tag
+        run: |
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then exit 0; fi
+          git fetch --no-tags release.bundle "refs/tags/$TAG:refs/tags/$TAG"
+          git push --atomic origin "refs/tags/$TAG^{commit}:refs/heads/main" "refs/tags/$TAG"
+      - name: Marketplace
+        run: npx --no-install vsce publish --oidc --skip-duplicate --packagePath gitplex.vsix
+      - name: Release on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" gitplex.vsix --verify-tag --title "GitPlex ${TAG#v}" --notes-file notes.md

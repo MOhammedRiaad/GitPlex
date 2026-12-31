@@ -77,15 +77,33 @@ A test must be able to fail. Don’t weaken or remove a test to make it pass. Te
 
 GitPlex promises to work with Git 2.25. Run the integration tests with it before you rely on a newer Git command or option. Ubuntu 20.04 comes with that version, so the simplest way is to do what the `oldest-git` job in `.github/workflows/ci.yml` does, in an `ubuntu:20.04` container: install `git`, `openssh-client` and `ca-certificates` with `apt-get`, install Node.js 24, then run `npm ci` and `npm test -- --project integration` on a copy of the project without `node_modules`.
 
+## Commit messages
+
+The first line decides the next version, and goes into the changelog. Start it with one of these, then say in plain words what’s different for the people who use GitPlex:
+
+| Start | For | Next version after 0.1.0 |
+|---|---|---|
+| `feat: ` | Something new | 0.2.0 |
+| `fix: ` | Something that works now | 0.1.1 |
+| `perf: ` | Something that’s faster | 0.1.1 |
+| `feat!: ` or `fix!: ` | Something that people have to change for | 1.0.0 |
+| `docs: `, `test: `, `refactor: `, `build: `, `ci: `, `chore: ` | What nobody who uses GitPlex notices | No new version |
+
+For example: `fix: Notice when a commit makes the same change in another file`. A commit without any of them doesn’t show up in the changelog.
+
 ## Releasing
 
-1. Change the version in `package.json` with `npm version --no-git-tag-version <version>`, and describe what changed under the same version in `CHANGELOG.md`.
-2. Run `npm run check` and `npm run test:e2e`, and wait until CI passes for the commit you release.
-3. Tag the commit, for example `v0.1.0`, and push the tag.
-4. On GitHub, open **Actions**, choose **Publish** and then **Run workflow**, and choose the tag instead of the branch. It stops when the tag doesn’t fit the version, or when CI hasn’t passed for the commit.
-5. Download the package from the page of that run, unpack it, install the `.vsix` file with **Extensions: Install from VSIX...**, and try it in a real project.
-6. Approve the run on the same page. Only then does it publish that same package. A version can’t be published twice, so a mistake needs a new version.
+Don’t change the version or `CHANGELOG.md` yourself. [semantic-release](https://semantic-release.gitbook.io) does both.
 
-The Marketplace trusts `.github/workflows/publish.yml` and the `marketplace` environment by their names, so there’s no access token to look after. To publish by hand instead, run `npm run package` and upload the `.vsix` file on the [publisher page](https://marketplace.visualstudio.com/manage).
+1. Push to `main`, and wait until CI passes.
+2. On GitHub, open **Actions**, choose **Release** and then **Run workflow** on `main`. It makes the version, the changelog and the package, but publishes nothing yet.
+3. On the page of that run, read what’s new, and download the package under **Artifacts**. Unpack it, install the `.vsix` file with **Extensions: Install from VSIX...**, and try it in a real project.
+4. Approve the run with **Review deployments**. Only then does it push the commit and the tag of the version, publish that same package on the Marketplace, and create the release on GitHub. A version can’t be published twice, so a mistake needs a new one.
+
+When a step after the approval fails, use **Re-run failed jobs**. It goes on with the same package, and leaves out what’s done.
+
+To try the first part on your computer, use a separate copy of the project, because it makes a commit and a tag there: run `npm ci`, `npm ci --prefix release --ignore-scripts` and `bash release/prepare.sh --no-ci`. It doesn’t change anything on GitHub.
+
+The Marketplace trusts `.github/workflows/publish.yml` and the `marketplace` environment by their names, so there’s no access token to look after.
 
 The name `gitplex` and the publisher in `package.json` make up the ID of the extension. Changing one of them after the first release makes it a different extension, and nobody who installed the old one gets updates.
