@@ -17,6 +17,9 @@ const MAX_ROUNDS = 12;
 const MAX_PACK = 1024 * 1024 * 1024;
 const FAILS = [0, 1, 128];
 
+const INDEX_MOVED = 'Moved the list of staged files out of the way. Your files stayed as they are.';
+const INDEX_MADE = 'Made a new list of staged files. Your files stayed as they are, and nothing is staged now.';
+
 const isFile = (path: string) => lstat(path).then((info) => info.isFile(), () => false);
 
 export async function repairProject(repo: Repository, { download }: { download: boolean }, signal?: AbortSignal, now = new Date()): Promise<Health> {
@@ -249,19 +252,36 @@ class Repair {
     return changed;
   }
 
+  /** Whether a damaged list of staged files got moved, now or in an earlier repair, and there’s no new one yet. */
+  private async lacksIndex(): Promise<boolean> {
+    const index = join(this.repo.gitDir, 'index');
+    if (await isFile(index)) return false;
+    const all = dirname(this.folder);
+    for (const name of await readdir(all).catch(() => [])) if (await isFile(join(all, name, relative(this.repo.commonDir, index)))) return true;
+    return false;
+  }
+
   /** What was staged is in the files anyway, so the list can start over from the latest commit. */
   async fixIndex({ index, missing }: Damage): Promise<boolean> {
     const head = await this.repo.resolve('HEAD').catch(() => null);
+    const fill = async () => (await this.repo.run(['read-tree', 'HEAD'], { okCodes: FAILS, signal: this.signal })).code === 0;
     if (index && !this.tried.has('index')) {
       this.tried.add('index');
       const moved = await this.putAside(join(this.repo.gitDir, 'index'));
       if (!moved) return false;
       // Without a complete latest version there’s nothing to start from.
-      const again = head === null || (await this.repo.run(['read-tree', 'HEAD'], { okCodes: FAILS, signal: this.signal })).code === 0;
-      this.say(again ? 'Made a new list of staged files. Your files stayed as they are, and nothing is staged now.' : 'Moved the list of staged files out of the way. Your files stayed as they are.');
+      this.say(head === null || (await fill()) ? INDEX_MADE : INDEX_MOVED);
       return true;
     }
     if (!head) return false;
+    // Git stops at a damaged list, so what else was missing only came back after that. Without a list, every
+    // file would look deleted.
+    if ((await this.lacksIndex()) && (await fill())) {
+      const moved = this.fixed.indexOf(INDEX_MOVED);
+      if (moved !== -1) this.fixed.splice(moved, 1);
+      this.say(INDEX_MADE);
+      return true;
+    }
     const staged: string[] = [];
     for (const { start, path, oid } of missing) {
       // Without changes, the latest version needs the same part, so unstaging wouldn’t help.

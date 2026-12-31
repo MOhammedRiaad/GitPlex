@@ -42,6 +42,32 @@ it('gets a damaged pack back, even when the remote sends one with the same name'
   expect(await clone.git('rev-parse', 'HEAD')).toBe(await local.git('rev-parse', 'HEAD'));
 });
 
+it.each(['HEAD^{tree}', 'HEAD'])('makes the list of staged files again once %s is back', async (revision) => {
+  const { local } = await pushed();
+  await local.write('a.txt', 'my own edit\n');
+  await damageObject(local, revision, 'gone');
+  // Git stops at this one, so the other damage only shows up later.
+  await writeFile(join(local.root, '.git/index'), '');
+  const result = await local.service.repair({ download: true });
+  expect(result).toMatchObject({ problems: [], trouble: null });
+  expect(result.fixed.filter((text) => text.includes('staged files'))).toEqual(['Made a new list of staged files. Your files stayed as they are, and nothing is staged now.']);
+  expect(await local.git('status', '--short')).toBe(' M a.txt');
+});
+
+it('makes that list also when an earlier repair didn’t download anything', async () => {
+  const { local } = await pushed();
+  await local.write('a.txt', 'my own edit\n');
+  await damageObject(local, 'HEAD^{tree}', 'gone');
+  await writeFile(join(local.root, '.git/index'), '');
+  const first = await local.service.repair({ download: false });
+  expect(first.problems).not.toEqual([]);
+  expect(first.fixed).toEqual(['Moved the list of staged files out of the way. Your files stayed as they are.']);
+  const second = await local.service.repair({ download: true });
+  expect(second).toMatchObject({ problems: [], trouble: null });
+  expect(second.fixed.at(-1)).toMatch(/^Made a new list of staged files/);
+  expect(await local.git('status', '--short')).toBe(' M a.txt');
+});
+
 it('says when the remote can’t be reached, and still repairs what it can', async () => {
   const { local } = await pushed();
   await local.git('remote', 'set-url', 'origin', join(local.root, 'nowhere'));
