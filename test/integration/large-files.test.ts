@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HUGE_FILE, readLargeFiles } from '../../src/core/git/largeFiles';
 import { roundTrip } from '../helpers/roundTrip';
-import { hasLfs } from '../helpers/lfs';
+import { hasLfs, lfsUploadsToFolders } from '../helpers/lfs';
 import { TestRepo } from '../helpers/testRepo';
 
 const track = { type: 'trackLargeFiles', pattern: '*.bin' } as const;
@@ -41,7 +41,7 @@ describe.runIf(hasLfs)('storing large files with Git LFS', () => {
     expect((await readLargeFiles(test.repo)).patterns).toEqual([]);
   });
 
-  it('downloads what’s only there as a placeholder', async () => {
+  it.runIf(lfsUploadsToFolders)('downloads what’s only there as a placeholder', async () => {
     const remote = await TestRepo.create({ bare: true });
     const test = await TestRepo.create();
     await test.git('remote', 'add', 'origin', remote.root);
