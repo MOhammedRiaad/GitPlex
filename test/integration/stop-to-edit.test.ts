@@ -208,7 +208,8 @@ describe('stopping at a commit to change it', () => {
   });
 
   it('works for a rebase that was started in a terminal', async () => {
-    const editor = `sed -i "1s/pick/edit/"`;
+    // macOS needs the ending for the copy that `-i` keeps.
+    const editor = `sed -i.bak "1s/pick/edit/"`;
     await test.runner.run(test.root, ['rebase', '--interactive', base], { env: { GIT_SEQUENCE_EDITOR: editor } });
     expect((await test.service.state()).editing).toEqual({ subject: 'one', moved: false });
     await test.write('one.txt', 'one, better\n');
