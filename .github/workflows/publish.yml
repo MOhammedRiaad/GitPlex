@@ -1,0 +1,71 @@
+name: Publish
+
+# Puts a version on the Visual Studio Marketplace. Start it by hand from the tag of that version.
+# The Marketplace trusts this file by its name and the environment below, so no access token is needed.
+# After changing one of them here, change it in the settings of the publisher too.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+
+jobs:
+  package:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag is the one of this version
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          if [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
+            echo "::error::package.json has version $version. Start this from the tag v$version, not from $GITHUB_REF."
+            exit 1
+          fi
+      - name: All checks passed for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq .total_count)"
+          if [ "$passed" = 0 ]; then
+            echo "::error::CI hasn't passed for this commit. Wait for it, or fix what it found."
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run package -- --out gitplex.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitplex
+          path: gitplex.vsix
+          if-no-files-found: error
+
+  # Waits until someone approves it on GitHub. Only this job can publish, so it runs as little as possible:
+  # it takes the package from above, and nothing that comes with a dependency runs while installing.
+  publish:
+    needs: package
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    environment: marketplace
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: gitplex
+      - run: npx --no-install vsce publish --oidc --packagePath gitplex.vsix

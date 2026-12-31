@@ -81,9 +81,11 @@ GitPlex promises to work with Git 2.25. Run the integration tests with it before
 
 1. Change the version in `package.json` with `npm version --no-git-tag-version <version>`, and describe what changed under the same version in `CHANGELOG.md`.
 2. Run `npm run check` and `npm run test:e2e`, and wait until CI passes for the commit you release.
-3. Run `npm run package`. It needs the address of the repository in `package.json`, because links and pictures in the README lead there.
-4. Install the `.vsix` file with **Extensions: Install from VSIX...** and try it in a real project.
-5. Tag the commit, for example `v0.1.0`, and push the tag.
-6. Upload the same `.vsix` file on the [publisher page](https://marketplace.visualstudio.com/manage) of the Marketplace.
+3. Tag the commit, for example `v0.1.0`, and push the tag.
+4. On GitHub, open **Actions**, choose **Publish** and then **Run workflow**, and choose the tag instead of the branch. It stops when the tag doesn’t fit the version, or when CI hasn’t passed for the commit.
+5. Download the package from the page of that run, unpack it, install the `.vsix` file with **Extensions: Install from VSIX...**, and try it in a real project.
+6. Approve the run on the same page. Only then does it publish that same package. A version can’t be published twice, so a mistake needs a new version.
+
+The Marketplace trusts `.github/workflows/publish.yml` and the `marketplace` environment by their names, so there’s no access token to look after. To publish by hand instead, run `npm run package` and upload the `.vsix` file on the [publisher page](https://marketplace.visualstudio.com/manage).
 
 The name `gitplex` and the publisher in `package.json` make up the ID of the extension. Changing one of them after the first release makes it a different extension, and nobody who installed the old one gets updates.
