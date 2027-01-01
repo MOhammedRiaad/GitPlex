@@ -22,6 +22,7 @@ Describe what you want to do, and find the action for it:
 
 ### Everyday work
 
+- **See how much has changed.** The GitPlex icon shows how many files have changes, also while the sidebar is closed. Turn it off with the `gitplex.countChanges` setting.
 - **Commit only the lines you mean.** Open a changed file and choose single lines to stage, unstage or discard.
 - **Switch without stashing first.** When you have uncommitted changes, GitPlex can put them aside before it switches, merges or pulls, and bring them back at the end.
 - **Put changes aside.** Stash everything or only the files you choose, bring them back later, and undo either step, even after deleting a stash. Look inside a stash, get a single file out of it, or bring it back on a new branch when it doesn't fit anymore.
@@ -142,6 +143,7 @@ Restore points are stored inside your repository under `refs/worktree/gitplex/`.
 |---|---|---|
 | `gitplex.mode` | `beginner` | How much guidance you get |
 | `gitplex.preview` | `auto` | When to preview an action |
+| `gitplex.countChanges` | `true` | Show how many files have changes on the GitPlex icon |
 | `gitplex.restorePoints.maxFileSizeMB` | `10` | Size limit for untracked files in restore points |
 | `gitplex.websites` | `{}` | Which kind of server your own host is, so that GitPlex can link to it. For example `{ "git.example.com": "gitlab" }`. The kinds are `github`, `gitlab`, `bitbucket` (Bitbucket Cloud), `azure` and `gitea` |
 

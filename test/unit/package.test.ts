@@ -14,6 +14,7 @@ const sources = (folder: string): [string, string][] =>
 interface Manifest {
   icon: string;
   main: string;
+  activationEvents: string[];
   engines: { vscode: string };
   scripts: Record<string, string>;
   dependencies?: Record<string, string>;
@@ -23,7 +24,7 @@ interface Manifest {
     commands: { command: string; title: string }[];
     menus: Record<string, { command: string; when?: string }[]>;
     configuration: { properties: Record<string, { default: unknown }> };
-    views: Record<string, { id: string }[]>;
+    views: Record<string, { id: string; when?: string }[]>;
     viewsContainers: { activitybar: { id: string; icon: string }[] };
     walkthroughs: { steps: { id: string; description: string; media: { svg: string; altText: string }; completionEvents?: string[]; when?: string }[] }[];
   };
@@ -136,6 +137,14 @@ describe('the manifest', () => {
     expect(settingProblems(settings, editor, readme)).toEqual([]);
     expect(settingProblems(settings, editor.replace("('preview'", "('peek'"), readme)).toEqual(['gitplex.preview isn’t read']);
     expect(settingProblems(settings, editor, readme.replace('| `10` |', '| `100` |'))).toEqual(['gitplex.restorePoints.maxFileSizeMB isn’t in the table with 10']);
+  });
+
+  it('has a view that never shows, which only carries the number on the icon', () => {
+    // After the sidebar, which has to stay the view that opens.
+    expect(contributes.views['gitplex']!.map(({ id, when }) => [id, when])).toEqual([['gitplex.sidebar', undefined], ['gitplex.count', 'gitplex.never']]);
+    expect(manifest.activationEvents).toContain('onStartupFinished');
+    // A second number on another view would be added to it.
+    expect(code.filter(([, text]) => /\.badge\b/.test(text)).map(([path]) => path)).toEqual(['src/vscode/counter.ts']);
   });
 
   it('packages every file it names', () => {

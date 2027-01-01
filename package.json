@@ -44,7 +44,8 @@
   "main": "./dist/extension.js",
   "icon": "media/icon.png",
   "activationEvents": [
-    "onFileSystem:gitplex-blob"
+    "onFileSystem:gitplex-blob",
+    "onStartupFinished"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -72,6 +73,11 @@
           "id": "gitplex.sidebar",
           "name": "Repository",
           "type": "webview"
+        },
+        {
+          "id": "gitplex.count",
+          "name": "Changes",
+          "when": "gitplex.never"
         }
       ]
     },
@@ -497,6 +503,11 @@
           },
           "default": {},
           "markdownDescription": "What runs on servers whose name doesn’t say, such as `{ \"git.example.com\": \"gitlab\" }`. GitPlex uses it to open pages and copy links."
+        },
+        "gitplex.countChanges": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show how many files have changes on the GitPlex icon."
         },
         "gitplex.restorePoints.maxFileSizeMB": {
           "type": "number",

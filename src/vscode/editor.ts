@@ -29,6 +29,7 @@ export class VsCodeEditor implements Editor {
       mode: MODES.has(rawMode) ? rawMode : 'beginner',
       preview: PREVIEWS.has(rawPreview) ? rawPreview : 'auto',
       maxFileSize: maxMB * 1024 * 1024,
+      countChanges: config.get<boolean>('countChanges', true) !== false,
     };
   }
 

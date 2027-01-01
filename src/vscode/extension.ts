@@ -8,6 +8,7 @@ import { Controller } from '../host/controller';
 import { debounce } from '../host/debounce';
 import { GIT_FILES, isInsideGitFolder, isOwnGitFile } from '../host/watching';
 import { BlobProvider } from './blobs';
+import { createCounter } from './counter';
 import { VsCodeEditor } from './editor';
 import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, SearchTarget } from '../shared/protocol';
 import type { OperationRequest } from '../shared/types';
@@ -17,7 +18,7 @@ import { Views } from './views';
 const explain = (error: Error) => vscode.window.showInformationMessage(visible(error.message));
 
 /** Returns internals only to the end-to-end tests. */
-export async function activate(context: vscode.ExtensionContext): Promise<{ controller: Controller } | undefined> {
+export async function activate(context: vscode.ExtensionContext) {
   const log = vscode.window.createOutputChannel('GitPlex', { log: true });
   const report = (error: unknown) => log.error(visible(error instanceof Error ? (error.stack ?? error.message) : String(error)));
   const runner = new GitRunner({
@@ -33,18 +34,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
   const controller = new Controller(runner, editor);
   const views = new Views(context.extensionUri, controller);
 
+  const counter = createCounter();
+  controller.onCount(counter.show);
+  /** The end-to-end tests replace this, because their window can be behind others. */
+  const attention = { focused: () => vscode.window.state.focused };
   const safeRefresh = () => {
-    if (!controller.hasViews || controller.isExecuting) return;
+    if (controller.isExecuting) return;
+    // Without a view there’s only the number on the icon, which can wait until the window is looked at.
+    if (!controller.hasViews && !(editor.settings().countChanges && attention.focused())) return;
     void controller.refresh().catch(report);
   };
   const refresh = debounce(safeRefresh, 300, 2000);
+  // Slower when it’s only for the number, to stay out of the way.
+  const recount = debounce(safeRefresh, 1000, 10_000);
+  const changed = () => {
+    if (!controller.isExecuting) (controller.hasViews ? refresh : recount).call();
+  };
   let watchers: vscode.Disposable[] = [];
   controller.onRepositoryChange((repository) => {
     for (const watcher of watchers) watcher.dispose();
     watchers = repository
-      ? watchRepository(repository, () => {
-          if (controller.hasViews && !controller.isExecuting) refresh.call();
-        })
+      ? watchRepository(repository, changed)
       : [];
   });
 
@@ -87,6 +97,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
   context.subscriptions.push(
     log,
     refresh,
+    recount,
+    counter,
     views,
     controller,
     { dispose: () => watchers.forEach((watcher) => watcher.dispose()) },
@@ -184,14 +196,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ cont
     command('openGuide', () => vscode.commands.executeCommand('workbench.action.openWalkthrough', `${context.extension.id}#start`)),
     vscode.workspace.onDidChangeWorkspaceFolders(safeDiscover),
     vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration('gitplex.countChanges')) void controller.updateCount().catch(report);
       if (event.affectsConfiguration('gitplex') && controller.hasViews) refresh.call();
     }),
     vscode.window.onDidChangeWindowState((state) => {
-      if (state.focused && controller.hasViews) refresh.call();
+      if (state.focused) changed();
     }),
   );
   await controller.discover();
-  return context.extensionMode === vscode.ExtensionMode.Test ? { controller } : undefined;
+  return context.extensionMode === vscode.ExtensionMode.Test ? { controller, counter, attention } : undefined;
 }
 
 export function deactivate(): void {}

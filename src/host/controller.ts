@@ -27,6 +27,7 @@ import { listWorktrees } from '../core/git/worktrees';
 import { OperationService, type PreviewSetting } from '../core/operations/service';
 import type { BlameTarget, CompareTarget, ConflictTarget, GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, SearchTarget, ViewState } from '../shared/protocol';
 import type { Mode, OperationRequest, OperationResult, PatchSource, WebTarget } from '../shared/types';
+import { changeCount, type ChangeCount } from '../shared/changeCount';
 import { ignoreChoices } from '../shared/ignoreChoices';
 import { parseWebviewMessage } from './validate';
 
@@ -34,6 +35,8 @@ export interface HostSettings {
   mode: Mode;
   preview: PreviewSetting;
   maxFileSize: number;
+  /** Whether to count the changed files for the icon. Counted unless false. */
+  countChanges?: boolean;
   /** What runs on servers whose name doesn’t tell, by host name. */
   websites?: Readonly<Record<string, string>>;
 }
@@ -156,6 +159,11 @@ export class Controller {
   private refreshAgain = false;
   private dirty = false;
   private executing = 0;
+  private counting: Promise<void> | null = null;
+  private countAgain = false;
+  /** How often the state was published, to tell whether a count is older than it. */
+  private published = 0;
+  private readonly countListeners = new Set<(count: ChangeCount | null) => void>();
   private readonly repositoryListeners = new Set<(repository: Repository | null) => void>();
 
   constructor(
@@ -185,6 +193,18 @@ export class Controller {
     this.repositoryListeners.add(listener);
   }
 
+  /** Tells how many files have changes, also while no view is open. */
+  onCount(listener: (count: ChangeCount | null) => void): void {
+    this.countListeners.add(listener);
+  }
+
+  /** For when counting was turned on or off, which should show at once. */
+  updateCount(): Promise<void> {
+    if (this.views.size === 0 || !this.countsChanges()) return this.countInBackground();
+    this.emitCount(countState(this.view));
+    return Promise.resolve();
+  }
+
   /** Connects a view. Returns a function that disconnects it. */
   connect(post: Post, options: View): () => void {
     this.views.set(post, { ...options, ready: false });
@@ -203,6 +223,7 @@ export class Controller {
     this.stopSearching();
     this.views.clear();
     this.repositoryListeners.clear();
+    this.countListeners.clear();
   }
 
   /** Looks for repositories in the open folders and keeps the current one if it’s still there. */
@@ -237,17 +258,22 @@ export class Controller {
           this.publish({ status: 'error', message: failure.message, suggestion: failure.suggestion });
           continue;
         }
-        await this.refresh();
+        const read = this.refresh();
+        // Without a view it’s only the count, which starting up shouldn’t wait for.
+        if (this.views.size > 0) await read;
       } while (this.discoverAgain);
     })().finally(() => (this.discovering = null));
     return this.discovering;
   }
 
-  /** Reads the repository again and updates every view. Calls that overlap share one read. */
+  /**
+   * Reads the repository again and updates every view. Without one, only counts the changed files.
+   * Calls that overlap share one read.
+   */
   refresh(): Promise<void> {
     if (this.views.size === 0) {
       this.dirty = true;
-      return Promise.resolve();
+      return this.countInBackground();
     }
     if (this.refreshing) {
       this.refreshAgain = true;
@@ -267,6 +293,55 @@ export class Controller {
       } while (this.refreshAgain);
     })().finally(() => (this.refreshing = null));
     return this.refreshing;
+  }
+
+  private countInBackground(): Promise<void> {
+    if (this.countListeners.size === 0) return Promise.resolve();
+    if (!this.countsChanges()) {
+      this.emitCount(null);
+      return Promise.resolve();
+    }
+    if (this.counting) {
+      this.countAgain = true;
+      return this.counting;
+    }
+    this.counting = (async () => {
+      do {
+        this.countAgain = false;
+        const { active, published } = this;
+        const count = await this.readCount();
+        if (this.active !== active || this.published !== published) {
+          // A view that connected meanwhile brings its own count.
+          if (this.views.size > 0) return;
+          this.countAgain = true;
+          continue;
+        }
+        this.emitCount(count);
+      } while (this.countAgain);
+    })().finally(() => (this.counting = null));
+    return this.counting;
+  }
+
+  /** One Git command, which takes no lock, so it never gets in the way of others. */
+  private async readCount(): Promise<ChangeCount | null> {
+    const repository = this.active?.repository;
+    if (!repository) return null;
+    try {
+      return changeCount(await repository.status(), this.sessions.length > 1 ? repository.name : undefined);
+    } catch {
+      // Nobody asked, so there’s no message. The log has the command that failed.
+      return null;
+    }
+  }
+
+  private countsChanges(): boolean {
+    return this.editor.settings().countChanges !== false;
+  }
+
+  private emitCount(count: ChangeCount | null): void {
+    // Asked here, because counting can be turned off while Git runs.
+    const shown = this.countListeners.size > 0 && this.countsChanges() ? count : null;
+    for (const listener of this.countListeners) listener(shown);
   }
 
   async selectRepository(): Promise<void> {
@@ -670,8 +745,17 @@ export class Controller {
   private publish(state: ViewState): void {
     this.view = state;
     for (const post of this.views.keys()) post({ kind: 'state', state });
+    this.published++;
+    // When the last view closed during the read, the state may be old by now.
+    if (this.views.size > 0) this.emitCount(countState(state));
+    else void this.countInBackground();
     if (this.pendingFind) this.deliverPending();
   }
+}
+
+function countState(state: ViewState): ChangeCount | null {
+  if (state.status !== 'ready') return null;
+  return changeCount(state.repo, state.repositoryCount > 1 ? state.repo.name : undefined);
 }
 
 async function done(work: Promise<unknown>): Promise<null> {

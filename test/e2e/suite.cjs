@@ -81,6 +81,35 @@ const tests = {
     assert.equal(controller.repository.name, 'project');
   },
 
+  // Early, so that the sidebar was never opened.
+  async 'shows the number of changed files on the icon, also without the sidebar'({ controller, counter, attention, detach }) {
+    const file = join(vscode.workspace.workspaceFolders[0].uri.fsPath, 'counted.txt');
+    const config = () => vscode.workspace.getConfiguration('gitplex');
+    const before = config().inspect('countChanges').globalValue;
+    const focused = attention.focused;
+    // Somebody may be using another window while this runs.
+    attention.focused = () => true;
+    const attach = detach();
+    try {
+      assert.equal(controller.hasViews, false);
+      await until('README.md is counted', () => counter.shown()?.value === 1);
+      assert.equal(counter.shown().tooltip, '1 changed file');
+      writeFileSync(file, 'count me\n');
+      await until('the new file is counted', () => counter.shown()?.value === 2);
+      await config().update('countChanges', false, vscode.ConfigurationTarget.Global);
+      await until('the number is gone', () => counter.shown() === undefined);
+      await config().update('countChanges', true, vscode.ConfigurationTarget.Global);
+      await until('the number is back', () => counter.shown()?.value === 2);
+      rmSync(file);
+      await until('the file is gone from the number', () => counter.shown()?.value === 1);
+    } finally {
+      rmSync(file, { force: true });
+      await config().update('countChanges', before, vscode.ConfigurationTarget.Global);
+      attention.focused = focused;
+      attach();
+    }
+  },
+
   async 'registers every command it declares'({ extension }) {
     const registered = new Set(await vscode.commands.getCommands(true));
     for (const { command } of extension.packageJSON.contributes.commands) assert.ok(registered.has(command), command);
@@ -726,7 +755,7 @@ const tests = {
 exports.run = async function run() {
   const extension = vscode.extensions.all.find((candidate) => candidate.packageJSON.name === 'gitplex');
   assert.ok(extension, 'The extension is installed');
-  const { controller } = await extension.activate();
+  const { controller, counter, attention } = await extension.activate();
 
   const requests = [];
   const receive = controller.receive.bind(controller);
@@ -740,7 +769,12 @@ exports.run = async function run() {
     if (message.kind === 'state') states.push(message.state);
     if (message.kind === 'response') answers.set(message.id, message);
   };
-  controller.connect(post, { primary: false });
+  let disconnect = controller.connect(post, { primary: false });
+  /** Takes this view away for a while. Returns how to bring it back. */
+  const detach = () => {
+    disconnect();
+    return () => (disconnect = controller.connect(post, { primary: false }));
+  };
   let id = 0;
   const ask = async (method, params) => {
     await receive({ kind: 'request', id: ++id, method, params }, post);
@@ -759,7 +793,7 @@ exports.run = async function run() {
       // A message that waits for a click would otherwise stop everything, and nobody would know where.
       let timer;
       const limit = new Promise((_, reject) => (timer = setTimeout(() => reject(new Error('This took more than 2 minutes')), 120_000)));
-      await Promise.race([test({ extension, controller, requests, states, ask }), limit]).finally(() => clearTimeout(timer));
+      await Promise.race([test({ extension, controller, counter, attention, detach, requests, states, ask }), limit]).finally(() => clearTimeout(timer));
       await closeDialogs();
       console.log(`  ✓ ${name}`);
     } catch (error) {
