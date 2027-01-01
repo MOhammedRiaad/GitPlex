@@ -128,6 +128,7 @@ export function CommitPanel({
             <summary>More actions</summary>
             <div className="button-row">{buttons(false)}</div>
           </details>
+          {!expert && <p className="hint">Hold {navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'} or Shift and click to select several commits.</p>}
           <Whereabouts oid={oid} refs={refs} />
           {branches.length > 0 && (
             <ul className="file-list" aria-label="Branches at this commit">

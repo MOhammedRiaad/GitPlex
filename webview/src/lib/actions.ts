@@ -352,7 +352,8 @@ export const ACTIONS: readonly Action[] = [
     icon: 'revert',
     words: 'git revert range several commits',
     unavailable: needsCommit,
-    choose: () => more('Revert from here to now', 'Select the oldest commit to take back'),
+    choose: () =>
+      inGraph('Select the oldest commit to take back, open “More actions” and choose “Revert from here to now”. Or select several commits with Ctrl or Shift and choose “Revert these commits”.'),
   },
   {
     id: 'goBack',
@@ -370,7 +371,8 @@ export const ACTIONS: readonly Action[] = [
     icon: 'combine-commits',
     words: 'git reset --soft squash many commits into one',
     unavailable: rewriting,
-    choose: () => more('Combine from here to now', 'Select the oldest commit to combine'),
+    choose: () =>
+      inGraph('Select the oldest commit to combine, open “More actions” and choose “Combine from here to now”. Or select several commits with Ctrl or Shift and choose “Combine into one”.'),
   },
   {
     id: 'splitCommit',
@@ -483,7 +485,8 @@ export const ACTIONS: readonly Action[] = [
     icon: 'copy-commit',
     words: 'git cherry-pick range several commits backport',
     unavailable: rewriting,
-    choose: (repo) => guide({ view: 'compare' }, `Choose the other branch at the top, then choose “Copy commits to ${copyTarget(repo)}”.`),
+    choose: (repo) =>
+      guide({ view: 'compare' }, `Choose the other branch at the top, then choose “Copy commits to ${copyTarget(repo)}”. Commits that you see in the graph can also be selected there with Ctrl or Shift, and copied from there.`),
   },
   {
     id: 'pickFiles',

@@ -53,7 +53,7 @@ Describe what you want to do, and find the action for it:
 - **Tidy up commits.** Choose “Edit commits” above the graph, then drag your latest commits into another order, or combine, rename or remove them. Changes you haven’t committed are put aside and brought back. Split a commit that has too much in it, by file or by line, or copy one from another branch.
 - **Combine commits.** Turn a commit and everything after it into one, even across merges. Your files don't change, so nothing can conflict.
 - **Go back to an earlier version.** Make your files the same as in any older commit, with a new commit. The history stays, so it's safe on shared branches.
-- **Take back several commits.** Revert everything since a commit, or only the ones you choose. One undo covers them all.
+- **Take back several commits.** Revert everything since a commit, or only the ones you choose. One undo covers them all. In the graph, hold Ctrl or Shift (⌘ or Shift on a Mac) and click to select several commits, then combine, revert, copy or compare them.
 - **Committed a password or a huge file?** Remove it from the history of every branch and tag. Your copy stays on your computer. Stashes, restore points and copies that others have can still hold it, so change a password that anyone else could have seen.
 
 ### Branches and merging

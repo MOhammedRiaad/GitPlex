@@ -780,6 +780,52 @@ const tests = {
     }
   },
 
+  async 'runs a command of the menu for several commits'({ controller, requests, states, ask }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    const add = (name) => {
+      writeFileSync(join(root, name), `${name}\n`);
+      git('add', name);
+      git('commit', '--quiet', '--message', `Add ${name}`);
+      return git('rev-parse', 'HEAD');
+    };
+    const commits = [add('several-one.txt'), add('several-two.txt')].reverse();
+    const receive = controller.receive;
+    // What the view asks to have planned. Nobody here can press the button of the dialog.
+    let asked;
+    controller.receive = (message, post) => {
+      if (message.method === 'plan') asked = message.params.operation;
+      return receive(message, post);
+    };
+    try {
+      await until('the commits are noticed', () => states.at(-1)?.repo.head.oid === commits[0]);
+      await closeDialogs();
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      requests.length = 0;
+      await vscode.commands.executeCommand('gitplex.openGraph');
+      await until('the graph asks for history', () => requests.includes('getLog'));
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      // What VS Code passes after a right click on a selected row.
+      await vscode.commands.executeCommand('gitplex.menu.commits.revert', {
+        webview: 'gitplex.graph',
+        webviewSection: 'commits',
+        preventDefaultContextMenuItems: true,
+        gitplexRoot: states.at(-1).repo.root,
+        gitplexCommits: commits,
+        gitplexCanRevert: true,
+      });
+      await until('the graph plans to revert both', () => asked);
+      assert.deepEqual(asked, { type: 'revertCommits', commits });
+      await performWith(ask, asked);
+      assert.equal(git('log', '-2', '--format=%s'), 'Revert "Add several-one.txt"\nRevert "Add several-two.txt"');
+      assert.equal(git('rev-parse', 'HEAD~2'), commits[0]);
+      for (const name of ['several-one.txt', 'several-two.txt']) assert.throws(() => readFileSync(join(root, name)));
+    } finally {
+      controller.receive = receive;
+      git('reset', '--quiet', '--keep', start);
+    }
+  },
+
   async 'remembers the mode'() {
     await vscode.commands.executeCommand('gitplex.toggleMode');
     assert.equal(vscode.workspace.getConfiguration('gitplex').get('mode'), 'expert');

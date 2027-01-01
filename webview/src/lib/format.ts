@@ -44,8 +44,18 @@ export function stashName({ name, branch }: Stash): string {
 
 /** A message to start from when a commit and the newer ones become one. Newest first, as in the graph. */
 export function combinedMessage({ subject, body }: { subject: string; body: string }, line: readonly CommitSummary[] | null): string {
-  const newer = (line ?? []).slice(0, -1).reverse();
-  return [subject, body, newer.map((commit) => `- ${commit.subject || '(no message)'}`).join('\n')].filter(Boolean).join('\n\n');
+  return joinMessages({ subject, body }, (line ?? []).slice(0, -1).reverse());
+}
+
+/** The oldest message, and below it a list of the newer ones with whatever more they say. Oldest first. */
+export function joinMessages(
+  oldest: { subject: string; body: string },
+  newer: readonly { subject: string; body?: string }[],
+): string {
+  const list = newer
+    .map(({ subject, body }) => [`- ${subject || '(no message)'}`, body?.replace(/^(?=.)/gm, '  ')].filter(Boolean).join('\n'))
+    .join('\n');
+  return [oldest.subject, oldest.body, list].filter(Boolean).join('\n\n');
 }
 
 /** Says where the files come from, for whoever finds the commit later. */

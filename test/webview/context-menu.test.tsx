@@ -300,6 +300,31 @@ describe('the menu of a commit', () => {
     );
   });
 
+  it('works with the keys again when the menu is closed without choosing', async () => {
+    await open('graph');
+    const row = screen.getByRole('option', { name: /Newest/ });
+    fireEvent.click(row);
+    listbox().focus();
+    fireEvent.contextMenu(row);
+    // VS Code takes the focus for its menu, and gives it back to the page only.
+    listbox().blur();
+    fireEvent.focus(window);
+    expect(listbox()).toHaveFocus();
+    // Only once: later, the focus is where the user left it.
+    listbox().blur();
+    fireEvent.focus(window);
+    expect(document.body).toHaveFocus();
+  });
+
+  it('leaves the focus alone when something else has it after the menu', async () => {
+    await open('graph');
+    fireEvent.contextMenu(screen.getByRole('option', { name: /Newest/ }));
+    const search = screen.getByRole('searchbox');
+    search.focus();
+    fireEvent.focus(window);
+    expect(search).toHaveFocus();
+  });
+
   it('gives the focus back to the list when the dialog closes', async () => {
     const { host, user } = await open('graph');
     choose(host, row('Middle'), 'commit.tag');

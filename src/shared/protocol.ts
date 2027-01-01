@@ -158,6 +158,8 @@ export interface Methods {
   savePatch: [{ source: PatchSource }, null];
   /** Saves the files of a commit as a zip file, where the user wants it. */
   saveArchive: [{ commit: string }, null];
+  /** Copies the IDs of several commits, one per line. */
+  copyIds: [{ commits: string[] }, null];
   /** Saves every branch and tag in one file, where the user wants it. */
   saveBackup: [Record<string, never>, null];
   /** Creates a project from such a file, and opens it. */

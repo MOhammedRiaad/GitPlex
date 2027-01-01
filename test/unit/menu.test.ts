@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MENU_HINTS, parseMenuArgument } from '../../src/host/menu';
+import { parseWebviewMessage } from '../../src/host/validate';
 import { MENU, MENU_ACTIONS, type MenuSection } from '../../src/shared/menu';
 import type { CommitSummary } from '../../src/shared/types';
 import { editableLine, historyOfHead, lineBetween } from '../../webview/src/lib/history';
@@ -48,6 +49,9 @@ describe('the menus in package.json', () => {
       'branch.worktree',
       'tag.newBranch',
       'tag.delete',
+      'commits.combine',
+      'commits.revert',
+      'commits.copy',
     ]);
     expect(titles['commit.cherryPick']).toBe('Copy to Current Branch');
   });
@@ -115,6 +119,40 @@ describe('the argument of a command', () => {
     ['another ref', 'branch.delete', { ...branchClick, gitplexRef: 'refs/stash' }],
   ] as const)('refuses %s', (_name, action, argument) => {
     expect(parseMenuArgument(action, argument)).toBeNull();
+  });
+
+  const ids = (count: number) => Array.from({ length: count }, (_, i) => i.toString(16).padStart(40, '0'));
+  const severalClick = { webview: 'gitplex.graph', webviewSection: 'commits', gitplexCommits: ids(2) };
+
+  it.each([2, 200])('takes %i commits, and leaves the rest behind', (count) => {
+    const more = { gitplexCommit: OID('a'), gitplexCanRevert: true };
+    expect(parseMenuArgument('commits.revert', { ...severalClick, ...more, gitplexCommits: ids(count) })).toEqual({
+      view: 'gitplex.graph',
+      root: undefined,
+      target: { commits: ids(count) },
+    });
+  });
+
+  it.each([
+    ['no list', { gitplexCommits: undefined }],
+    ['one commit', { gitplexCommits: ids(1) }],
+    ['none', { gitplexCommits: [] }],
+    ['201 commits', { gitplexCommits: ids(201) }],
+    ['the same twice', { gitplexCommits: [OID('a'), OID('a')] }],
+    ['a short ID', { gitplexCommits: [OID('a'), 'abc1234'] }],
+    ['an option', { gitplexCommits: [OID('a'), '--all'] }],
+    ['text', { gitplexCommits: OID('a') }],
+    ['the sidebar', { webview: 'gitplex.sidebar' }],
+    ['a single commit’s row', { webviewSection: 'commit' }],
+  ])('refuses several with %s', (_name, change) => {
+    expect(parseMenuArgument('commits.copyIds', { ...severalClick, ...change })).toBeNull();
+  });
+
+  it('refuses the same for the button that copies IDs', () => {
+    const message = (commits: unknown) => parseWebviewMessage({ kind: 'request', id: 1, method: 'copyIds', params: { commits } });
+    expect(message(ids(2))).not.toBeNull();
+    expect(message(ids(200))).not.toBeNull();
+    for (const bad of [ids(1), ids(201), [OID('a'), OID('a')], [OID('a'), 'HEAD'], OID('a'), undefined]) expect(message(bad)).toBeNull();
   });
 
   it('says where to right-click', () => {

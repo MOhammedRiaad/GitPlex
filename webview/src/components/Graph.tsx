@@ -5,6 +5,7 @@ import type { GraphTarget } from '../../../src/shared/protocol';
 import type { CommitDetails, CommitSummary, LineRange, LogPage, Mode, Ref, RepoState, SearchKind, WebsiteInfo } from '../../../src/shared/types';
 import { BRANCH_ACTIONS, branchContext, branchFacts, namesOnRemote, TAG_ACTIONS, tagContext } from '../lib/branchActions';
 import { COMMIT_ACTIONS, type CommitData, commitContext, type CommitFacts } from '../lib/commitActions';
+import { COMMITS_ACTIONS, type CommitsFacts, commitsContext, commitsFacts, type CommitsTools } from '../lib/commitsActions';
 import { fullDate, plural, shortVersion, splitPath, timeAgo } from '../lib/format';
 import { useEditCommits } from '../lib/editCommits';
 import { editableLine, historyOfHead, lineBetween, NOT_EDITABLE, whyNotEditable } from '../lib/history';
@@ -12,10 +13,12 @@ import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { useMenu } from '../lib/menu';
 import { laneColor } from '../lib/lanes';
+import { collapse, extend, type Listed, MAX_SELECTED, moveTo, NOTHING, only, prune, remove, type Selection, toggle } from '../lib/selection';
 import { Avatar } from './Avatar';
 import { CommitPanel } from './CommitPanel';
 import { EVERYTHING, filterLabel, type GraphFilter, GraphFilterDialog, listNames, shownRefs } from './GraphFilter';
 import { Icon } from './Icon';
+import { SelectionPanel } from './SelectionPanel';
 import { useWebsite } from './Website';
 
 const ROW = 30;
@@ -45,10 +48,15 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   const [limit, setLimit] = useState(PAGE);
   const [page, setPage] = useState<LogPage | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection>(NOTHING);
+  // Another filter or list starts over with several. One commit stays selected when it’s listed there too.
+  const startOver = useCallback(() => setSelection((before) => (before.chosen.size > 1 ? NOTHING : before)), []);
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState<SearchKind>('message');
   const [found, setFound] = useState<Found | null>(null);
+  const showingFound = useRef(false);
+  showingFound.current = found !== null;
+  const view = useRef<HTMLElement>(null);
   const newest = useRef(0);
   // Here, and not for each commit, so that moving through the list stays fast.
   const website = useWebsite(repo);
@@ -130,11 +138,23 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   );
   const matchSet = useMemo(() => (matches ? new Set(matches) : null), [matches]);
   const indexByOid = useMemo(() => new Map((commits ?? []).map((commit, index) => [commit.oid, index])), [commits]);
-  const listed = found ? (found.page?.commits ?? []) : commits;
-  const selectedCommit = listed?.some((commit) => commit.oid === selected) ? selected : null;
+  const listed = useMemo(() => (found ? (found.page?.commits ?? []) : commits), [found, commits]);
+  const listedRows = useMemo((): Listed => {
+    const oids = (listed ?? []).map((commit) => commit.oid);
+    return { oids, index: new Map(oids.map((oid, index) => [oid, index])) };
+  }, [listed]);
+  // Only what’s listed counts as selected.
+  const shown = useMemo(() => prune(selection, (oid) => listedRows.index.has(oid)), [selection, listedRows]);
+  const selectedCommit = shown.chosen.size === 1 ? [...shown.chosen][0]! : null;
+  // What the history no longer has is forgotten, so that it doesn’t come back selected.
+  useEffect(() => {
+    if (!commits || showingFound.current) return;
+    setSelection((before) => prune(before, (oid) => indexByOid.has(oid)));
+  }, [commits, indexByOid]);
 
   const find = useCallback(async (text: string, request: () => Promise<LogPage>): Promise<void> => {
     const number = ++newest.current;
+    startOver();
     const show = (result: Omit<Found, 'query'>) => {
       // An older search that ends late must not replace a newer one.
       if (number === newest.current) setFound({ query: text, ...result });
@@ -145,7 +165,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
     } catch (reason) {
       show({ page: null, error: (reason as Error).message });
     }
-  }, []);
+  }, [startOver]);
   const searchAll = useCallback(
     (searchKind: SearchKind, text: string) =>
       find(text, () => client.request('searchHistory', { kind: searchKind, query: text })),
@@ -154,7 +174,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   const showLines = useCallback(
     (lines: LineRange) => {
       setSearch('');
-      setSelected(null);
+      setSelection(NOTHING);
       const which = lines.from === lines.to ? `line ${lines.from}` : `lines ${lines.from} to ${lines.to}`;
       void find(`${which} of ${splitPath(lines.path).name}`, () => client.request('getLineHistory', { lines }));
     },
@@ -162,13 +182,14 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   );
   const closeResults = useCallback(() => {
     newest.current++;
+    if (showingFound.current) startOver();
     setFound(null);
-  }, []);
+  }, [startOver]);
   const showFile = useCallback(
     (path: string) => {
       setKind('file');
       setSearch(path);
-      setSelected(null);
+      setSelection(NOTHING);
       void searchAll('file', path);
     },
     [searchAll],
@@ -188,7 +209,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
       showLines(target.lines);
       return;
     }
-    setSelected(target.commit);
+    setSelection(only(target.commit));
     if (commits.some((commit) => commit.oid === target.commit)) closeResults();
     else void searchAll('message', target.commit);
   }, [target, commits, showFile, showLines, searchAll, closeResults]);
@@ -231,13 +252,70 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   const onRemote = useMemo(() => namesOnRemote(repo), [repo]);
   const branchOf = (ref: Ref) => branchFacts(repo, ref, { website, onRemote });
   const labelContext = (ref: Ref) => JSON.stringify(ref.kind === 'tag' ? tagContext(ref) : branchContext(branchOf(ref)));
-  useGraphMenu({ repo, commits, listed, factsOf, editableCommits: editableCommits.line, branchOf, server: website?.name ?? null });
-  const menu = {
-    commit: (commit: CommitSummary) => JSON.stringify(commitContext(factsOf(commit))),
-    // With the keyboard, the menu opens for the list, which has the focus.
-    list: (commit: CommitSummary | undefined) =>
-      JSON.stringify({ gitplexRoot: repo.root, ...(commit ? commitContext(factsOf(commit)) : {}) }),
+  const factsOfSeveral = (chosen: readonly CommitSummary[]) =>
+    commitsFacts({
+      repo,
+      commits: chosen,
+      inHead: (commit) => factsOf(commit).inHead,
+      editable: editableCommits.line,
+      position: editableCommits.at,
+      whyNot: (oid) => whyNotEditable(commits ?? [], repo.head.oid, oid, MAX_EDITABLE),
+    });
+  /** In the order of the list, which is newest first. */
+  const inOrder = (oids: Iterable<string>) =>
+    [...oids]
+      .flatMap((oid) => listedRows.index.get(oid) ?? [])
+      .sort((a, b) => a - b)
+      .map((index) => listed![index]!);
+  const several = shown.chosen.size > 1 ? factsOfSeveral(inOrder(shown.chosen)) : null;
+
+  const { start, busy, report, explain } = useOperations();
+  // Something can be started while the messages of commits are read.
+  const running = useRef(busy);
+  running.current = busy;
+  const severalTools: CommitsTools = {
+    client,
+    start,
+    report,
+    idle: () => !running.current && !document.querySelector('dialog[open]'),
+  };
+
+  useGraphMenu({
+    repo,
+    commits,
+    listed,
+    factsOf,
+    factsOfSeveral: (oids) => {
+      const chosen = inOrder(oids);
+      return chosen.length === oids.length ? factsOfSeveral(chosen) : null;
+    },
+    severalTools,
+    editableCommits: editableCommits.line,
+    branchOf,
+    server: website?.name ?? null,
+  });
+  // Made once, and not for every selected row.
+  const severalContext = several ? JSON.stringify(commitsContext(several)) : null;
+  const menu: RowMenu = {
+    commit: (commit) => (severalContext && shown.chosen.has(commit.oid) ? severalContext : JSON.stringify(commitContext(factsOf(commit)))),
+    // With the keyboard, the menu opens for the list, which has the focus. The IDs are here once, not on every row.
+    list: (active) =>
+      JSON.stringify({
+        gitplexRoot: repo.root,
+        ...(several
+          ? { gitplexCommits: several.commits.map((commit) => commit.oid), ...commitsContext(several) }
+          : active && shown.chosen.has(active.oid)
+            ? commitContext(factsOf(active))
+            : {}),
+      }),
     label: labelContext,
+  };
+  const select = (next: Selection | null) => (next ? setSelection(next) : explain(`You can select up to ${MAX_SELECTED} commits.`));
+  const takeOut = (oid: string) => {
+    const next = remove(shown, oid);
+    setSelection(next);
+    // The panel of several goes away with the button that was used.
+    if (next.chosen.size === 1) view.current?.querySelector<HTMLElement>('[role="listbox"]')?.focus();
   };
 
   const submit = (backwards: boolean) => {
@@ -246,9 +324,9 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
       return;
     }
     if (!matches || matches.length === 0) return;
-    const at = selectedCommit ? matches.indexOf(selectedCommit) : -1;
+    const at = shown.active ? matches.indexOf(shown.active) : -1;
     const step = backwards ? (at <= 0 ? matches.length - 1 : at - 1) : (at + 1) % matches.length;
-    setSelected(matches[step]!);
+    setSelection(only(matches[step]!));
   };
 
   if (error) return <p role="alert" className="empty">{error}</p>;
@@ -257,7 +335,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
     return <p className="empty">No commits yet. Make your first one from the GitPlex sidebar.</p>;
   }
   return (
-    <main className="graph-view">
+    <main className="graph-view" ref={view}>
       <div className="graph-toolbar">
         <h1>
           <Icon name="graph" />
@@ -327,6 +405,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             type="button"
             className="link"
             onClick={() => {
+              startOver();
               setDropped(null);
               setFilter(EVERYTHING);
               filterButton.current?.focus();
@@ -344,7 +423,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
           onApply={(next) => {
             setChoosing(false);
             setDropped(null);
-            setSelected(null);
+            setSelection(NOTHING);
             setFilter(next);
             filterButton.current?.focus();
           }}
@@ -365,10 +444,11 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             refs={refs}
             repo={repo}
             noted={noted}
-            selected={selectedCommit}
+            listed={listedRows}
+            selection={shown}
             matches={null}
             menu={menu}
-            onSelect={setSelected}
+            onSelect={select}
             onReachEnd={() => {}}
           />
         ) : (
@@ -381,10 +461,11 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             refs={refs}
             repo={repo}
             noted={noted}
-            selected={selectedCommit}
+            listed={listedRows}
+            selection={shown}
             matches={matchSet}
             menu={menu}
-            onSelect={setSelected}
+            onSelect={select}
             onReachEnd={() => page!.hasMore && commits.length === limit && setLimit(limit + PAGE)}
           />
         )}
@@ -400,10 +481,11 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             editable={editable && editable.length <= MAX_EDITABLE ? editable : null}
             notEditable={notEditable}
             sinceThen={sinceThen && sinceThen.length <= MAX_EDITABLE ? sinceThen : null}
-            onClose={() => setSelected(null)}
+            onClose={() => setSelection(NOTHING)}
             onFileHistory={showFile}
           />
         )}
+        {several && <SelectionPanel facts={several} tools={severalTools} onRemove={takeOut} onClose={() => setSelection(NOTHING)} />}
       </div>
     </main>
   );
@@ -455,7 +537,7 @@ function describeFound({ query: text, page, error }: Found): string {
 
 interface RowMenu {
   commit(commit: CommitSummary): string;
-  list(selected: CommitSummary | undefined): string;
+  list(active: CommitSummary | undefined): string;
   label(ref: Ref): string;
 }
 
@@ -467,6 +549,8 @@ function useGraphMenu({
   commits,
   listed,
   factsOf,
+  factsOfSeveral,
+  severalTools,
   editableCommits,
   branchOf,
   server,
@@ -476,6 +560,9 @@ function useGraphMenu({
   commits: CommitSummary[] | undefined;
   listed: CommitSummary[] | undefined;
   factsOf: (commit: CommitSummary) => CommitFacts;
+  /** Null when one of them isn’t listed. */
+  factsOfSeveral: (oids: readonly string[]) => CommitsFacts | null;
+  severalTools: CommitsTools;
   editableCommits: CommitSummary[];
   branchOf: (ref: Ref) => ReturnType<typeof branchFacts>;
   server: WebsiteInfo['name'] | null;
@@ -539,8 +626,18 @@ function useGraphMenu({
     action.run(facts, tools);
   };
 
+  const onSeveral = (chosen: ViewMenuAction, oids: readonly string[]) => {
+    const action = COMMITS_ACTIONS.find((candidate) => `commits.${candidate.id}` === chosen);
+    if (!action || (busy && !action.whileBusy)) return;
+    const facts = factsOfSeveral(oids);
+    if (!facts) return explain('Those commits aren’t shown anymore.', GONE);
+    if (!action.applies(facts)) return explain('That isn’t possible for these commits anymore.', GONE);
+    action.run(facts, severalTools);
+  };
+
   useMenu((action, target: MenuTarget) => {
-    if (action.startsWith('commit.')) void onCommit(action, target.commit);
+    if (action.startsWith('commits.')) onSeveral(action, target.commits ?? []);
+    else if (action.startsWith('commit.')) void onCommit(action, target.commit);
     else onRef(action, target.ref);
   });
 }
@@ -553,7 +650,8 @@ function CommitList({
   refs,
   repo,
   noted,
-  selected,
+  listed,
+  selection,
   matches,
   menu,
   onSelect,
@@ -567,17 +665,20 @@ function CommitList({
   refs: Map<string, Ref[]>;
   repo: RepoState;
   noted: ReadonlySet<string>;
-  selected: string | null;
+  /** The IDs of `commits` and their positions. */
+  listed: Listed;
+  selection: Selection;
   matches: Set<string> | null;
   /** What the menu of a right click is told. */
   menu: RowMenu;
-  onSelect: (oid: string) => void;
+  /** Null when the gesture would select too many. */
+  onSelect: (next: Selection | null) => void;
   onReachEnd: () => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const [windowRange, setWindowRange] = useState({ first: 0, last: 30, height: 600 });
-  const indexMap = useMemo(() => new Map(commits.map((commit, index) => [commit.oid, index])), [commits]);
-  const selectedIndex = selected ? (indexMap.get(selected) ?? -1) : -1;
+  const { active, chosen } = selection;
+  const activeIndex = active ? (listed.index.get(active) ?? -1) : -1;
 
   const updateWindow = useCallback((scrollTop: number, clientHeight: number) => {
     const height = clientHeight || 600;
@@ -599,11 +700,11 @@ function CommitList({
 
   useEffect(() => {
     const element = scroller.current!;
-    if (selectedIndex === -1) return;
-    const top = selectedIndex * ROW;
+    if (activeIndex === -1) return;
+    const top = activeIndex * ROW;
     if (top < element.scrollTop) element.scrollTop = top;
     else if (top + ROW > element.scrollTop + element.clientHeight) element.scrollTop = top + ROW - element.clientHeight;
-  }, [selectedIndex]);
+  }, [activeIndex]);
 
   const first = Math.min(commits.length, windowRange.first);
   const last = Math.min(commits.length, windowRange.last);
@@ -611,25 +712,45 @@ function CommitList({
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (commits.length === 0) return;
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (event.key === 'Escape') {
+      if (chosen.size < 2) return;
+      event.preventDefault();
+      event.stopPropagation();
+      return onSelect(collapse(selection));
+    }
+    if (event.key === ' ' && ctrl) {
+      event.preventDefault();
+      if (activeIndex !== -1) onSelect(toggle(selection, active!));
+      return;
+    }
     const pageSize = Math.max(1, Math.floor(windowRange.height / ROW) - 1);
     const moves: Record<string, number> = {
-      ArrowDown: selectedIndex + 1,
-      ArrowUp: selectedIndex - 1,
-      PageDown: selectedIndex + pageSize,
-      PageUp: selectedIndex - pageSize,
+      ArrowDown: activeIndex + 1,
+      ArrowUp: activeIndex - 1,
+      PageDown: activeIndex + pageSize,
+      PageUp: activeIndex - pageSize,
       Home: 0,
       End: commits.length - 1,
     };
     const target = moves[event.key];
     if (target === undefined) return;
     event.preventDefault();
-    onSelect(commits[Math.min(commits.length - 1, Math.max(0, target))]!.oid);
+    const oid = commits[Math.min(commits.length - 1, Math.max(0, target))]!.oid;
+    if (event.shiftKey) onSelect(extend(selection, listed, oid, ctrl));
+    else if (ctrl && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) onSelect(moveTo(selection, oid));
+    else onSelect(only(oid));
+  };
+
+  const onRowClick = (oid: string, event: ReactMouseEvent) => {
+    const ctrl = event.ctrlKey || event.metaKey;
+    onSelect(event.shiftKey ? extend(selection, listed, oid, ctrl) : ctrl ? toggle(selection, oid) : only(oid));
   };
 
   /** With the keyboard, the list has the focus, and the menu would open in the middle of it. */
   const onContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
     if (event.target !== event.currentTarget) return;
-    const row = selected && event.currentTarget.querySelector<HTMLElement>(`[id="commit-${selected}"]`);
+    const row = active && event.currentTarget.querySelector<HTMLElement>(`[id="commit-${active}"]`);
     const byMouse = event.button === 2 || event.ctrlKey;
     if (!byMouse && !row) return;
     // The empty part below the commits isn’t about any of them.
@@ -645,9 +766,10 @@ function CommitList({
       className="commit-list"
       role="listbox"
       aria-label={label}
+      aria-multiselectable="true"
       tabIndex={0}
-      data-vscode-context={menu.list(commits[selectedIndex])}
-      aria-activedescendant={selected && selectedIndex >= first && selectedIndex < last ? `commit-${selected}` : undefined}
+      data-vscode-context={menu.list(commits[activeIndex])}
+      aria-activedescendant={activeIndex >= first && activeIndex < last ? `commit-${active}` : undefined}
       onKeyDown={onKeyDown}
       onContextMenu={onContextMenu}
       onScroll={(event) => {
@@ -666,14 +788,20 @@ function CommitList({
               key={commit.oid}
               id={`commit-${commit.oid}`}
               role="option"
-              aria-selected={commit.oid === selected}
+              aria-selected={chosen.has(commit.oid)}
               aria-setsize={commits.length}
               aria-posinset={index + 1}
-              className={`commit-row${rows ? '' : ' without-graph'}${matches && !matches.has(commit.oid) ? ' dimmed' : ''}`}
+              className={`commit-row${rows ? '' : ' without-graph'}${matches && !matches.has(commit.oid) ? ' dimmed' : ''}${commit.oid === active && !chosen.has(commit.oid) ? ' active' : ''}`}
               style={{ top: index * ROW, height: ROW }}
-              onClick={() => onSelect(commit.oid)}
-              // So that it’s clear what the menu is about.
-              onContextMenu={() => onSelect(commit.oid)}
+              onClick={(event) => onRowClick(commit.oid, event)}
+              // Shift and a click selects rows, and no text.
+              onMouseDown={(event) => {
+                if (!event.shiftKey) return;
+                event.preventDefault();
+                scroller.current!.focus();
+              }}
+              // So that it’s clear what the menu is about: several selected ones, or this one alone.
+              onContextMenu={() => onSelect(chosen.size > 1 && chosen.has(commit.oid) ? moveTo(selection, commit.oid) : only(commit.oid))}
               data-vscode-context={menu.commit(commit)}
             >
               {rows && (

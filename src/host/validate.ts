@@ -28,6 +28,13 @@ const revision = z.string().min(1).max(1000).refine((value) => !value.startsWith
 export const fullRef = z.string().max(1000).regex(/^refs\/(?:heads|remotes|tags)\/(?!.*(?:\.\.|@\{))[^\x00-\x20\x7f~^:?*[\\]+$/);
 export const oid = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
+/** Several selected commits. */
+export const commitIds = z
+  .array(oid)
+  .min(2)
+  .max(200)
+  .refine((ids) => new Set(ids).size === ids.length);
+
 /** Says which content something was chosen from. */
 const contentId = z.string().regex(/^[0-9a-f]{16}$/);
 const lines = z.strictObject({
@@ -320,6 +327,7 @@ const messageSchema = z.discriminatedUnion('method', [
   ),
   request('choosePatch', empty),
   request('saveArchive', z.strictObject({ commit: oid })),
+  request('copyIds', z.strictObject({ commits: commitIds })),
   request('saveBackup', empty),
   request('testConnection', z.strictObject({ remote: revision })),
   request('openBackup', empty),

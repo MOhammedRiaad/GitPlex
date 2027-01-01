@@ -385,7 +385,8 @@ export class Controller {
       post({ kind: 'menu', action, target: click.target });
       return;
     }
-    const { commit, ref } = click.target;
+    const { commit, commits, ref } = click.target;
+    if (commits) return this.copyIds(commits, repository);
     if (!(await repository.resolve(commit ?? ref!))) {
       throw new Error(commit ? 'That commit isn’t there anymore.' : `That ${sectionOf(action)} isn’t there anymore.`);
     }
@@ -395,6 +396,14 @@ export class Controller {
       const name = ref!.replace(/^refs\/(?:heads|remotes|tags)\//, '');
       await this.editor.copyText(name, action === 'tag.copyName' ? 'Tag name copied' : 'Branch name copied');
     }
+  }
+
+  /** One per line, in the order given. */
+  private async copyIds(commits: readonly string[], repository: Repository): Promise<void> {
+    // One command for all of them, not one for each.
+    const { total } = await repository.commits(['--ignore-missing', '--no-walk=unsorted', ...commits], commits.length);
+    if (total < commits.length) throw new Error('One of these commits isn’t there anymore.');
+    await this.editor.copyText(commits.join('\n'), 'Commit IDs copied');
   }
 
   /** Opens the graph, and shows a commit or the history of a file there. */
@@ -679,6 +688,7 @@ export class Controller {
       openCompare: (versions) => done(this.editor.openCompare({ root: session().repository.root, ...versions })),
       savePatch: ({ source }) => done(this.savePatch(source, session())),
       saveArchive: ({ commit }) => done(this.saveArchive(commit, session())),
+      copyIds: ({ commits }) => done(this.copyIds(commits, session().repository)),
       saveBackup: () => done(this.saveBackup(session())),
       openBackup: () => done(this.openBackup()),
       choosePatch: () => done(this.startPatch()),

@@ -1,4 +1,4 @@
-import type { CommitSummary } from '../../../src/shared/types';
+import type { CommitSummary, RebaseItem } from '../../../src/shared/types';
 
 /**
  * The commits from `head` down to `oid`, newest first, or null when a merge is in the way. With `merges`,
@@ -85,4 +85,21 @@ export function editableLine(commits: readonly CommitSummary[], head: string | n
     next = commit.parents[0] ?? null;
   }
   return line;
+}
+
+/**
+ * The request that turns the chosen commits into one, at the place of the oldest. The others stay in their
+ * order, after it. `line` is newest first, down to the oldest chosen one.
+ */
+export function combineRequest(line: readonly CommitSummary[], chosen: ReadonlySet<string>, message: string): { base: string | null; items: RebaseItem[] } {
+  const [oldest, ...newer] = [...line].reverse();
+  const as = (action: RebaseItem['action']) => ({ oid }: CommitSummary) => ({ commit: oid, action });
+  return {
+    base: oldest!.parents[0] ?? null,
+    items: [
+      { commit: oldest!.oid, action: 'reword', message },
+      ...newer.filter(({ oid }) => chosen.has(oid)).map(as('fixup')),
+      ...newer.filter(({ oid }) => !chosen.has(oid)).map(as('pick')),
+    ],
+  };
 }

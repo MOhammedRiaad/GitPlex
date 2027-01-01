@@ -441,6 +441,31 @@
         "command": "gitplex.menu.tag.copyName",
         "title": "Copy Tag Name",
         "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commits.combine",
+        "title": "Combine Into One…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commits.revert",
+        "title": "Revert Commits…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commits.copy",
+        "title": "Copy to Current Branch…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commits.compare",
+        "title": "Compare the Two",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commits.copyIds",
+        "title": "Copy Commit IDs",
+        "category": "GitPlex"
       }
     ],
     "menus": {
@@ -583,6 +608,26 @@
         },
         {
           "command": "gitplex.menu.tag.copyName",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commits.combine",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commits.revert",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commits.copy",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commits.compare",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commits.copyIds",
           "when": "false"
         }
       ],
@@ -761,6 +806,31 @@
           "command": "gitplex.menu.tag.copyName",
           "when": "webviewId == 'gitplex.graph' && webviewSection == 'tag'",
           "group": "1_tag@3"
+        },
+        {
+          "command": "gitplex.menu.commits.combine",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commits' && gitplexCanCombine",
+          "group": "1_commits@1"
+        },
+        {
+          "command": "gitplex.menu.commits.revert",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commits' && gitplexCanRevert",
+          "group": "1_commits@2"
+        },
+        {
+          "command": "gitplex.menu.commits.copy",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commits' && gitplexCanCopy",
+          "group": "1_commits@3"
+        },
+        {
+          "command": "gitplex.menu.commits.compare",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commits' && gitplexTwo",
+          "group": "2_commits@1"
+        },
+        {
+          "command": "gitplex.menu.commits.copyIds",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commits'",
+          "group": "2_commits@2"
         }
       ],
       "view/title": [

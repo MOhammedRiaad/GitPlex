@@ -103,6 +103,25 @@ describe('a command of a menu', () => {
     expect([...graph.clicks(), ...sidebar.clicks()]).toEqual([]);
   });
 
+  it('copies the IDs of several commits, one per line, from the menu and from the button', async () => {
+    const { repo, controller, sidebar, graph, oid, commit, copyText } = await setUp();
+    const second = await repo.commitFile('b.txt', 'b\n', 'Second');
+    const several = { ...commit, webviewSection: 'commits', gitplexCommits: [second, oid] };
+    await controller.runMenu('commits.copyIds', several);
+    expect(copyText).toHaveBeenLastCalledWith(`${second}\n${oid}`, 'Commit IDs copied');
+    await controller.receive({ kind: 'request', id: 9, method: 'copyIds', params: { commits: [oid, second] } }, graph.post);
+    expect(copyText).toHaveBeenLastCalledWith(`${oid}\n${second}`, 'Commit IDs copied');
+    expect([...graph.clicks(), ...sidebar.clicks()]).toEqual([]);
+    copyText.mockClear();
+    await expect(controller.runMenu('commits.copyIds', { ...several, gitplexCommits: [oid, '1'.repeat(40)] })).rejects.toThrow(
+      'One of these commits isn’t there anymore.',
+    );
+    await expect(controller.runMenu('commits.revert', { ...several, gitplexCommits: [oid] })).rejects.toThrow('Select several commits');
+    expect(copyText).not.toHaveBeenCalled();
+    await controller.runMenu('commits.revert', several);
+    expect(graph.clicks()).toEqual([{ kind: 'menu', action: 'commits.revert', target: { commits: [second, oid] } }]);
+  });
+
   it('copies nothing for what isn’t there', async () => {
     const { controller, commit, branch, copyText } = await setUp();
     const gone = { ...commit, gitplexCommit: '1'.repeat(40) };

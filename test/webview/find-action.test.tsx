@@ -191,7 +191,13 @@ async function graphLabels(mode: 'beginner' | 'expert', oid: string, inHead: boo
   const user = show(<App view="graph" />, host);
   await user.click(await screen.findByRole('option', { name: new RegExp(commits.find((item) => item.oid === oid)!.subject) }));
   await screen.findByText('More actions');
-  return labels();
+  const one = labels();
+  // With several selected, the panel has its own buttons.
+  await user.keyboard('{Control>}');
+  await user.click(screen.getByRole('option', { name: new RegExp(commits.find((item) => item.oid !== oid)!.subject) }));
+  await user.keyboard('{/Control}');
+  await screen.findByRole('complementary', { name: 'Selected commits' });
+  return [...one, ...labels()];
 }
 
 const sidebarState: Partial<RepoState> = {

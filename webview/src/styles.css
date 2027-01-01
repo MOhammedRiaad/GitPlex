@@ -2258,6 +2258,12 @@ body[data-view='graph'] #root {
   background: var(--vscode-focusBorder);
 }
 
+/* Where the keyboard is, when that row isn’t selected. */
+.commit-row.active {
+  outline: 1px dashed var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
 .commit-subject {
   display: flex;
   align-items: center;

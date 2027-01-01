@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { MenuAction, MenuSection, MenuTarget } from '../shared/menu';
-import { fullRef, oid } from './validate';
+import { commitIds, fullRef, oid } from './validate';
 
 /**
  * A command of a menu gets what VS Code read from the page, and anyone can run it with anything else. Only
@@ -20,12 +20,14 @@ const ARGUMENTS = {
     gitplexRef: fullRef.refine((value) => !value.startsWith('refs/tags/')),
   }),
   tag: z.object({ ...common, webview: graph, webviewSection: z.literal('tag'), gitplexRef: fullRef.refine((value) => value.startsWith('refs/tags/')) }),
+  commits: z.object({ ...common, webview: graph, webviewSection: z.literal('commits'), gitplexCommits: commitIds }),
 };
 
 export const MENU_HINTS: Record<MenuSection, string> = {
   commit: 'Right-click a commit in the graph for this.',
   branch: 'Right-click a branch for this.',
   tag: 'Right-click a tag in the graph for this.',
+  commits: 'Select several commits in the graph and right-click one of them for this.',
 };
 
 export const sectionOf = (action: MenuAction) => action.slice(0, action.indexOf('.')) as MenuSection;
@@ -43,6 +45,7 @@ export function parseMenuArgument(action: MenuAction, argument: unknown): MenuCl
   return {
     view: data.webview,
     root: data.gitplexRoot,
-    target: 'gitplexCommit' in data ? { commit: data.gitplexCommit } : { ref: data.gitplexRef },
+    target:
+      'gitplexCommit' in data ? { commit: data.gitplexCommit } : 'gitplexCommits' in data ? { commits: data.gitplexCommits } : { ref: data.gitplexRef },
   };
 }
