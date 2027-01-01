@@ -107,7 +107,7 @@ export function RebaseEditor({
     const { current } = latest;
     const added = keepAll(older);
     if (items.length + older.length === commits.length) setReveal(older[0]!.oid);
-    setAnnouncement(`${plural(older.length, 'older commit')} added at the bottom.`);
+    setAnnouncement(`${plural(older.length, 'older commit')} added at the bottom. ${items.length + older.length} are shown.`);
     onChange({ ...current, base: added.base, items: [...added.items, ...current.items] }, true);
   };
 

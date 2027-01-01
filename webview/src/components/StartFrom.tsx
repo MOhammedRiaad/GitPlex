@@ -32,7 +32,7 @@ export function StartFrom({ value, opened, repo, onChange }: Props) {
       <VersionSelect
         label="Start from"
         value={chosen}
-        also={opened}
+        also={[opened, current]}
         describedBy={hint}
         refs={repo.refs}
         onChange={(version) => onChange(version === current ? undefined : version)}

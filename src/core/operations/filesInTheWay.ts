@@ -8,6 +8,7 @@ import { mapLimit } from '../git/safePath';
 import type { PlanContext } from './context';
 import { namedPaths } from './planKept';
 import { fingerprint, type Planned, refuse } from './planning';
+import { firstInstruction, keepSameMessages } from './rebaseRange';
 
 /**
  * Git never replaces new files without asking, but it does replace files it was told to ignore, such as
@@ -117,8 +118,12 @@ async function passedPaths(repo: Repository, head: string, request: OperationReq
     names((await repo.read(['log', '-z', '--format=', '--name-only', '--no-renames', '-m', ...revisions, '--'])).stdout.replaceAll('\n', ''));
   const from = (parent: string | undefined) => (parent ? [head, `^${parent}`] : [head]);
   switch (request.type) {
-    case 'rebase':
-      return range.length > 0 ? changedSince(...from(request.base ?? undefined)) : [];
+    case 'rebase': {
+      // Git goes back no further than it has to.
+      const first = firstInstruction(keepSameMessages(request.items, context.sameMessages), range);
+      if (range.length === 0 || first === -1) return [];
+      return changedSince(...from(first > 0 ? range[first - 1]!.oid : (request.base ?? undefined)));
+    }
     case 'changeAuthor':
       return target?.inHead && target.oid !== head ? changedSince(...from(target.parents[0])) : [];
     case 'splitCommit':

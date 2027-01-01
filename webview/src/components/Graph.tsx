@@ -259,7 +259,8 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
       inHead: (commit) => factsOf(commit).inHead,
       editable: editableCommits.line,
       position: editableCommits.at,
-      whyNot: (oid) => whyNotEditable(commits ?? [], repo.head.oid, oid, MAX_EDITABLE),
+      // One that isn’t in the branch has another reason.
+      whyNot: (oid) => (headHistory?.has(oid) ? whyNotEditable(commits ?? [], repo.head.oid, oid, MAX_EDITABLE) : null),
     });
   /** In the order of the list, which is newest first. */
   const inOrder = (oids: Iterable<string>) =>
@@ -589,7 +590,7 @@ function useGraphMenu({
       server,
     };
     const refuse = () => {
-      const why = commits && whyNotEditable(commits, repo.head.oid, commit.oid, MAX_EDITABLE);
+      const why = commits && data.inHead && whyNotEditable(commits, repo.head.oid, commit.oid, MAX_EDITABLE);
       if (['changeMessage', 'edit', 'split'].includes(action.id) && !data.editable && why) return explain(NOT_EDITABLE[why]);
       if (action.id === 'split' && data.files === 0) return explain('This commit changes no files, so there’s nothing to split.');
       explain('That isn’t possible for this commit anymore.', GONE);
@@ -738,7 +739,7 @@ function CommitList({
     event.preventDefault();
     const oid = commits[Math.min(commits.length - 1, Math.max(0, target))]!.oid;
     if (event.shiftKey) onSelect(extend(selection, listed, oid, ctrl));
-    else if (ctrl && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) onSelect(moveTo(selection, oid));
+    else if (ctrl) onSelect(moveTo(selection, oid));
     else onSelect(only(oid));
   };
 

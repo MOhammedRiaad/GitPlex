@@ -98,6 +98,18 @@ describe('where a new branch starts', () => {
     expect(host.executed()).toEqual([{ type: 'createBranch', name: 'topic', checkout: true, startPoint: OID('e') }]);
   });
 
+  it.each([
+    ['the sidebar', undefined],
+    ['another commit in the graph', OID('f')],
+  ])('can go back to what’s checked out without a branch, when opened from %s', async (_name, startPoint) => {
+    const head = { ...repoState().head, branch: null, oid: OID('e') };
+    const { host, user, select, create } = await setup(startPoint ? { startPoint } : {}, {}, repoState({ refs, head }));
+    await user.selectOptions(select, 'feature');
+    await user.selectOptions(select, 'eeeeeee');
+    await create();
+    expect(host.executed()).toEqual([{ type: 'createBranch', name: 'topic', checkout: true }]);
+  });
+
   it('never shows the commit of an earlier choice, even when its answer comes last', async () => {
     let answerSlow = () => {};
     const { user, select } = await setup({}, {

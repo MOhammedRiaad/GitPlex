@@ -80,15 +80,16 @@ describe('the menus in package.json', () => {
 });
 
 describe('the argument of a command', () => {
-  const commitClick = { webview: 'gitplex.graph', webviewSection: 'commit', gitplexCommit: OID('a') };
-  const branchClick = { webview: 'gitplex.sidebar', webviewSection: 'branch', gitplexRef: 'refs/heads/main' };
-  const tagClick = { webview: 'gitplex.graph', webviewSection: 'tag', gitplexRef: 'refs/tags/v1' };
+  const gitplexRoot = '/project';
+  const commitClick = { gitplexRoot, webview: 'gitplex.graph', webviewSection: 'commit', gitplexCommit: OID('a') };
+  const branchClick = { gitplexRoot, webview: 'gitplex.sidebar', webviewSection: 'branch', gitplexRef: 'refs/heads/main' };
+  const tagClick = { gitplexRoot, webview: 'gitplex.graph', webviewSection: 'tag', gitplexRef: 'refs/tags/v1' };
 
   it('is read, and anything more is left behind', () => {
-    const more = { gitplexRoot: '/project', preventDefaultContextMenuItems: true, gitplexHead: false, command: 'rm', extra: { deep: 1 } };
+    const more = { preventDefaultContextMenuItems: true, gitplexHead: false, command: 'rm', extra: { deep: 1 } };
     expect(parseMenuArgument('commit.revert', { ...commitClick, ...more })).toEqual({ view: 'gitplex.graph', root: '/project', target: { commit: OID('a') } });
-    expect(parseMenuArgument('branch.delete', branchClick)).toEqual({ view: 'gitplex.sidebar', root: undefined, target: { ref: 'refs/heads/main' } });
-    expect(parseMenuArgument('tag.delete', { ...tagClick, gitplexCommit: OID('b') })).toEqual({ view: 'gitplex.graph', root: undefined, target: { ref: 'refs/tags/v1' } });
+    expect(parseMenuArgument('branch.delete', branchClick)).toEqual({ view: 'gitplex.sidebar', root: '/project', target: { ref: 'refs/heads/main' } });
+    expect(parseMenuArgument('tag.delete', { ...tagClick, gitplexCommit: OID('b') })).toEqual({ view: 'gitplex.graph', root: '/project', target: { ref: 'refs/tags/v1' } });
     expect(parseMenuArgument('commit.copyId', { ...commitClick, gitplexCommit: 'b'.repeat(64) })).not.toBeNull();
   });
 
@@ -109,6 +110,7 @@ describe('the argument of a command', () => {
     ['a number', 'commit.revert', { ...commitClick, gitplexCommit: 12 }],
     ['a short ID', 'commit.revert', { ...commitClick, gitplexCommit: 'abc1234' }],
     ['an option for a commit', 'commit.revert', { ...commitClick, gitplexCommit: '--all' }],
+    ['no repository', 'commit.revert', { ...commitClick, gitplexRoot: undefined }],
     ['a root that isn’t text', 'commit.revert', { ...commitClick, gitplexRoot: 1 }],
     ['a name without refs/', 'branch.delete', { ...branchClick, gitplexRef: 'main' }],
     ['an option for a branch', 'branch.delete', { ...branchClick, gitplexRef: '-D' }],
@@ -122,13 +124,13 @@ describe('the argument of a command', () => {
   });
 
   const ids = (count: number) => Array.from({ length: count }, (_, i) => i.toString(16).padStart(40, '0'));
-  const severalClick = { webview: 'gitplex.graph', webviewSection: 'commits', gitplexCommits: ids(2) };
+  const severalClick = { gitplexRoot, webview: 'gitplex.graph', webviewSection: 'commits', gitplexCommits: ids(2) };
 
   it.each([2, 200])('takes %i commits, and leaves the rest behind', (count) => {
     const more = { gitplexCommit: OID('a'), gitplexCanRevert: true };
     expect(parseMenuArgument('commits.revert', { ...severalClick, ...more, gitplexCommits: ids(count) })).toEqual({
       view: 'gitplex.graph',
-      root: undefined,
+      root: '/project',
       target: { commits: ids(count) },
     });
   });

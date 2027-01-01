@@ -58,7 +58,7 @@ describe('turning 1 2 3 into 1 3 2', () => {
     expect(await subjects(test)).toEqual(['Initial commit', 'One', 'Three', 'Two']);
   });
 
-  it.each([1, 2])('can remove the latest %i, where Git has nothing else to do', async (count) => {
+  it.each([1, 2, 3])('can remove the latest %i, where Git has nothing else to do', async (count) => {
     const test = await TestRepo.create();
     await three(test);
     const request = await swapTop(test, 4);
@@ -66,6 +66,22 @@ describe('turning 1 2 3 into 1 3 2', () => {
     const kept = inOrder.slice(0, -count);
     await roundTrip(test, { ...request, items: inOrder.map((commit, index) => ({ commit, action: index < kept.length ? 'pick' : 'drop' })) });
     expect((await test.git('rev-list', '--reverse', 'HEAD')).split('\n')).toEqual(kept);
+  });
+
+  it('doesn’t mind an ignored file that only unchanged commits have', async () => {
+    const test = await TestRepo.create();
+    await test.commitFile('secret.env', 'old\n');
+    await test.git('rm', '--quiet', 'secret.env');
+    await test.commitFile('.gitignore', 'secret.env\n');
+    await test.write('secret.env', 'mine\n');
+    await three(test);
+    const request = await swapTop(test, 6);
+    expect(request.base).toBeNull();
+    // Changing the commit that has the file would go through it.
+    const reword: Rebase = { ...request, items: request.items.map((item, index) => (index === 1 ? { ...item, action: 'reword', message: 'Other' } : item)) };
+    expect(await test.plan(reword)).toMatchObject({ ok: false, problem: expect.stringContaining('older commits have that file') });
+    await roundTrip(test, request);
+    expect(await test.read('secret.env')).toBe('mine\n');
   });
 
   it('takes staged, unstaged and new files along, and undo puts them back as they were', async () => {

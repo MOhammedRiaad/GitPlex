@@ -17,7 +17,7 @@ import {
   outsideFlag,
   withPaths,
 } from './planning';
-import { firstRewritten, keepSameMessages } from './rebaseRange';
+import { firstInstruction, firstRewritten, keepSameMessages } from './rebaseRange';
 import { readStack, toRun, toShow, withBranches } from './stacked';
 
 type Request<T extends OperationRequest['type']> = Extract<OperationRequest, { type: T }>;
@@ -101,8 +101,7 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
   ].filter((effect): effect is string => effect !== false);
   const removed = items.filter((item) => item.action === 'drop').map((item) => commits.get(item.commit)!);
   const stack = readStack(context, new Set(range.slice(rewrittenFrom).map((commit) => commit.oid)), request.along);
-  // Older ones stay as they are, so Git doesn’t need to hear about them. It does need one to keep, or it finds nothing to do.
-  const from = rewrittenFrom > 0 && items.slice(rewrittenFrom).every((item) => item.action === 'drop') ? rewrittenFrom - 1 : rewrittenFrom;
+  const from = firstInstruction(items, range);
   const base = from > 0 ? range[from - 1]!.oid : request.base;
   const lines = withBranches(
     items.slice(from).map(({ action, commit }) => ({

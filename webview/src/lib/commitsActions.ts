@@ -67,7 +67,7 @@ export function commitsFacts({ repo, commits, inHead, editable, position, whyNot
       reasons.push(
         why
           ? `Combining ${named(stuck)} isn’t possible. ${NOT_EDITABLE[why]}`
-          : 'GitPlex can’t tell from here whether these can be combined. Select them in the graph for that.',
+          : 'GitPlex can’t tell from here whether these can be combined. Select them in the full graph for that.',
       );
     }
   }
@@ -107,13 +107,15 @@ export const COMMITS_ACTIONS: readonly CommitsAction[] = [
     label: () => 'Combine into one',
     applies: ({ combine }) => combine !== null,
     run: ({ commits, combine, line }, { client, start, report, idle }) => {
-      const oldest = commits.at(-1)!;
-      void readMessages(client, combine === 'latest' ? [oldest] : [...commits].reverse()).then(([first, ...newer]) => {
+      // In the order of the history. Search results are listed by date, which can be another order.
+      const chosen = new Set(commits.map(({ oid }) => oid));
+      const ordered = line.filter(({ oid }) => chosen.has(oid));
+      const oldest = ordered.at(-1)!;
+      void readMessages(client, combine === 'latest' ? [oldest] : ordered.reverse()).then(([first, ...newer]) => {
         if (!idle()) return;
         if (combine === 'latest') {
           void start({ type: 'combineCommits', commit: oldest.oid, message: combinedMessage(first!, line) });
         } else {
-          const chosen = new Set(commits.map(({ oid }) => oid));
           void start({ type: 'rebase', ...combineRequest(line, chosen, joinMessages(first!, newer)) }, { commits: line });
         }
       }, report);

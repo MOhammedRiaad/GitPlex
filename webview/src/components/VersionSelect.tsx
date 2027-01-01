@@ -12,16 +12,16 @@ interface Props {
   label: string;
   value: string;
   refs: Ref[];
-  /** Another version to list, such as the commit a form was opened for. */
-  also?: string | undefined;
+  /** Other versions to list, such as the commit a form was opened for. */
+  also?: readonly (string | null | undefined)[];
   describedBy?: string;
   onChange: (value: string) => void;
 }
 
 /** Chooses a branch or tag. A commit that has no name stays in the list as long as it’s chosen. */
-export function VersionSelect({ label, value, refs, also, describedBy, onChange }: Props) {
+export function VersionSelect({ label, value, refs, also = [], describedBy, onChange }: Props) {
   const id = useId();
-  const unnamed = [...new Set([value, also ?? value])].filter((version) => !refs.some((ref) => ref.fullName === version));
+  const unnamed = [...new Set([value, ...also])].filter((version) => typeof version === 'string').filter((version) => !refs.some((ref) => ref.fullName === version));
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>

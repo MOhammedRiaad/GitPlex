@@ -184,12 +184,14 @@ describe('older commits', () => {
     expect(dialog.getByRole('textbox')).toHaveValue('Typed');
     expect(dialog.getByRole('button', { name: 'Show 5 older commits' })).toBe(more);
     expect(more).toHaveFocus();
+    // With the total, because a screen reader says nothing when the same words come again.
+    expect(dialog.getByText('20 older commits added at the bottom. 40 are shown.')).toBeInTheDocument();
     await user.click(more);
     expect(order()).toHaveLength(45);
     expect(more).not.toBeInTheDocument();
     // The focus goes on to the first of those that came.
     expect(dialog.getByRole('combobox', { name: 'What to do with Commit 5' })).toHaveFocus();
-    expect(dialog.getByText('5 older commits added at the bottom.')).toBeInTheDocument();
+    expect(dialog.getByText('5 older commits added at the bottom. 45 are shown.')).toBeInTheDocument();
     expect(dialog.getByText('These are the latest 45. Older ones can’t be edited here.')).toBeInTheDocument();
 
     const operation = await submit();

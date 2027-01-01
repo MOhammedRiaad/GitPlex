@@ -4,7 +4,7 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseMenuArgument } from '../../src/host/menu';
 import type { MenuAction, ViewMenuAction } from '../../src/shared/menu';
-import type { CommitSummary, Ref, RepoState } from '../../src/shared/types';
+import type { CommitSummary, OperationRequest, Ref, RepoState } from '../../src/shared/types';
 import { App } from '../../webview/src/App';
 import { menuFor } from '../helpers/menu';
 import { commit, local, OID, repoState, tag } from '../helpers/state';
@@ -167,6 +167,21 @@ describe('selecting with the keyboard', () => {
     // Escape goes to where the keyboard is.
     await user.keyboard('{Control>}{ArrowDown}{/Control}{Control>} {/Control}{Control>}{ArrowDown}{/Control}{Escape}');
     expect(selected()).toEqual(['Four']);
+  });
+
+  it.each([
+    ['End', 'Five'],
+    ['PageDown', 'Five'],
+    ['Home', 'One'],
+    ['PageUp', 'One'],
+  ])('keeps the selection when Ctrl+%s moves far', async (key, subject) => {
+    const { user } = await open();
+    await select(user, 'Two', 'Three');
+    await user.keyboard(`{Control>}{${key}}{/Control}`);
+    expect(selected()).toEqual(['Two', 'Three']);
+    expect(activeRow()).toBe(subject);
+    await user.keyboard('{Control>} {/Control}');
+    expect(selected()).toHaveLength(3);
   });
 
   it('leaves Ctrl+A alone', async () => {
@@ -497,7 +512,7 @@ describe('what is done with several commits', () => {
     ['commits.copy', [OID('1'), OID('2')], 'That isn’t possible for these commits anymore.'],
   ])('says why %s doesn’t work anymore', async (action, list, message) => {
     const { host } = await open();
-    send(host, action, { webview: 'gitplex.graph', webviewSection: 'commits', gitplexCommits: list });
+    send(host, action, { gitplexRoot: '/project', webview: 'gitplex.graph', webviewSection: 'commits', gitplexCommits: list });
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(host.sent('plan')).toEqual([]);
   });
@@ -634,6 +649,47 @@ describe('a selection and what changes around it', () => {
     expect(host.sent('plan')).toEqual([]);
   });
 
+  it.each<[string, string[], OperationRequest]>([
+    ['all since one', ['One', 'Three', 'Two'], { type: 'combineCommits', commit: OID('3'), message: 'Three\n\nAbout Three.\n\n- Two\n- One' }],
+    ['some', ['Three', 'One'], {
+      type: 'rebase',
+      base: OID('4'),
+      items: [
+        { commit: OID('3'), action: 'reword', message: 'Three\n\nAbout Three.\n\n- One\n  About One.' },
+        { commit: OID('1'), action: 'fixup' },
+        { commit: OID('2'), action: 'pick' },
+      ],
+    }],
+  ])('combines %s in the order of the history, whatever the order of the search results', async (_name, subjects, operation) => {
+    // By date, which isn’t the order of the history after commits were moved.
+    const found = subjects.map((subject) => commits.find((one) => one.subject === subject)!);
+    const { host, user } = await open({ handlers: { searchHistory: () => ({ commits: found, hasMore: false }) } });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Search in' }), 'Text in files');
+    await user.type(screen.getByLabelText('Find commits'), 'x{Enter}');
+    await screen.findByRole('listbox', { name: 'Commits found' });
+    await select(user, ...subjects);
+    await user.click(within(panel()).getByRole('button', { name: 'Combine into one' }));
+    await settle(host);
+    expect(host.sent('plan')[0]!.operation).toEqual(operation);
+  });
+
+  it('doesn’t blame a merge for a commit of another branch, with only the main line shown', async () => {
+    const list = [
+      one('1', 'One', '2'),
+      commit({ oid: OID('2'), parents: [OID('3'), OID('8')], subject: 'Merge' }),
+      one('9', 'Side', '3'),
+      one('3', 'Three', null),
+    ];
+    const { user } = await open({ mode: 'expert', list: () => list });
+    await user.click(screen.getByRole('button', { name: 'Branches: all' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await user.click(dialog.getByRole('checkbox', { name: /main line/i }));
+    await user.click(dialog.getByRole('button', { name: 'Show' }));
+    await waitFor(() => expect(row('Side')).toBeInTheDocument());
+    await select(user, 'One', 'Side');
+    expect(hints().join(' ')).not.toContain('there’s a merge after it');
+  });
+
   it('offers revert and copy when it isn’t known whether the branch has them', async () => {
     const found = [commit({ oid: OID('d'), subject: 'Older' }), commit({ oid: OID('e'), subject: 'Long ago' })];
     const { user } = await open({ handlers: { searchHistory: () => ({ commits: found, hasMore: false }) } });
@@ -642,7 +698,7 @@ describe('a selection and what changes around it', () => {
     await waitFor(() => expect(screen.getByText('Long ago')).toBeInTheDocument());
     await select(user, 'Older', 'Long ago');
     expect(buttons()).toEqual(['Revert these commits', 'Copy to main', 'Compare the two', 'Copy their IDs']);
-    expect(hints()).toEqual(['GitPlex can’t tell from here whether these can be combined. Select them in the graph for that.']);
+    expect(hints()).toEqual(['GitPlex can’t tell from here whether these can be combined. Select them in the full graph for that.']);
   });
 
   it('keeps one selected commit when the search for more is closed, as before', async () => {

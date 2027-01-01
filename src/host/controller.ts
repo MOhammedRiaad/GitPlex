@@ -378,7 +378,7 @@ export class Controller {
     if (!post) return;
     const { repository } = this.sessionFor(post);
     // A branch named main is in most projects, so it mustn’t be taken for the one in another.
-    if (click.root !== undefined && click.root !== repository.root) {
+    if (click.root !== repository.root) {
       throw new Error('Another repository was opened in the meantime. Right-click again.');
     }
     if (!isCopy(action)) {

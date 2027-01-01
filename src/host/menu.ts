@@ -8,8 +8,8 @@ import { commitIds, fullRef, oid } from './validate';
  */
 
 const graph = z.literal('gitplex.graph');
-/** Which repository the view showed. */
-const common = { gitplexRoot: z.string().max(10_000).optional() };
+/** Which repository the view showed. Always needed, so that nothing happens in another one. */
+const common = { gitplexRoot: z.string().max(10_000) };
 
 const ARGUMENTS = {
   commit: z.object({ ...common, webview: graph, webviewSection: z.literal('commit'), gitplexCommit: oid }),

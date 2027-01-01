@@ -13,3 +13,12 @@ export function firstRewritten(items: readonly RebaseItem[], original: readonly 
   const next = items.slice(changed).find((item) => item.action !== 'drop');
   return next?.action === 'squash' || next?.action === 'fixup' ? changed - 1 : changed;
 }
+
+/**
+ * The position of the oldest commit that Git hears about, or -1 when nothing changes. Older ones stay as they
+ * are. Git does need one to keep, or it finds nothing to do.
+ */
+export function firstInstruction(items: readonly RebaseItem[], original: readonly { oid: string }[]): number {
+  const first = firstRewritten(items, original);
+  return first > 0 && items.slice(first).every((item) => item.action === 'drop') ? first - 1 : first;
+}

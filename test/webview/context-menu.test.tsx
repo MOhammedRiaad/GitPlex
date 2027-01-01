@@ -234,16 +234,29 @@ describe('the menu of a commit', () => {
     ['commit.tag', OID('9'), 'That commit isn’t shown anymore.'],
   ])('says why %s doesn’t work anymore', async (action, oid, message) => {
     const { host } = await open('graph');
-    send(host, action, { webview: 'gitplex.graph', webviewSection: 'commit', gitplexCommit: oid });
+    send(host, action, { gitplexRoot: '/project', webview: 'gitplex.graph', webviewSection: 'commit', gitplexCommit: oid });
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(done(host)).toEqual([]);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('doesn’t blame a merge when the commit isn’t in the branch anymore', async () => {
+    const list = [
+      commit({ oid: OID('a'), parents: [OID('b'), OID('c')], subject: 'Merge' }),
+      commit({ oid: OID('d'), parents: [OID('b')], subject: 'Elsewhere' }),
+      commit({ oid: OID('b'), parents: [OID('c')], subject: 'Middle' }),
+      commit({ oid: OID('c'), parents: [], subject: 'Oldest' }),
+    ];
+    const { host } = await open('graph', { list });
+    send(host, 'commit.edit', { gitplexRoot: '/project', webview: 'gitplex.graph', webviewSection: 'commit', gitplexCommit: OID('d') });
+    expect(await screen.findByText('That isn’t possible for this commit anymore.')).toBeInTheDocument();
+    expect(screen.queryByText(/there’s a merge after it/)).not.toBeInTheDocument();
+  });
+
   it('says why a commit can’t be edited anymore', async () => {
     const list = [commit({ oid: OID('a'), parents: [OID('b'), OID('c')], subject: 'Merge' }), ...commits.slice(2)];
     const { host } = await open('graph', { list });
-    send(host, 'commit.edit', { webview: 'gitplex.graph', webviewSection: 'commit', gitplexCommit: OID('b') });
+    send(host, 'commit.edit', { gitplexRoot: '/project', webview: 'gitplex.graph', webviewSection: 'commit', gitplexCommit: OID('b') });
     expect(await screen.findByText('This commit can’t be edited, because there’s a merge after it.')).toBeInTheDocument();
   });
 
@@ -393,7 +406,7 @@ describe('the labels in the graph', () => {
     ['branch.delete', 'refs/heads/main', 'That isn’t possible for this branch anymore.'],
   ])('says why %s of %s doesn’t work', async (action, ref, message) => {
     const { host } = await open('graph');
-    send(host, action, { webview: 'gitplex.graph', webviewSection: action.split('.')[0], gitplexRef: ref });
+    send(host, action, { gitplexRoot: '/project', webview: 'gitplex.graph', webviewSection: action.split('.')[0], gitplexRef: ref });
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(done(host)).toEqual([]);
   });
