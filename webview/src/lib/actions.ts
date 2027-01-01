@@ -153,9 +153,9 @@ export const ACTIONS: readonly Action[] = [
   {
     id: 'createBranch',
     title: 'Create a new branch',
-    sentence: 'Starts a separate line of work, without touching the others.',
+    sentence: 'Starts a separate line of work from any branch, without touching the others.',
     icon: 'branch',
-    words: 'git branch checkout -b switch -c new feature topic',
+    words: 'git branch checkout -b switch -c new feature topic base start from main',
     group: 'daily',
     unavailable: needsCommit,
     choose: () => start({ type: 'createBranch', name: '', checkout: true }),

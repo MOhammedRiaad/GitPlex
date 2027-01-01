@@ -166,7 +166,7 @@ describe('commit details', () => {
       { type: 'trackBranch', remoteBranch: 'origin/search' },
     ]);
     await user.click(panel.getByRole('button', { name: 'New branch here' }));
-    expect(await screen.findByText('Starts from ccccccc')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Start from')).toHaveDisplayValue('ccccccc');
   });
 
   it('show an error when the commit can’t be read', async () => {

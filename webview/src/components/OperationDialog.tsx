@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import type { KeepChanges, MergeStrategy, OperationPlan, OperationRequest } from '../../../src/shared/types';
+import type { KeepChanges, MergeStrategy, OperationPlan, OperationRequest, RepoState } from '../../../src/shared/types';
 import { patchLines, timeAgo, versionName } from '../lib/format';
 import { asCopied } from '../../../src/shared/visible';
 import { notesText } from '../../../src/shared/releaseNotes';
@@ -13,6 +13,7 @@ import { Icon, type IconName } from './Icon';
 import { useLongList } from './LongList';
 import { RebaseEditor } from './RebaseEditor';
 import { SplitForm } from './SplitForm';
+import { startCommit, StartFrom } from './StartFrom';
 
 interface Props {
   operation: OperationRequest;
@@ -22,6 +23,8 @@ interface Props {
   plan: OperationPlan | null;
   /** What the form lists to choose from. */
   lists: FormLists;
+  /** As it is now, also when that changed since the dialog opened. */
+  repo: RepoState;
   outdated: boolean;
   expert: boolean;
   busy: boolean;
@@ -176,7 +179,7 @@ const ICONS: Record<OperationRequest['type'], IconName> = {
 };
 
 /** Shows what an action will do, lets the user adjust it, and asks for a yes. */
-export function OperationDialog({ operation: initial, form, plan, lists, outdated, expert, busy, onConfirm, onCancel }: Props) {
+export function OperationDialog({ operation: initial, form, plan, lists, repo, outdated, expert, busy, onConfirm, onCancel }: Props) {
   const client = useClient();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -202,6 +205,9 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
   useEffect(() => {
     if (plan) setPlanning({ status: 'planned', plan });
   }, [plan]);
+
+  // The start of a new branch can move or go away while the form is open.
+  const startsAt = operation.type === 'createBranch' ? startCommit(repo, operation.startPoint) : null;
 
   useEffect(() => {
     if (operation === initial && plan) return;
@@ -229,7 +235,7 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
     };
     // The plan prop only matters when the dialog opens. Later ones arrive through the effect above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, operation, initial]);
+  }, [client, operation, initial, startsAt]);
 
   useEffect(() => {
     if (planning.status === 'planned') setStacked(planning.plan.stacked ?? []);
@@ -257,7 +263,24 @@ export function OperationDialog({ operation: initial, form, plan, lists, outdate
     ) : operation.type === 'rebase' ? (
       <RebaseEditor operation={operation} commits={lists.commits ?? []} onChange={change} />
     ) : form ? (
-      renderFields(operation, expert, lists, change)
+      renderFields(
+        operation,
+        expert,
+        lists,
+        change,
+        operation.type === 'createBranch' && (
+          <StartFrom
+            value={operation.startPoint}
+            opened={initial.type === 'createBranch' ? initial.startPoint : undefined}
+            repo={repo}
+            onChange={(startPoint) => {
+              const { name, checkout } = operation;
+              // Without a name there’s nothing to complain about yet.
+              change({ type: 'createBranch', name, checkout, ...(startPoint ? { startPoint } : {}) }, name === '');
+            }}
+          />
+        ),
+      )
     ) : null;
   // A form with only a checkbox has nothing to type, so Enter can confirm it.
   const onlyCheckbox = ['applyStash', 'getFullHistory', 'spreadChanges'].includes(operation.type) || (initial.type === 'removeFromHistory' && initial.path !== '');
@@ -543,17 +566,14 @@ function renderFields(
   expert: boolean,
   { files = [], commits = [], more = 0, upstreams = [], remotes = [], branches = [] }: FormLists,
   change: (operation: OperationRequest, silent?: boolean) => void,
+  startFrom: ReactNode,
 ): ReactNode {
   switch (operation.type) {
     case 'createBranch':
       return (
         <>
           <TextField label="Branch name" value={operation.name} onChange={(name) => change({ ...operation, name })} />
-          {operation.startPoint && (
-            <p className="hint">
-              Starts from {/^[0-9a-f]{40,}$/.test(operation.startPoint) ? operation.startPoint.slice(0, 7) : operation.startPoint}
-            </p>
-          )}
+          {startFrom}
           <Checkbox
             label="Switch to the new branch"
             checked={operation.checkout}

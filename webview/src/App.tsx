@@ -60,7 +60,7 @@ function View({ view, target = null, state }: { view: ViewKind; target?: Target 
   // The key starts over when another repository is chosen, so nothing carries across.
   return (
     <ErrorBoundary>
-      <OperationsProvider key={repo.root} expert={mode === 'expert'}>
+      <OperationsProvider key={repo.root} repo={repo} expert={mode === 'expert'}>
         {view === 'conflict' && target ? (
           <ConflictEditor repo={repo} target={target as ConflictTarget} />
         ) : view === 'compare' && target ? (

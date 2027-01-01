@@ -8,14 +8,29 @@ const GROUPS: readonly (readonly [Ref['kind'], string])[] = [
   ['tag', 'Tags'],
 ];
 
+interface Props {
+  label: string;
+  value: string;
+  refs: Ref[];
+  /** Another version to list, such as the commit a form was opened for. */
+  also?: string | undefined;
+  describedBy?: string;
+  onChange: (value: string) => void;
+}
+
 /** Chooses a branch or tag. A commit that has no name stays in the list as long as it’s chosen. */
-export function VersionSelect({ label, value, refs, onChange }: { label: string; value: string; refs: Ref[]; onChange: (value: string) => void }) {
+export function VersionSelect({ label, value, refs, also, describedBy, onChange }: Props) {
   const id = useId();
+  const unnamed = [...new Set([value, also ?? value])].filter((version) => !refs.some((ref) => ref.fullName === version));
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <select id={id} value={value} onChange={(event) => onChange(event.target.value)}>
-        {!refs.some((ref) => ref.fullName === value) && <option value={value}>{versionName(value)}</option>}
+      <select id={id} value={value} aria-describedby={describedBy} onChange={(event) => onChange(event.target.value)}>
+        {unnamed.map((version) => (
+          <option key={version} value={version}>
+            {versionName(version)}
+          </option>
+        ))}
         {GROUPS.map(([kind, title]) => {
           const group = refs.filter((ref) => ref.kind === kind);
           return (

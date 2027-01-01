@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { formatCommand } from '../../shared/quote';
 import type { FileChange, OperationPlan, PlanStep, Ref, RepoState, Risk } from '../../shared/types';
 import type { HookChange } from '../git/hooks';
-import { type CommitList, findMergeable, type PlanContext } from './context';
+import { type CommitList, findStart, type PlanContext } from './context';
 import type { RebaseScript } from './rebaseScript';
 import type { Rebuild } from '../git/pastFile';
 import type { SpreadRebuild } from '../git/spread';
@@ -205,7 +205,7 @@ export function refArgument(state: RepoState, ref: Ref): string {
 }
 
 export function startArgument(state: RepoState, startPoint: string): string {
-  const ref = findMergeable(state, startPoint);
+  const ref = findStart(state, startPoint);
   return ref ? refArgument(state, ref) : startPoint;
 }
 

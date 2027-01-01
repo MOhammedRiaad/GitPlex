@@ -468,3 +468,58 @@ describe('details every plan shares', () => {
     expect(splitRemoteBranch(state, 'other/x')).toBeNull();
   });
 });
+
+describe('where a new branch starts', () => {
+  const refs = [local('main'), local('feature'), remote('origin/main'), tag('v1')];
+  const elsewhere = { refs };
+  const create = (startPoint: string, checkout = true) => ({ type: 'createBranch', name: 'x', startPoint, checkout }) as const;
+  const plans = (startPoint: string, state: Parameters<typeof context>[0] = elsewhere, checkout = true) =>
+    accepted(create(startPoint, checkout), context(state, { target: target() })).plan;
+
+  it.each([
+    ['feature', 'feature'],
+    ['refs/heads/feature', 'feature'],
+    ['v1', 'v1'],
+    ['refs/tags/v1', 'v1'],
+    [OID('c'), OID('c')],
+  ])('uses the name a person would type for %s', (startPoint, name) => {
+    expect(plans(startPoint).steps.map((step) => step.command)).toEqual([`git switch --create x ${name}`]);
+    expect(plans(startPoint, elsewhere, false).steps.map((step) => step.command)).toEqual([`git branch x ${name}`]);
+  });
+
+  it.each(['origin/main', 'refs/remotes/origin/main'])('never links the new branch to a remote one, given %s', (startPoint) => {
+    expect(plans(startPoint).steps[0]!.command).toBe('git switch --no-track --create x origin/main');
+    expect(plans(startPoint, elsewhere, false).steps[0]!.command).toBe('git branch --no-track x origin/main');
+  });
+
+  it('uses full names when a short one could mean something else', () => {
+    const state = { refs: [...refs, tag('feature'), local('origin/main')] };
+    expect(plans('refs/heads/feature', state).steps[0]!.command).toBe('git switch --create x refs/heads/feature');
+    expect(plans('refs/tags/feature', state).steps[0]!.command).toBe('git switch --create x refs/tags/feature');
+    expect(plans('refs/remotes/origin/main', state).steps[0]!.command).toBe('git switch --no-track --create x refs/remotes/origin/main');
+    expect(plans('refs/heads/origin/main', state).steps[0]!.command).toBe('git switch --create x refs/heads/origin/main');
+    expect(plans('refs/heads/feature', state).summary).toContain('from refs/heads/feature ');
+    // A short name means the branch.
+    expect(plans('feature', state).steps[0]!.command).toBe('git switch --create x refs/heads/feature');
+  });
+
+  it.each(['refs/heads/gone', 'refs/remotes/origin/gone', 'refs/tags/gone'])('refuses %s once it’s gone, even if Git would find something', (startPoint) => {
+    expect(refused(create(startPoint), context(elsewhere, { target: target() })).problem).toBe('The starting point wasn’t found.');
+  });
+
+  it('says where the branch starts when that isn’t what’s checked out', () => {
+    expect(plans('refs/remotes/origin/main').summary).toBe(
+      'Creates “x” from origin/main and switches to it. New commits go there and leave other branches alone.',
+    );
+    expect(plans('refs/tags/v1', elsewhere, false).summary).toBe('Creates “x” from v1 and stays where you are.');
+    expect(plans(OID('c'), elsewhere, false).summary).toBe('Creates “x” from ccccccc and stays where you are.');
+    for (const current of ['main', 'refs/heads/main']) expect(plans(current, elsewhere, false).summary).toBe('Creates “x” and stays where you are.');
+    const detached = { ...elsewhere, ...head({ branch: null }) };
+    expect(plans(OID('a'), detached, false).summary).toBe('Creates “x” and stays where you are.');
+  });
+
+  it('warns about commits that no branch holds when it leaves them behind', () => {
+    const ctx = context(head({ branch: null }), { target: target(), orphans: list('Lost') });
+    expect(accepted(create(OID('c')), ctx).plan).toMatchObject({ risk: 'caution', commits: { total: 1 } });
+  });
+});

@@ -3,7 +3,7 @@ import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import type { OperationRequest, OperationResult, PlanResult } from '../../src/shared/types';
 import { OperationsProvider, useOperations } from '../../webview/src/lib/operations';
-import { commit } from '../helpers/state';
+import { commit, repoState } from '../helpers/state';
 import { agreeable, FakeHost, plan, show } from './fakeHost';
 
 let outcome: OperationResult | null | undefined;
@@ -21,7 +21,7 @@ function setup(operation: OperationRequest, handlers: ConstructorParameters<type
   outcome = undefined;
   const host = new FakeHost(handlers);
   const user = show(
-    <OperationsProvider expert={expert}>
+    <OperationsProvider repo={repoState()} expert={expert}>
       <Start operation={operation} />
     </OperationsProvider>,
     host,
@@ -246,7 +246,7 @@ describe('forms', () => {
   it('say where a branch starts', async () => {
     const { begin } = setup({ type: 'createBranch', name: '', checkout: true, startPoint: 'a'.repeat(40) }, { ...agreeable, plan: preview() });
     await begin();
-    expect(await screen.findByText('Starts from aaaaaaa')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Start from')).toHaveDisplayValue('aaaaaaa');
   });
 
   it.each([

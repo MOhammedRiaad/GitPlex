@@ -2,7 +2,7 @@ import { branchNameConflict, branchNameProblem } from '../../shared/branchName';
 import { identityProblem, withCoAuthors } from '../../shared/people';
 import type { InProgressKind, MergeStrategy, OperationPlan, OperationRequest, Person, PullStrategy, Ref, RepoState, StoppedCommit } from '../../shared/types';
 import { isObjectId } from '../git/repository';
-import { findMergeable, findRef, type PlanContext } from './context';
+import { findMergeable, findRef, findStart, type PlanContext } from './context';
 import { blockedByBisect, planBisectMark, planBisectReset, planBisectRun, planBisectStart } from './planBisect';
 import { planShowAllFolders, planShowFolders } from './planFolders';
 import { planDeleteIgnored, planOptimize, planSetIdentity, planSetPreference } from './planCare';
@@ -547,27 +547,33 @@ function planRevert(commit: string, { state, target }: PlanContext): Planned {
 
 function planCreateBranch(
   request: { name: string; startPoint?: string; checkout: boolean },
-  { state, target }: PlanContext,
+  { state, target, orphans }: PlanContext,
 ): Planned {
   const problem = branchNameProblem(request.name) ?? branchNameConflict(request.name, localNames(state));
   if (problem) return refuse(problem);
-  if (request.startPoint && !target) return refuse('The starting point wasn’t found.');
+  const { startPoint } = request;
+  const ref = startPoint ? findStart(state, startPoint) : null;
+  // A branch or tag that was chosen and is gone must not turn into something else that Git finds by that name.
+  if (startPoint && (!target || (startPoint.startsWith('refs/') && !ref))) {
+    return refuse('The starting point wasn’t found.', 'Choose where the branch starts.');
+  }
   if (!state.head.oid) return refuse('Make your first commit before creating branches.');
-  const start = request.startPoint ? [startArgument(state, request.startPoint)] : [];
+  const start = startPoint ? [startArgument(state, startPoint)] : [];
   // Starting from origin/main would otherwise make a plain push go to main.
-  const fromRemote = request.startPoint !== undefined && findRef(state, 'remote', request.startPoint) !== null;
-  const noTrack = fromRemote ? ['--no-track'] : [];
+  const noTrack = ref?.kind === 'remote' ? ['--no-track'] : [];
+  const current = state.head.branch === null ? startPoint === state.head.oid : ref?.kind === 'local' && ref.name === state.head.branch;
+  const from = !startPoint || current ? '' : ` from ${ref ? refArgument(state, ref) : isObjectId(startPoint) ? startPoint.slice(0, 7) : startPoint}`;
   return accept({
     title: 'Create a branch',
     summary: request.checkout
-      ? `Creates “${request.name}” and switches to it. New commits go there and leave other branches alone.`
-      : `Creates “${request.name}” and stays where you are.`,
+      ? `Creates “${request.name}”${from} and switches to it. New commits go there and leave other branches alone.`
+      : `Creates “${request.name}”${from} and stays where you are.`,
     steps: [
       request.checkout
         ? step(['switch', ...noTrack, '--create', request.name, ...start], 'Creates the branch and switches to it.')
         : step(['branch', ...noTrack, request.name, ...start], 'Creates the branch.'),
     ],
-    risk: 'safe',
+    ...orphanNotice(orphans, 'safe'),
     undo: UNDO_YES,
     confirmLabel: 'Create branch',
     label: `Create branch ${request.name}`,

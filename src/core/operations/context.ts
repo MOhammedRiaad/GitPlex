@@ -357,6 +357,10 @@ export async function buildContext(
       context.hasMerges = merges.total > 0;
       break;
     }
+    case 'createBranch':
+      // A branch that starts at or after the current commit keeps what’s there.
+      if (request.checkout && context.target && !context.target.containsHead) context.orphans = await leftBehindDetached(repo, state);
+      break;
     case 'switchBranch':
     case 'trackBranch':
     case 'checkoutCommit':
@@ -652,7 +656,8 @@ function targetRevision(state: RepoState, request: OperationRequest): string | n
       // Another branch doesn’t touch any file.
       return state.head.branch === request.branch ? (findRef(state, 'remote', `${request.from}/${request.branch}`)?.fullName ?? null) : null;
     case 'createBranch':
-      return request.startPoint ?? state.head.oid;
+      // Git takes a short name for the tag when a branch has it too, so it gets the full one.
+      return request.startPoint ? (findStart(state, request.startPoint)?.fullName ?? request.startPoint) : state.head.oid;
     case 'revert':
     case 'cherryPick':
     case 'pickFiles':
@@ -692,6 +697,11 @@ export function findRef(state: RepoState, kind: Ref['kind'], name: string): Ref 
 
 export function findMergeable(state: RepoState, name: string): Ref | null {
   return findRef(state, 'local', name) ?? findRef(state, 'remote', name);
+}
+
+/** What a new branch starts from, when that has a name. A short name means a branch before a tag. */
+export function findStart(state: RepoState, startPoint: string): Ref | null {
+  return state.refs.find((ref) => ref.fullName === startPoint) ?? findMergeable(state, startPoint) ?? findRef(state, 'tag', startPoint);
 }
 
 export function upstreamRef(state: RepoState): Ref | null {

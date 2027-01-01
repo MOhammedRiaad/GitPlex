@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { CommitSummary, FileChange, OperationPlan, OperationRequest, OperationResult } from '../../../src/shared/types';
+import type { CommitSummary, FileChange, OperationPlan, OperationRequest, OperationResult, RepoState } from '../../../src/shared/types';
 import { OperationDialog } from '../components/OperationDialog';
 import { type Notice, Notices } from '../components/Notices';
 import { HostError } from './client';
@@ -93,7 +93,7 @@ interface OpenDialog {
   opener: Element | null;
 }
 
-export function OperationsProvider({ expert, children }: { expert: boolean; children: ReactNode }) {
+export function OperationsProvider({ repo, expert, children }: { repo: RepoState; expert: boolean; children: ReactNode }) {
   const client = useClient();
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const dialogRef = useRef<OpenDialog | null>(null);
@@ -244,6 +244,7 @@ export function OperationsProvider({ expert, children }: { expert: boolean; chil
           form={hasForm(dialog.operation)}
           plan={dialog.plan}
           lists={dialog.lists}
+          repo={repo}
           outdated={dialog.outdated}
           expert={expert}
           busy={running > 0}

@@ -177,11 +177,11 @@ describe('recovering lost work', () => {
     const { user } = await sidebar({}, handlers);
     await user.click(screen.getByText('Recover lost work'));
     await user.click(await screen.findByText('Lost idea'));
-    expect(await screen.findByText('Starts from ccccccc')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Start from')).toHaveDisplayValue('ccccccc');
     await user.click(button('Cancel'));
     await user.click(screen.getByText('Discard changes in 2 files'));
     await user.click(await screen.findByRole('button', { name: 'New branch from before this' }));
-    expect(await screen.findByText('Starts from bbbbbbb')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Start from')).toHaveDisplayValue('bbbbbbb');
     await user.click(button('Cancel'));
     // Nothing moved in the other one, so a branch from there would be the same as one from here.
     await user.click(screen.getByText('Create branch x'));
