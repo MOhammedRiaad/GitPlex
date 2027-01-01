@@ -14,6 +14,7 @@ Report security problems privately: open the **Security** tab of the project and
 
 - **Messages from its own views.** Each one is checked in `src/host/validate.ts` before anything happens. The views load nothing from the network: their content security policy allows only the files of the extension.
 - **Text from repositories,** such as names, messages and file contents. It is shown as text, never as markup, and characters that can’t be seen are shown as marks.
+- **Settings that a project brings along** in `.vscode/settings.json`. They can’t change the mode, which actions show a preview, or which files restore points hold.
 - **The signing program that a repository names, when GitPlex only checks a signature.** It uses the one from your own or your computer’s settings. Listing your GPG keys doesn’t use it either. Making a signed commit, and testing a key before turning signing on, use the program that Git would use, including one that the repository names.
 
 ## Shells

@@ -1026,6 +1026,7 @@
       "title": "GitPlex",
       "properties": {
         "gitplex.mode": {
+          "scope": "application",
           "type": "string",
           "enum": [
             "beginner",
@@ -1039,6 +1040,7 @@
           "description": "How much guidance GitPlex gives you."
         },
         "gitplex.preview": {
+          "scope": "application",
           "type": "string",
           "enum": [
             "auto",
@@ -1074,6 +1076,7 @@
           "description": "Show how many files have changes on the GitPlex icon."
         },
         "gitplex.restorePoints.maxFileSizeMB": {
+          "scope": "application",
           "type": "number",
           "default": 10,
           "minimum": 0,

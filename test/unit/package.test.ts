@@ -24,7 +24,7 @@ interface Manifest {
   contributes: {
     commands: { command: string; title: string }[];
     menus: Record<string, { command: string; when?: string }[]>;
-    configuration: { properties: Record<string, { default: unknown }> };
+    configuration: { properties: Record<string, { default: unknown; scope?: string }> };
     views: Record<string, { id: string; when?: string }[]>;
     viewsContainers: { activitybar: { id: string; icon: string }[] };
     walkthroughs: { steps: { id: string; description: string; media: { svg: string; altText: string }; completionEvents?: string[]; when?: string }[] }[];
@@ -146,6 +146,11 @@ describe('the manifest', () => {
     expect(settingProblems(settings, editor, readme)).toEqual([]);
     expect(settingProblems(settings, editor.replace("('preview'", "('peek'"), readme)).toEqual(['gitplex.preview isn’t read']);
     expect(settingProblems(settings, editor, readme.replace('| `10` |', '| `100` |'))).toEqual(['gitplex.restorePoints.maxFileSizeMB isn’t in the table with 10']);
+  });
+
+  it('lets no project change what is previewed or saved', () => {
+    const own = Object.entries(contributes.configuration.properties).filter(([, { scope }]) => scope === 'application');
+    expect(own.map(([name]) => name)).toEqual(['gitplex.mode', 'gitplex.preview', 'gitplex.restorePoints.maxFileSizeMB']);
   });
 
   it('has a view that never shows, which only carries the number on the icon', () => {

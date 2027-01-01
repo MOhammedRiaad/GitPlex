@@ -147,6 +147,8 @@ Restore points are stored inside your repository under `refs/worktree/gitplex/`.
 | `gitplex.restorePoints.maxFileSizeMB` | `10` | Size limit for untracked files in restore points |
 | `gitplex.websites` | `{}` | Which kind of server your own host is, so that GitPlex can link to it. For example `{ "git.example.com": "gitlab" }`. The kinds are `github`, `gitlab`, `bitbucket` (Bitbucket Cloud), `azure` and `gitea` |
 
+A project can’t change `gitplex.mode`, `gitplex.preview` or `gitplex.restorePoints.maxFileSizeMB` with its own settings. They only count in your user settings.
+
 ## Privacy
 
 GitPlex has no telemetry, and it doesn't fetch on its own. It runs the Git on your computer, and uses the network when you:
