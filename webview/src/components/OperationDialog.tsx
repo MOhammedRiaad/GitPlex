@@ -261,7 +261,7 @@ export function OperationDialog({ operation: initial, form, plan, lists, repo, o
         <Checkbox label="Ignore it from now on" checked={operation.ignore} onChange={(ignore) => change({ ...operation, ignore })} />
       </>
     ) : operation.type === 'rebase' ? (
-      <RebaseEditor operation={operation} commits={lists.commits ?? []} onChange={change} />
+      <RebaseEditor operation={operation} commits={lists.commits ?? []} end={lists.end} onChange={change} />
     ) : form ? (
       renderFields(
         operation,

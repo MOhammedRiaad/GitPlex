@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import type { CommitSummary, FileChange, OperationPlan, OperationRequest, OperationResult, RepoState } from '../../../src/shared/types';
+import type { CommitSummary, EditableCommits, FileChange, OperationPlan, OperationRequest, OperationResult, RepoState } from '../../../src/shared/types';
 import { OperationDialog } from '../components/OperationDialog';
 import { type Notice, Notices } from '../components/Notices';
 import { HostError } from './client';
@@ -16,6 +16,8 @@ export interface FormLists {
   remotes?: readonly string[];
   /** Names of your own branches. */
   branches?: readonly string[];
+  /** Why no commit older than those in `commits` can be edited. */
+  end?: Pick<EditableCommits, 'stop' | 'merge'>;
 }
 
 interface Operations {
@@ -24,6 +26,8 @@ interface Operations {
   busy: boolean;
   /** Tells the user what went wrong. */
   report(error: unknown): void;
+  /** Says why something can’t be done, which is no error. */
+  explain(message: string, suggestion?: string): void;
 }
 
 const OperationsContext = createContext<Operations | null>(null);
@@ -119,6 +123,8 @@ export function OperationsProvider({ repo, expert, children }: { repo: RepoState
     },
     [notify],
   );
+
+  const explain = useCallback((message: string, suggestion?: string) => notify({ tone: 'info', message, suggestion }), [notify]);
 
   const run = useCallback(
     async (operation: OperationRequest, plan: OperationPlan): Promise<OperationResult | null> => {
@@ -226,7 +232,7 @@ export function OperationsProvider({ repo, expert, children }: { repo: RepoState
     if (lost && back.isConnected && back instanceof HTMLElement) back.focus();
   }, [dialog, running]);
 
-  const value = useMemo(() => ({ start, busy: running > 0, report: reportError }), [start, running, reportError]);
+  const value = useMemo(() => ({ start, busy: running > 0, report: reportError, explain }), [start, running, reportError, explain]);
   return (
     <OperationsContext value={value}>
       {children}

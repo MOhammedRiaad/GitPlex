@@ -28,7 +28,7 @@ const open = async (answer: () => FoundInFiles | Promise<FoundInFiles>, mode: 'b
     },
   });
   const user = show(<App view="search" target={{ root, version: 'refs/heads/main' }} />, host);
-  await waitFor(() => expect(document.querySelector('form, .empty')).not.toBeNull());
+  await waitFor(() => expect(document.querySelector('form, .empty:not([role="status"])')).not.toBeNull());
   return { host, user };
 };
 

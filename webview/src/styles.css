@@ -2023,6 +2023,8 @@ body:has(.notice) :is(.sidebar, .lines-view, .setup-view, .blame-view, .conflict
 }
 
 .rebase-list {
+  /* Dragging measures the rows from the top of the list. */
+  position: relative;
   display: grid;
   gap: 4px;
   max-height: 45vh;
@@ -2047,6 +2049,44 @@ body:has(.notice) :is(.sidebar, .lines-view, .setup-view, .blame-view, .conflict
 
 .rebase-move {
   display: flex;
+}
+
+.rebase-handle {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  color: var(--vscode-descriptionForeground);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.operation-dialog:has(.rebase-list.dragging),
+.operation-dialog:has(.rebase-list.dragging) * {
+  cursor: grabbing;
+}
+
+/* The others move aside, and the gap is where the dragged one will land. */
+.dragging > .rebase-row {
+  translate: 0 var(--drag, 0);
+}
+
+.dragging > .rebase-row.dragged {
+  z-index: 1;
+  background: var(--vscode-editorWidget-background);
+  box-shadow: 0 3px 10px var(--vscode-widget-shadow);
+  outline: 1px solid var(--vscode-contrastActiveBorder, var(--accent));
+  outline-offset: -1px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dragging > .rebase-row:not(.dragged) {
+    transition: translate 120ms ease-out;
+  }
+}
+
+.rebase-older {
+  justify-self: start;
 }
 
 .rebase-subject {

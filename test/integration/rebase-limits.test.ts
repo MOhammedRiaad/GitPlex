@@ -30,9 +30,11 @@ describe('editing commits', () => {
     expect(await test.plan({ type: 'rebase', base, items: [item(a), item(c)] })).toMatchObject({ ok: false });
     expect(await test.plan({ type: 'rebase', base: a, items: swapped })).toMatchObject({ ok: false });
     await test.write('README.md', 'edited\n');
-    expect(await test.plan({ type: 'rebase', base, items: swapped })).toMatchObject({
+    // Without a stop on the way, the changes are put aside. With one, they’d get mixed up.
+    expect(await test.plan({ type: 'rebase', base, items: swapped })).toMatchObject({ ok: true, plan: { risk: 'caution' } });
+    expect(await test.plan({ type: 'rebase', base, items: [{ ...item(b), action: 'edit' }, item(a), item(c)] })).toMatchObject({
       ok: false,
-      suggestion: 'Commit or stash them first.',
+      suggestion: 'Commit or stash them first. They’d get mixed up with the commit you stop at.',
     });
     await test.git('checkout', '--', 'README.md');
     await test.write('untracked.txt', 'fine\n');

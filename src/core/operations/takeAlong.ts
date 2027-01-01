@@ -16,10 +16,12 @@ export interface AlongFacts {
   conflicts: string[] | null;
 }
 
-/** Actions that move to other commits, and that take uncommitted changes along where they can. */
+/** Actions that move to other commits, and that take uncommitted changes along where they can. Editing commits does too. */
 const MOVING = ['switchBranch', 'trackBranch', 'createBranch', 'checkoutCommit', 'getPullRequest', 'pull', 'merge', 'updateFork'] as const satisfies readonly OperationRequest['type'][];
 
 export function canTakeAlong(request: OperationRequest): boolean {
+  // Stopping at a commit is for changing files, which would get mixed up with the ones put aside.
+  if (request.type === 'rebase') return request.items.every((item) => item.action !== 'edit');
   // A squash ends with staged changes, which would get mixed up with the user’s own.
   return (MOVING as readonly string[]).includes(request.type) && !(request.type === 'merge' && request.strategy === 'squash');
 }
@@ -33,8 +35,9 @@ export async function readAlong(repo: Repository, request: OperationRequest, con
   if (tracked.length === 0 || tracked.some((file) => file.submodule)) return null;
   const changed = touchedPaths(tracked);
 
-  // What a pull request has isn’t known until it’s here, and a rebase never starts with changes.
-  const always = request.type === 'getPullRequest' || ((request.type === 'pull' || request.type === 'merge') && request.strategy === 'rebase');
+  // What a pull request has isn’t known until it’s here, and Git doesn’t start a rebase with any changes.
+  const rebases = request.type === 'rebase' || ((request.type === 'pull' || request.type === 'merge') && request.strategy === 'rebase');
+  const always = request.type === 'getPullRequest' || rebases;
   if (always) return { files: changed, conflicts: null };
 
   const merges = (request.type === 'pull' || request.type === 'merge') && target !== null && !target.containsHead;
@@ -86,7 +89,7 @@ export function takeAlong(request: OperationRequest, planned: Planned, { state, 
   const { plan, label } = planned.operation;
   if (along) {
     const { files, conflicts } = along;
-    const starts = (request.type === 'pull' || request.type === 'merge') && request.strategy === 'rebase';
+    const starts = request.type === 'rebase' || ((request.type === 'pull' || request.type === 'merge') && request.strategy === 'rebase');
     return around(planned, 'new', [step(['stash', 'push', '--message', `Put aside for: ${shorten(label, 60)}`], 'Puts your changes aside for a moment.')], {
       summary: plan.summary.replace(CARRIES, ''),
       risk: plan.risk === 'danger' ? 'danger' : 'caution',

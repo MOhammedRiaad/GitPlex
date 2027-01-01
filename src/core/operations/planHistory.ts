@@ -66,9 +66,6 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
   if (range.some((commit) => commit.parents.length > 1)) {
     return refuse('These commits include a merge, which can’t be edited this way.', 'Choose a commit after the merge.');
   }
-  if (hasTrackedChanges(state)) {
-    return refuse('You have changes that aren’t committed.', 'Commit or stash them first.');
-  }
   const rewrittenFrom = firstRewritten(items, range);
   if (rewrittenFrom === -1) {
     return refuse('Nothing to change yet.', 'Move, change, combine, rename or remove a commit.');
@@ -81,6 +78,15 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
   }
   const unnamed = items.find((item) => item.action === 'reword' && !item.message?.trim());
   if (unnamed) return refuse(`Write a new message for “${subject(unnamed.commit)}”.`);
+  // Last, so that nothing is put aside for a plan that gets refused for another reason.
+  if (hasTrackedChanges(state)) {
+    // While it waits at a commit, the changes would still be put aside, or be mixed with what’s changed there.
+    if (items.some((item) => item.action === 'edit')) {
+      return refuse('You have changes that aren’t committed.', 'Commit or stash them first. They’d get mixed up with the commit you stop at.');
+    }
+    // Without these facts the changes can’t be put aside, for example those in a submodule.
+    if (!context.along) return refuse('You have changes that aren’t committed.', 'Commit or stash them first.');
+  }
 
   const count = (...actions: RebaseItem['action'][]) => items.filter((item) => actions.includes(item.action)).length;
   const [stops, renamed, combined, dropped] = [count('edit'), count('reword'), count('squash', 'fixup'), count('drop')];
@@ -95,8 +101,11 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
   ].filter((effect): effect is string => effect !== false);
   const removed = items.filter((item) => item.action === 'drop').map((item) => commits.get(item.commit)!);
   const stack = readStack(context, new Set(range.slice(rewrittenFrom).map((commit) => commit.oid)), request.along);
+  // Older ones stay as they are, so Git doesn’t need to hear about them. It does need one to keep, or it finds nothing to do.
+  const from = rewrittenFrom > 0 && items.slice(rewrittenFrom).every((item) => item.action === 'drop') ? rewrittenFrom - 1 : rewrittenFrom;
+  const base = from > 0 ? range[from - 1]!.oid : request.base;
   const lines = withBranches(
-    items.map(({ action, commit }) => ({
+    items.slice(from).map(({ action, commit }) => ({
       run: `${action} ${commit}`,
       show: `${action} ${commit.slice(0, 7)} ${commits.get(commit)!.subject}`,
       commit,
@@ -104,7 +113,7 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
       drops: action === 'drop',
     })),
     stack.moving,
-    range.map((commit) => commit.oid),
+    range.slice(from).map((commit) => commit.oid),
   );
   return accept({
     title: 'Edit commits',
@@ -116,7 +125,7 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
           '--interactive',
           // Otherwise Git stops at a commit whose changes are already there.
           ...(versionAtLeast(context.gitVersion, 2, 26) ? ['--empty=drop'] : []),
-          request.base ?? '--root',
+          base ?? '--root',
         ],
         'Builds the commits again, following the instructions below.',
       ),
@@ -131,7 +140,7 @@ export function planRebase(request: Request<'rebase'>, context: PlanContext): Pl
     ...(removed.length > 0 ? { commits: { heading: 'Commits to remove', items: removed, total: removed.length } } : {}),
     undo: UNDO_YES,
     confirmLabel: stops > 0 ? 'Start' : 'Rewrite commits',
-    label: `Edit ${countCommits(items.length)}`,
+    label: `Edit ${countCommits(items.length - rewrittenFrom)}`,
     doneMessage: 'Rewrote your commits.',
     script: {
       todo: toRun(lines),

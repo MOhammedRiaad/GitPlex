@@ -473,6 +473,7 @@ describe('answering a view', () => {
     expect(await ask('openWhatsNew', { tag: 'v3' })).toMatchObject({ error: { message: 'The tag “v3” doesn’t exist anymore.' } });
     await test.git('tag', '--delete', 'v1', 'v2');
     expect(await ask('getOlderCommits')).toMatchObject({ result: { commits: { length: 3 }, suggested: null } });
+    expect(await ask('getEditableCommits')).toMatchObject({ result: { commits: { length: 3 }, stop: null } });
     expect(await ask('getFinishedBranches')).toMatchObject({ result: { main: 'main', branches: [], others: 1 } });
     await test.write('new.txt', '1\n');
     await test.git('stash', 'push', '--quiet', '--include-untracked');

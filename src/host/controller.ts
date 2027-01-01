@@ -21,6 +21,7 @@ import { readTemplate } from '../core/git/template';
 import { committedFile, websiteInfo, websiteLink, WebsiteError } from '../core/git/website';
 import { readWhereabouts } from '../core/git/whereabouts';
 import { readOlderCommits } from '../core/git/olderCommits';
+import { readEditableCommits } from '../core/git/editableCommits';
 import { identityFrom, readSettings } from '../core/git/settings';
 import { readSubmodules } from '../core/git/submodules';
 import { listWorktrees } from '../core/git/worktrees';
@@ -620,6 +621,7 @@ export class Controller {
       getRewrite: (versions) => readRewrite(session().repository, versions),
       getComparison: (versions) => readComparison(session().repository, versions),
       getOlderCommits: () => readOlderCommits(session().repository),
+      getEditableCommits: () => readEditableCommits(session().repository),
       getFinishedBranches: () => readFinishedBranches(session().repository),
       getIdentity: async () => identityFrom(await readSettings(session().repository)),
       getPeople: () => readPeople(session().repository),

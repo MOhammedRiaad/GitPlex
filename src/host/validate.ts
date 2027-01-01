@@ -276,6 +276,7 @@ const messageSchema = z.discriminatedUnion('method', [
   request('getRewrite', z.strictObject({ left: revision, right: revision })),
   request('getComparison', z.strictObject({ left: revision, right: revision, whole: z.boolean() })),
   request('getOlderCommits', empty),
+  request('getEditableCommits', empty),
   request('getFinishedBranches', empty),
   request('getIdentity', empty),
   request('getPeople', empty),

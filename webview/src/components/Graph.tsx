@@ -3,7 +3,8 @@ import { type GraphRow, layoutGraph } from '../../../src/shared/graph';
 import type { GraphTarget } from '../../../src/shared/protocol';
 import type { CommitSummary, LineRange, LogPage, Mode, Ref, RepoState, SearchKind } from '../../../src/shared/types';
 import { fullDate, plural, shortVersion, splitPath, timeAgo } from '../lib/format';
-import { lineBetween } from '../lib/history';
+import { useEditCommits } from '../lib/editCommits';
+import { lineBetween, whyNotEditable } from '../lib/history';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { laneColor } from '../lib/lanes';
@@ -52,6 +53,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
   /** Why the choice was given up, until something else is chosen. */
   const [dropped, setDropped] = useState<string | null>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
+  const editCommits = useEditCommits(repo);
 
   // Branches that disappeared are dropped, and with none left everything shows again.
   useEffect(() => {
@@ -196,6 +198,11 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
     [commits, repo.head.oid, selectedCommit],
   );
 
+  const notEditable = useMemo(
+    () => (commits && selectedCommit ? whyNotEditable(commits, repo.head.oid, selectedCommit, MAX_EDITABLE) : null),
+    [commits, repo.head.oid, selectedCommit],
+  );
+
   const submit = (backwards: boolean) => {
     if (kind !== 'message') {
       if (search.trim()) void searchAll(kind, search.trim());
@@ -237,6 +244,10 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
         <button ref={filterButton} type="button" className="secondary" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
           <Icon name="code:filter" />
           {filterLabel(filter)}
+        </button>
+        <button type="button" className="secondary" aria-haspopup="dialog" onClick={editCommits}>
+          <Icon name="edit-commits" />
+          Edit commits
         </button>
         <div className="search">
           <Icon name="code:search" />
@@ -348,6 +359,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             expert={mode === 'expert'}
             lane={layout.rows[indexByOid.get(selectedCommit) ?? -1]?.color ?? 0}
             editable={editable && editable.length <= MAX_EDITABLE ? editable : null}
+            notEditable={notEditable}
             sinceThen={sinceThen && sinceThen.length <= MAX_EDITABLE ? sinceThen : null}
             onClose={() => setSelected(null)}
             onFileHistory={showFile}

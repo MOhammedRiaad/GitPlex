@@ -148,6 +148,24 @@ describe('editing commits', () => {
     expect(plan.commits).toMatchObject({ total: 1, items: [{ subject: 'Commit 2' }] });
   });
 
+  it('leaves out older commits that stay as they are', () => {
+    const { plan, script, label } = accepted(rebase(item('1'), item('3'), item('2')), ctx());
+    expect(plan.steps[0]!.command).toBe(`git rebase --interactive --empty=drop ${OID('1')}`);
+    expect(plan.todo).toEqual(['pick 3333333 Commit 3', 'pick 2222222 Commit 2']);
+    expect(script!.todo).toEqual([`pick ${OID('3')}`, `pick ${OID('2')}`]);
+    expect(label).toBe('Edit 2 commits');
+    // The one it’s combined with changes too.
+    expect(accepted(rebase(item('1'), item('2'), item('3', 'fixup')), ctx()).plan.todo).toEqual(['pick 2222222 Commit 2', 'fixup 3333333 Commit 3']);
+  });
+
+  it('keeps one commit before the removed ones, because Git stops when nothing else is left', () => {
+    const { plan, label } = accepted(rebase(item('1'), item('2', 'drop'), item('3', 'drop')), ctx());
+    expect(plan.steps[0]!.command).toBe(`git rebase --interactive --empty=drop ${OID('0')}`);
+    expect(plan.todo).toEqual(['pick 1111111 Commit 1', 'drop 2222222 Commit 2', 'drop 3333333 Commit 3']);
+    expect(label).toBe('Edit 2 commits');
+    expect(accepted(rebase(item('1'), item('2'), item('3', 'drop')), ctx()).plan.todo).toEqual(['pick 2222222 Commit 2', 'drop 3333333 Commit 3']);
+  });
+
   it('starts from the root, and works with older versions of Git', () => {
     const request = { ...rebase(item('2'), item('1'), item('3')), base: null } as PlannableRequest;
     expect(commands(request, ctx({ gitVersion: [2, 25, 0] }))).toEqual(['git rebase --interactive --root']);
@@ -183,11 +201,16 @@ describe('editing commits', () => {
     const actions = fc.constantFrom<RebaseAction>('pick', 'reword', 'squash', 'fixup', 'drop');
     await fc.assert(
       fc.property(fc.shuffledSubarray(['1', '2', '3'], { minLength: 3 }), fc.array(actions, { minLength: 3, maxLength: 3 }), (order, chosen) => {
-        const items = order.map((digit, index) => item(digit, chosen[index]!, 'New'));
+        const items = order.map((digit, index) => item(digit, chosen[index]!, chosen[index] === 'reword' ? 'New' : undefined));
         const planned = planOperation(rebase(...items), ctx());
         if (!planned.ok) return;
         const { plan, script } = planned.operation;
-        expect(script!.todo.map((line) => line.split(' ')[1]).sort()).toEqual(range.map(({ oid }) => oid));
+        // What Git isn’t told about is what it builds on, in the same order as before.
+        const told = script!.todo.map((line) => line.split(' ')[1]!);
+        const kept = range.slice(0, range.length - told.length).map(({ oid }) => oid);
+        expect([...kept, ...told].sort()).toEqual(range.map(({ oid }) => oid));
+        expect(items.slice(0, kept.length)).toEqual(kept.map((oid) => ({ commit: oid, action: 'pick' })));
+        expect(plan.steps[0]!.args.at(-1)).toBe(kept.at(-1) ?? OID('0'));
         // Every commit that disappears is listed in the preview.
         expect(plan.commits?.total ?? 0).toBe(chosen.filter((action) => action === 'drop').length);
       }),
@@ -264,5 +287,44 @@ describe('bringing back files', () => {
   it('refuses when the entry or the file is gone', () => {
     expect(refused(restore('a.txt'), context())).toMatch(/no longer exists/);
     expect(refused(restore('unknown.txt'), context({}, { recovery }))).toMatch(/no earlier version/);
+  });
+});
+
+describe('editing commits with uncommitted changes', () => {
+  const older = commit({ oid: OID('b'), parents: [], subject: 'Older' });
+  const newer = commit({ oid: OID('a'), parents: [OID('b')], subject: 'Newer' });
+  const along = { files: ['a.txt'], conflicts: null };
+  const swap: PlannableRequest = { type: 'rebase', base: null, items: [{ commit: newer.oid, action: 'pick' }, { commit: older.oid, action: 'pick' }] };
+  const stop: PlannableRequest = { ...swap, items: [{ commit: newer.oid, action: 'edit' }, { commit: older.oid, action: 'pick' }] };
+  const dirty = (extra: Partial<PlanContext> = {}) => context({ unstaged: [edited] }, { range: [older, newer], ...extra });
+  const mixed = 'You have changes that aren’t committed. Commit or stash them first. They’d get mixed up with the commit you stop at.';
+  const plain = 'You have changes that aren’t committed. Commit or stash them first.';
+
+  it('puts them aside around the rebase, and says so', () => {
+    const { plan, aside } = accepted(swap, dirty({ along }));
+    expect(aside).toBe('new');
+    expect(plan.steps.map((step) => step.args.slice(0, 2).join(' '))).toEqual(['stash push', 'rebase --interactive', 'stash pop']);
+    expect(plan.risk).toBe('caution');
+    expect(plan.warnings).toContain('You have uncommitted changes. GitPlex puts them aside first, and brings them back at the end.');
+  });
+
+  it('is refused when it stops at a commit, whether or not they could be put aside', () => {
+    expect(refused(stop, dirty({ along }))).toBe(mixed);
+    expect(refused(stop, dirty())).toBe(mixed);
+  });
+
+  it('is refused as before when they can’t be put aside, such as in a submodule', () => {
+    expect(refused(swap, dirty())).toBe(plain);
+  });
+
+  it.each([
+    ['nothing to change', [{ commit: older.oid, action: 'pick' }, { commit: newer.oid, action: 'pick' }], 'Nothing to change yet.'],
+    ['nothing kept', [{ commit: older.oid, action: 'drop' }, { commit: newer.oid, action: 'drop' }], 'Keep at least one commit.'],
+    ['nothing to combine with', [{ commit: older.oid, action: 'fixup' }, { commit: newer.oid, action: 'pick' }], 'has no older commit'],
+    ['no new message', [{ commit: older.oid, action: 'pick' }, { commit: newer.oid, action: 'reword', message: ' ' }], 'Write a new message'],
+    ['nothing to change, with a stop', [{ commit: older.oid, action: 'pick' }], 'The history changed'],
+  ] as const)('says first that there’s %s', (_name, items, problem) => {
+    const request: PlannableRequest = { type: 'rebase', base: null, items: [...items] };
+    for (const facts of [dirty({ along }), dirty()]) expect(refused(request, facts)).toContain(problem);
   });
 });

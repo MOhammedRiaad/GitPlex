@@ -1,5 +1,6 @@
 import * as fc from 'fast-check';
 import { expect, it } from 'vitest';
+import { readEditableCommits } from '../../src/core/git/editableCommits';
 import type { OperationRequest, OperationResult } from '../../src/shared/types';
 import { TestRepo } from '../helpers/testRepo';
 
@@ -11,12 +12,13 @@ const base = (name: string) => ['top', 'x', 'x', `middle of ${name}`, 'x', 'x', 
 const change = fc.record({ file: fc.constantFrom(...FILES), place: fc.constantFrom('top', 'end') });
 const commits = fc.array(fc.record({ change, side: fc.constantFrom('main', 'other') }), { minLength: 1, maxLength: 3 });
 const edits = fc.array(fc.record({ change, stage: fc.boolean() }), { minLength: 1, maxLength: 3 });
-const request = fc.constantFrom<OperationRequest>(
+const request = fc.constantFrom<OperationRequest | 'reorder'>(
   { type: 'switchBranch', branch: 'other' },
   { type: 'createBranch', name: 'fresh', startPoint: 'other', checkout: true },
   { type: 'merge', source: 'other', strategy: 'auto' },
   { type: 'merge', source: 'other', strategy: 'no-ff' },
   { type: 'merge', source: 'other', strategy: 'rebase' },
+  'reorder',
 );
 const ending = fc.constantFrom('finish', 'finish', 'abort', 'skip');
 
@@ -33,9 +35,22 @@ async function everything(test: TestRepo): Promise<string> {
   return [...files, stashes, await test.git('diff', '--cached')].join('\n');
 }
 
+/** Swaps the latest commits around, which can conflict like any rebase. */
+async function reorder(test: TestRepo): Promise<OperationRequest> {
+  const { commits } = await readEditableCommits(test.repo);
+  // Not the first one, which has the files that the others change.
+  const latest = commits.slice(0, -1);
+  fc.pre(latest.length > 1);
+  return {
+    type: 'rebase',
+    base: latest.at(-1)!.parents[0]!,
+    items: latest.map((commit) => ({ commit: commit.oid, action: 'pick' })),
+  };
+}
+
 it('never loses a change, and undo always goes back to the start', { timeout: numRuns * 60_000 }, async () => {
   await fc.assert(
-    fc.asyncProperty(commits, edits, request, ending, async (history, own, action, end) => {
+    fc.asyncProperty(commits, edits, request, ending, async (history, own, chosen, end) => {
       const test = await TestRepo.create();
       for (const file of FILES) await test.write(file, base(file));
       await test.git('add', '--all');
@@ -54,6 +69,7 @@ it('never loses a change, and undo always goes back to the start', { timeout: nu
       // Later edits replace earlier ones, so only look for what's there now.
       const files = (await Promise.all(FILES.map((file) => test.read(file)))).join('\n');
       const marks = own.map((_, index) => `mine ${index}`).filter((mark) => files.includes(mark));
+      const action = chosen === 'reorder' ? await reorder(test) : chosen;
       const before = await test.fingerprint();
 
       const planned = await test.plan(action);
@@ -68,7 +84,7 @@ it('never loses a change, and undo always goes back to the start', { timeout: nu
       for (let turn = 0; (await test.service.state()).inProgress; turn++) {
         expect(turn).toBeLessThan(10);
         const { conflicted } = await test.service.state();
-        if (end !== 'finish') result = await test.perform({ type: end === 'skip' && action.type === 'merge' && action.strategy === 'rebase' ? 'skip' : 'abort' });
+        if (end !== 'finish') result = await test.perform({ type: end === 'skip' && (action.type === 'rebase' || (action.type === 'merge' && action.strategy === 'rebase')) ? 'skip' : 'abort' });
         else {
           if (conflicted.length > 0) await test.performOk({ type: 'resolve', paths: conflicted.map(({ path }) => path), side: 'theirs' });
           result = await test.perform({ type: 'continue' });

@@ -253,6 +253,7 @@ describe('other messages', () => {
     ['getConflict', { path: 'a' }],
     ['getComparison', { left: 'refs/heads/main', right: OID('a'), whole: true }],
     ['getOlderCommits', {}],
+    ['getEditableCommits', {}],
     ['getReleaseNotes', { left: null, right: OID('a') }],
     ['openWhatsNew', { tag: 'v1' }],
     ['searchFiles', { version: 'refs/tags/v1', query: '--open-files-in-pager=x', matchCase: true, pattern: false }],

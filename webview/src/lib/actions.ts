@@ -23,6 +23,8 @@ export type Place = { view: 'graph' | 'setup' | 'editor' | 'compare' } | { view:
 export type Choice =
   | { kind: 'start'; operation: OperationRequest; lists?: FormLists }
   | { kind: 'open'; open: (client: Pick<HostClient, 'request'>) => Promise<unknown> }
+  /** Opens the list of the latest commits, to change them. */
+  | { kind: 'editCommits' }
   /** Names in “quotes” are exactly the labels of that place, with … where a name goes. */
   | { kind: 'guide'; place: Place; instruction: string };
 
@@ -47,7 +49,7 @@ type Check = (repo: RepoState) => string | null;
 const needsCommit: Check = (repo) => (repo.head.oid ? null : 'Make your first commit first.');
 const needsRemote: Check = (repo) => (repo.remotes.length > 0 ? null : 'This project isn’t connected to a remote.');
 const needsBranch: Check = (repo) => (repo.head.branch ? null : 'You aren’t on a branch.');
-const needsNothingUnderWay: Check = (repo) => (repo.inProgress ? `Finish or abort the ${repo.inProgress} first.` : null);
+export const needsNothingUnderWay: Check = (repo) => (repo.inProgress ? `Finish or abort the ${repo.inProgress} first.` : null);
 const needsChanges: Check = (repo) => (repo.staged.length + repo.unstaged.length > 0 ? null : 'There are no changes.');
 const needsStaged: Check = (repo) => (repo.staged.length > 0 ? null : 'Stage some changes first.');
 const needsUnstaged: Check = (repo) => (repo.unstaged.length > 0 ? null : 'There are no changes that aren’t staged.');
@@ -298,10 +300,10 @@ export const ACTIONS: readonly Action[] = [
     title: 'Change, reorder or combine earlier commits',
     sentence: 'Rewrites messages, squashes, reorders or drops commits.',
     icon: 'edit-commits',
-    words: 'git rebase -i interactive squash fixup reword drop amend message history typo',
+    words: 'git rebase -i interactive squash fixup reword drop amend message history typo reorder order move swap',
     group: 'fix',
     unavailable: rewriting,
-    choose: () => inGraph('Select the oldest commit you want to change, then choose “Edit from here …”, or “Edit commit” for the latest one.'),
+    choose: () => ({ kind: 'editCommits' }),
   },
   {
     id: 'amend',

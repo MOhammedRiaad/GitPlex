@@ -5,6 +5,7 @@ import type { FileChange, LineSide, Mode, Person, RepoState, StoppedCommit, Webs
 import { ignoreChoices } from '../../../src/shared/ignoreChoices';
 import { describeSync, plural } from '../lib/format';
 import { type Action, compareSides } from '../lib/actions';
+import { useEditCommits } from '../lib/editCommits';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { useLoaded } from '../lib/useLoaded';
@@ -73,6 +74,7 @@ export function Sidebar({ repo, mode, repositoryCount }: { repo: RepoState; mode
 function useFindAction(repo: RepoState, mode: Mode) {
   const client = useClient();
   const { start, report } = useOperations();
+  const editCommits = useEditCommits(repo);
   const [showing, setShowing] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -98,6 +100,7 @@ function useFindAction(repo: RepoState, mode: Mode) {
     const choice = action.choose(repo, mode);
     if (choice.kind === 'start') void start(choice.operation, choice.lists);
     else if (choice.kind === 'open') void choice.open(client).catch(report);
+    else if (choice.kind === 'editCommits') editCommits();
     else {
       setHint(choice.instruction);
       if (choice.place.view === 'graph') void client.request('openGraph', {}).catch(report);

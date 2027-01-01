@@ -17,6 +17,7 @@ import type {
   LogPage,
   Mode,
   OlderCommits,
+  EditableCommits,
   OperationRequest,
   OperationResult,
   PatchSource,
@@ -117,6 +118,7 @@ export interface Methods {
   getRewrite: [{ left: string; right: string }, Rewrite];
   getComparison: [{ left: string; right: string; whole: boolean }, Comparison];
   getOlderCommits: [Record<string, never>, OlderCommits];
+  getEditableCommits: [Record<string, never>, EditableCommits];
   getFinishedBranches: [Record<string, never>, FinishedBranches];
   /** The name and address that new commits get. */
   getIdentity: [Record<string, never>, Identity];

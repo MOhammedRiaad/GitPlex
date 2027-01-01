@@ -50,7 +50,7 @@ Describe what you want to do, and find the action for it:
 - **Fix an older commit.** Forgot something? Stage it and add it to the commit it belongs to. GitPlex suggests the one that touched the same lines.
 - **Fix several older commits at once.** Stage your fixes and spread them over your commits. GitPlex puts each line into the commit that last changed it, and shows you which before it starts. What doesn't clearly belong to one of them stays staged.
 - **Change an older commit.** GitPlex stops at the commit you choose. Change its files, try them out, and continue. Git then puts the newer commits back on top.
-- **Tidy up commits.** Select a commit in the graph to move, combine, rename or remove it and the newer ones. Split a commit that has too much in it, by file or by line, or copy one from another branch.
+- **Tidy up commits.** Choose “Edit commits” above the graph, then drag your latest commits into another order, or combine, rename or remove them. Changes you haven’t committed are put aside and brought back. Split a commit that has too much in it, by file or by line, or copy one from another branch.
 - **Combine commits.** Turn a commit and everything after it into one, even across merges. Your files don't change, so nothing can conflict.
 - **Go back to an earlier version.** Make your files the same as in any older commit, with a new commit. The history stays, so it's safe on shared branches.
 - **Take back several commits.** Revert everything since a commit, or only the ones you choose. One undo covers them all.

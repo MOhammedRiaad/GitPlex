@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CommitDetails, CommitSummary, Ref, RepoState, Signature, WebsiteInfo } from '../../../src/shared/types';
 import { combinedMessage, currentVersion, fullDate, goBackMessage, partlyRevertedMessage, plural } from '../lib/format';
+import { NOT_EDITABLE, type NotEditable } from '../lib/history';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { CommitNote } from './CommitNote';
@@ -20,6 +21,7 @@ export function CommitPanel({
   expert,
   lane,
   editable,
+  notEditable,
   sinceThen,
   onClose,
   onFileHistory,
@@ -33,6 +35,8 @@ export function CommitPanel({
   lane: number;
   /** This commit and the newer ones, newest first, when they can be edited. */
   editable: CommitSummary[] | null;
+  /** Why not, when that’s known. */
+  notEditable: NotEditable | null;
   /** The same with merges, and without what came in through them. */
   sinceThen: CommitSummary[] | null;
   onClose: () => void;
@@ -94,6 +98,9 @@ export function CommitPanel({
           </div>
           {commit.signature && <SignatureNote signature={commit.signature} />}
           <CommitNote commit={commit} repo={repo} expert={expert} />
+          {commit.inHead && !editable && (commit.parents.length > 1 || notEditable) && (
+            <p className="hint">{NOT_EDITABLE[commit.parents.length > 1 ? 'merge' : notEditable!]}</p>
+          )}
           <div className="button-row">
             <button
               type="button"

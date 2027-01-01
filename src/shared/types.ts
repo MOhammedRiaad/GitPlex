@@ -397,6 +397,18 @@ export interface OlderCommits {
   oldestLocal: string | null;
 }
 
+/** Why the list of commits that can be edited ends before the first commit of the project. */
+export type EditableStop = 'merge' | 'limit' | 'shallow';
+
+export interface EditableCommits {
+  /** From HEAD along first parents, newest first. */
+  commits: CommitSummary[];
+  /** Null when the list reaches the first commit of the project. */
+  stop: EditableStop | null;
+  /** The subject of the merge that ends the list. */
+  merge?: string;
+}
+
 /** A branch that probably isn’t needed anymore. */
 export interface FinishedBranch {
   name: string;

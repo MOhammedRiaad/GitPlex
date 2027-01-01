@@ -136,5 +136,8 @@ describe('taking changes along', () => {
     expect(canTakeAlong({ type: 'merge', source: 'x', strategy: 'squash' })).toBe(false);
     expect(canTakeAlong({ type: 'merge', source: 'x', strategy: 'auto' })).toBe(true);
     expect(canTakeAlong({ type: 'push', force: false })).toBe(false);
+    const edit = (action: 'pick' | 'edit') => ({ type: 'rebase' as const, base: null, items: [{ commit: 'a'.repeat(40), action }] });
+    expect(canTakeAlong(edit('pick'))).toBe(true);
+    expect(canTakeAlong(edit('edit'))).toBe(false);
   });
 });

@@ -253,7 +253,7 @@ describe('the graph', () => {
     await user.click(screen.getByText('Elsewhere'));
     await user.click(await screen.findByRole('button', { name: 'Copy to main' }));
     expect(host.executed()).toEqual([{ type: 'cherryPick', commit: OID('d') }]);
-    expect(screen.queryByRole('button', { name: /Revert|Edit/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Revert|Edit from|Edit commit$/ })).not.toBeInTheDocument();
     await user.click(screen.getByText('Middle'));
     expect(await screen.findByRole('button', { name: 'Revert commit' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Copy to main' })).not.toBeInTheDocument();
