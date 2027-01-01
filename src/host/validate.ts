@@ -25,8 +25,8 @@ const anyPaths = z.array(path);
 const revision = z.string().min(1).max(1000).refine((value) => !value.startsWith('-') && !/[\x00-\x1f\x7f]/.test(value));
 /** A branch or tag by its full name. Characters that Git doesn’t allow in one would make it something else. */
 // eslint-disable-next-line no-control-regex
-const fullRef = z.string().max(1000).regex(/^refs\/(?:heads|remotes|tags)\/(?!.*(?:\.\.|@\{))[^\x00-\x20\x7f~^:?*[\\]+$/);
-const oid = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
+export const fullRef = z.string().max(1000).regex(/^refs\/(?:heads|remotes|tags)\/(?!.*(?:\.\.|@\{))[^\x00-\x20\x7f~^:?*[\\]+$/);
+export const oid = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
 
 /** Says which content something was chosen from. */
 const contentId = z.string().regex(/^[0-9a-f]{16}$/);

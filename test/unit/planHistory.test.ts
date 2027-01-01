@@ -158,6 +158,14 @@ describe('editing commits', () => {
     expect(accepted(rebase(item('1'), item('2'), item('3', 'fixup')), ctx()).plan.todo).toEqual(['pick 2222222 Commit 2', 'fixup 3333333 Commit 3']);
   });
 
+  it('leaves a commit alone that gets the message it has', () => {
+    const facts = ctx({ sameMessages: new Set([OID('1'), OID('2')]) });
+    expect(refused(rebase(item('1', 'reword', 'Commit 1'), item('2'), item('3')), facts)).toContain('Nothing to change yet.');
+    const { plan, script } = accepted(rebase(item('1'), item('3', 'reword', 'New'), item('2', 'reword', 'Commit 2')), facts);
+    expect(plan.todo).toEqual(['reword 3333333 Commit 3', 'pick 2222222 Commit 2']);
+    expect(script!.messages).toEqual({ [OID('3')]: 'New' });
+  });
+
   it('keeps one commit before the removed ones, because Git stops when nothing else is left', () => {
     const { plan, label } = accepted(rebase(item('1'), item('2', 'drop'), item('3', 'drop')), ctx());
     expect(plan.steps[0]!.command).toBe(`git rebase --interactive --empty=drop ${OID('0')}`);

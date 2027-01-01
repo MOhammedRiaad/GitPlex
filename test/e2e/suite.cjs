@@ -741,6 +741,45 @@ const tests = {
     await until('the sidebar plans the undo', () => requests.includes('plan'));
   },
 
+  async 'runs a command of the menu of a commit in the graph'({ requests, states }) {
+    const root = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    const start = git('rev-parse', 'HEAD');
+    const config = () => vscode.workspace.getConfiguration('gitplex');
+    const before = config().inspect('mode').globalValue;
+    writeFileSync(join(root, 'menu.txt'), 'menu\n');
+    git('add', 'menu.txt');
+    git('commit', '--quiet', '--message', 'Add a file for the menu');
+    const commit = git('rev-parse', 'HEAD');
+    try {
+      // Without a preview, which nobody here could agree to.
+      await config().update('mode', 'expert', vscode.ConfigurationTarget.Global);
+      await until('the mode and the commit are noticed', () => states.at(-1)?.mode === 'expert' && states.at(-1).repo.head.oid === commit);
+      // A graph that an earlier test opened may have a dialog on it.
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+      requests.length = 0;
+      await vscode.commands.executeCommand('gitplex.openGraph');
+      await until('the graph asks for history', () => requests.includes('getLog'));
+      // The answer has to reach the page and be drawn.
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      // What VS Code passes after a right click on the row.
+      await vscode.commands.executeCommand('gitplex.menu.commit.revert', {
+        webview: 'gitplex.graph',
+        webviewSection: 'commit',
+        preventDefaultContextMenuItems: true,
+        gitplexRoot: states.at(-1).repo.root,
+        gitplexCommit: commit,
+        gitplexHead: true,
+        gitplexInHead: true,
+      });
+      await until('the commit is reverted', () => git('log', '-1', '--format=%s') === 'Revert "Add a file for the menu"');
+      assert.equal(git('rev-parse', 'HEAD~1'), commit);
+      assert.throws(() => readFileSync(join(root, 'menu.txt')));
+    } finally {
+      await config().update('mode', before, vscode.ConfigurationTarget.Global);
+      git('reset', '--quiet', '--keep', start);
+    }
+  },
+
   async 'remembers the mode'() {
     await vscode.commands.executeCommand('gitplex.toggleMode');
     assert.equal(vscode.workspace.getConfiguration('gitplex').get('mode'), 'expert');

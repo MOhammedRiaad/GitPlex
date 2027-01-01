@@ -125,9 +125,9 @@ export class VsCodeEditor implements Editor {
     await vscode.env.openExternal(url as unknown as vscode.Uri);
   }
 
-  async copyText(text: string): Promise<void> {
+  async copyText(text: string, done = 'Link copied'): Promise<void> {
     await vscode.env.clipboard.writeText(text);
-    vscode.window.setStatusBarMessage('Link copied', 4000);
+    vscode.window.setStatusBarMessage(done, 4000);
   }
 
   offerSettings(message: string, setting: string): void {

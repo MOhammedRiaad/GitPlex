@@ -124,6 +124,23 @@ describe('turning 1 2 3 into 1 3 2', () => {
   });
 });
 
+describe('changing only a message', () => {
+  it('does nothing when it’s the one the commit has, and takes any real change', async () => {
+    const test = await TestRepo.create();
+    await three(test);
+    const body = 'Größe ändern\n\n# Not a comment\n\nWhy it’s needed.';
+    await test.write('body.txt', 'x');
+    await test.git('add', 'body.txt');
+    await test.git('commit', '--quiet', '--cleanup=verbatim', '-m', body);
+    const [head, parent] = (await test.git('rev-parse', 'HEAD', 'HEAD~1')).split('\n') as [string, string];
+    const reword = (message: string): Rebase => ({ type: 'rebase', base: parent, items: [{ commit: head, action: 'reword', message }] });
+    for (const same of [body, `${body}\n`]) expect(await test.plan(reword(same))).toMatchObject({ ok: false, problem: 'Nothing to change yet.' });
+    expect(await test.plan(reword(body.replace('Why', 'why')))).toMatchObject({ ok: true });
+    await roundTrip(test, reword('Shorter'));
+    expect(await subjects(test)).toEqual(['Initial commit', 'One', 'Two', 'Three', 'Shorter']);
+  });
+});
+
 describe('a conflict on the way', () => {
   /** Two and Three change the same line, so swapping them conflicts. */
   async function conflicting() {

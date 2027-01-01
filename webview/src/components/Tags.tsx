@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { RepoState } from '../../../src/shared/types';
+import { tagAction } from '../lib/branchActions';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
 import { Count } from './Count';
@@ -51,46 +52,49 @@ export function Tags({ repo }: { repo: RepoState }) {
           />
         )}
         <ul className="file-list" aria-label="Tags">
-          {found.slice(0, MAX_SHOWN).map(({ fullName, name, oid }) => (
-            <li key={fullName} className="row">
-              <button
-                type="button"
-                className="row-main"
-                title={`Show ${name} in the graph`}
-                onClick={() => void client.request('openGraph', { target: { commit: oid } })}
-              >
-                <Icon name="code:tag" />
-                <span className="row-name">{name}</span>
-              </button>
-              <span className="row-actions">
-                <IconButton
-                  icon="code:list-unordered"
-                  label={`What’s new in ${name}`}
-                  onClick={() => void client.request('openWhatsNew', { tag: name }).catch(report)}
-                />
-                {hasRemote && (
+          {found.slice(0, MAX_SHOWN).map((ref) => {
+            const { fullName, name, oid } = ref;
+            return (
+              <li key={fullName} className="row">
+                <button
+                  type="button"
+                  className="row-main"
+                  title={`Show ${name} in the graph`}
+                  onClick={() => void client.request('openGraph', { target: { commit: oid } })}
+                >
+                  <Icon name="code:tag" />
+                  <span className="row-name">{name}</span>
+                </button>
+                <span className="row-actions">
                   <IconButton
-                    icon="push"
-                    label={`Push ${name}`}
-                    disabled={busy}
-                    onClick={() => void start({ type: 'pushTag', tag: name })}
+                    icon="code:list-unordered"
+                    label={`What’s new in ${name}`}
+                    onClick={() => void client.request('openWhatsNew', { tag: name }).catch(report)}
                   />
-                )}
-                <IconButton
-                  icon="code:edit"
-                  label={`Rename ${name}`}
-                  disabled={busy}
-                  onClick={() => void start({ type: 'renameTag', tag: name, to: name, ...(hasRemote ? { onRemote: false } : {}) })}
-                />
-                <IconButton
-                  icon="code:trash"
-                  label={`Delete ${name}`}
-                  disabled={busy}
-                  onClick={() => void start({ type: 'deleteTag', tag: name, ...(hasRemote ? { onRemote: false } : {}) })}
-                />
-              </span>
-            </li>
-          ))}
+                  {hasRemote && (
+                    <IconButton
+                      icon="push"
+                      label={`Push ${name}`}
+                      disabled={busy}
+                      onClick={() => void start({ type: 'pushTag', tag: name })}
+                    />
+                  )}
+                  <IconButton
+                    icon="code:edit"
+                    label={`Rename ${name}`}
+                    disabled={busy}
+                    onClick={() => void start({ type: 'renameTag', tag: name, to: name, ...(hasRemote ? { onRemote: false } : {}) })}
+                  />
+                  <IconButton
+                    icon="code:trash"
+                    label={`Delete ${name}`}
+                    disabled={busy}
+                    onClick={() => tagAction('delete').run({ repo, tag: ref }, { client, start, report })}
+                  />
+                </span>
+              </li>
+            );
+          })}
         </ul>
         {found.length === 0 && <p className="hint">No tag matches “{filter}”.</p>}
         {found.length > MAX_SHOWN && (

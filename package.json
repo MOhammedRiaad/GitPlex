@@ -266,9 +266,503 @@
         "command": "gitplex.openGuide",
         "title": "Open Getting Started Guide",
         "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.newBranch",
+        "title": "New Branch From Here…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.cherryPick",
+        "title": "Copy to Current Branch",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.revert",
+        "title": "Revert Commit",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.uncommit",
+        "title": "Take Back Commit",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.changeMessage",
+        "title": "Change Its Message…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.edit",
+        "title": "Edit From Here…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.split",
+        "title": "Split Commit…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.combine",
+        "title": "Combine From Here to Now…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.moveCommits",
+        "title": "Move to a New Branch…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.goBack",
+        "title": "Go Back to This Version…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.moveBranch",
+        "title": "Move Current Branch Here…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.goToCommit",
+        "title": "Go to Commit",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.tag",
+        "title": "Tag This Commit…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.compare",
+        "title": "Compare With Current",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.search",
+        "title": "Search Its Files",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.copyId",
+        "title": "Copy Commit ID",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.copyMessage",
+        "title": "Copy Commit Message",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.openWebsite",
+        "title": "Open on Website",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.commit.copyLink",
+        "title": "Copy Link",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.switch",
+        "title": "Switch to Branch",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.track",
+        "title": "Work on This Branch",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.newBranch",
+        "title": "New Branch From Here…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.merge",
+        "title": "Merge Into Current…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.update",
+        "title": "Update Without Switching",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.compare",
+        "title": "Compare With Current",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.rename",
+        "title": "Rename…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.delete",
+        "title": "Delete…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.deleteRemote",
+        "title": "Delete on the Remote…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.worktree",
+        "title": "Open in Its Own Folder…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.copyName",
+        "title": "Copy Branch Name",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.openWebsite",
+        "title": "Open on Website",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.branch.copyLink",
+        "title": "Copy Link",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.tag.newBranch",
+        "title": "New Branch From Here…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.tag.delete",
+        "title": "Delete Tag…",
+        "category": "GitPlex"
+      },
+      {
+        "command": "gitplex.menu.tag.copyName",
+        "title": "Copy Tag Name",
+        "category": "GitPlex"
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "gitplex.menu.commit.newBranch",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.cherryPick",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.revert",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.uncommit",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.changeMessage",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.edit",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.split",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.combine",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.moveCommits",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.goBack",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.moveBranch",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.goToCommit",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.tag",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.compare",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.search",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.copyId",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.copyMessage",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.openWebsite",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.commit.copyLink",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.switch",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.track",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.newBranch",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.merge",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.update",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.compare",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.rename",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.delete",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.deleteRemote",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.worktree",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.copyName",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.openWebsite",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.branch.copyLink",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.tag.newBranch",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.tag.delete",
+          "when": "false"
+        },
+        {
+          "command": "gitplex.menu.tag.copyName",
+          "when": "false"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "gitplex.menu.commit.newBranch",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit'",
+          "group": "1_commit@1"
+        },
+        {
+          "command": "gitplex.menu.commit.cherryPick",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && !gitplexInHead",
+          "group": "2_commit@1"
+        },
+        {
+          "command": "gitplex.menu.commit.revert",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && !gitplexNotInHead",
+          "group": "2_commit@2"
+        },
+        {
+          "command": "gitplex.menu.commit.uncommit",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && gitplexHead",
+          "group": "2_commit@3"
+        },
+        {
+          "command": "gitplex.menu.commit.changeMessage",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && gitplexEditable",
+          "group": "3_commit@1"
+        },
+        {
+          "command": "gitplex.menu.commit.edit",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && gitplexEditable",
+          "group": "3_commit@2"
+        },
+        {
+          "command": "gitplex.menu.commit.split",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && gitplexEditable",
+          "group": "3_commit@3"
+        },
+        {
+          "command": "gitplex.menu.commit.combine",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && !gitplexNotInHead && !gitplexHead",
+          "group": "3_commit@4"
+        },
+        {
+          "command": "gitplex.menu.commit.moveCommits",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && !gitplexNotInHead && gitplexOnBranch && gitplexHasParent",
+          "group": "3_commit@5"
+        },
+        {
+          "command": "gitplex.menu.commit.goBack",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && !gitplexNotInHead && !gitplexHead",
+          "group": "4_commit@1"
+        },
+        {
+          "command": "gitplex.menu.commit.moveBranch",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && gitplexOnBranch && !gitplexHead",
+          "group": "4_commit@2"
+        },
+        {
+          "command": "gitplex.menu.commit.goToCommit",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && gitplexExpert && !gitplexHead",
+          "group": "4_commit@3"
+        },
+        {
+          "command": "gitplex.menu.commit.tag",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit'",
+          "group": "5_commit@1"
+        },
+        {
+          "command": "gitplex.menu.commit.compare",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && !gitplexHead && gitplexHasHead",
+          "group": "5_commit@2"
+        },
+        {
+          "command": "gitplex.menu.commit.search",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit'",
+          "group": "5_commit@3"
+        },
+        {
+          "command": "gitplex.menu.commit.copyId",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit'",
+          "group": "6_commit@1"
+        },
+        {
+          "command": "gitplex.menu.commit.copyMessage",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit'",
+          "group": "6_commit@2"
+        },
+        {
+          "command": "gitplex.menu.commit.openWebsite",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && gitplexWeb",
+          "group": "6_commit@3"
+        },
+        {
+          "command": "gitplex.menu.commit.copyLink",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'commit' && gitplexWeb",
+          "group": "6_commit@4"
+        },
+        {
+          "command": "gitplex.menu.branch.switch",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch' && !gitplexRemote && !gitplexCurrent && !gitplexElsewhere",
+          "group": "1_branch@1"
+        },
+        {
+          "command": "gitplex.menu.branch.track",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch' && gitplexRemote",
+          "group": "1_branch@2"
+        },
+        {
+          "command": "gitplex.menu.branch.newBranch",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch'",
+          "group": "2_branch@1"
+        },
+        {
+          "command": "gitplex.menu.branch.merge",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch' && !gitplexCurrent",
+          "group": "2_branch@2"
+        },
+        {
+          "command": "gitplex.menu.branch.update",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch' && gitplexCanUpdate",
+          "group": "2_branch@3"
+        },
+        {
+          "command": "gitplex.menu.branch.compare",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch' && !gitplexCurrent && gitplexHasHead",
+          "group": "3_branch@1"
+        },
+        {
+          "command": "gitplex.menu.branch.rename",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch' && !gitplexRemote",
+          "group": "4_branch@1"
+        },
+        {
+          "command": "gitplex.menu.branch.delete",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch' && !gitplexRemote && !gitplexCurrent && !gitplexElsewhere",
+          "group": "4_branch@2"
+        },
+        {
+          "command": "gitplex.menu.branch.deleteRemote",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch' && gitplexRemote",
+          "group": "4_branch@3"
+        },
+        {
+          "command": "gitplex.menu.branch.worktree",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch' && !gitplexRemote && !gitplexCurrent && !gitplexElsewhere",
+          "group": "5_branch@1"
+        },
+        {
+          "command": "gitplex.menu.branch.copyName",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch'",
+          "group": "6_branch@1"
+        },
+        {
+          "command": "gitplex.menu.branch.openWebsite",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch' && gitplexWeb",
+          "group": "6_branch@2"
+        },
+        {
+          "command": "gitplex.menu.branch.copyLink",
+          "when": "(webviewId == 'gitplex.graph' || webviewId == 'gitplex.sidebar') && webviewSection == 'branch' && gitplexWeb",
+          "group": "6_branch@3"
+        },
+        {
+          "command": "gitplex.menu.tag.newBranch",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'tag'",
+          "group": "1_tag@1"
+        },
+        {
+          "command": "gitplex.menu.tag.delete",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'tag'",
+          "group": "1_tag@2"
+        },
+        {
+          "command": "gitplex.menu.tag.copyName",
+          "when": "webviewId == 'gitplex.graph' && webviewSection == 'tag'",
+          "group": "1_tag@3"
+        }
+      ],
       "view/title": [
         {
           "command": "gitplex.openGraph",

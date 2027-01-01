@@ -1,3 +1,4 @@
+import type { MenuTarget, ViewMenuAction } from './menu';
 import type {
   Blame,
   CommitDetails,
@@ -193,6 +194,8 @@ export type HostMessage =
   | { kind: 'state'; state: ViewState }
   | { kind: 'openOperation'; operation: OperationRequest }
   | { kind: 'show'; target: GraphTarget }
+  /** An entry was chosen in the menu that a right click opened in this view. */
+  | { kind: 'menu'; action: ViewMenuAction; target: MenuTarget }
   /** Opens the list of actions in the sidebar. */
   | { kind: 'findAction' }
   /** Another view ran an action, so messages about earlier ones are out of date. */

@@ -1,17 +1,20 @@
 import { useState } from 'react';
 import { forkChoice } from '../../../src/shared/fork';
-import type { Ref, RepoState, WebsiteInfo, Worktree } from '../../../src/shared/types';
+import type { Ref, RepoState, WebsiteInfo } from '../../../src/shared/types';
+import { BRANCH_ACTIONS, branchAction, branchContext, type BranchFacts, branchFacts, namesOnRemote, withoutRemote } from '../lib/branchActions';
 import { useClient } from '../lib/host';
-import { currentVersion } from '../lib/format';
+import { useMenu } from '../lib/menu';
 import { useOperations } from '../lib/operations';
-import { BranchLinks } from './Website';
 import { Count } from './Count';
 import { Icon, IconButton } from './Icon';
 
 const FILTER_FROM = 8;
+const LOCAL_BUTTONS = ['update', 'openWebsite', 'copyLink', 'compare', 'merge', 'worktree', 'setUpstream', 'rename', 'delete'];
+const REMOTE_BUTTONS = ['openWebsite', 'copyLink', 'compare', 'merge', 'deleteRemote'];
 
 export function Branches({ repo, expert, website }: { repo: RepoState; expert: boolean; website: WebsiteInfo | null }) {
-  const { start, busy } = useOperations();
+  const client = useClient();
+  const { start, busy, report, explain } = useOperations();
   const [filter, setFilter] = useState('');
   const matches = (ref: Ref) => ref.name.toLowerCase().includes(filter.trim().toLowerCase());
   const all = repo.refs.filter((ref) => ref.kind !== 'tag');
@@ -22,12 +25,25 @@ export function Branches({ repo, expert, website }: { repo: RepoState; expert: b
   const localNames = new Set(all.filter((ref) => ref.kind === 'local').map((ref) => ref.name));
   // Remote branches you already work on are listed under your own.
   const remote = all.filter((ref) => ref.kind === 'remote' && matches(ref) && !localNames.has(withoutRemote(repo, ref)));
-  const upstreams = all.filter((ref) => ref.kind === 'remote');
   const fork = forkChoice(repo);
-  const onRemote = new Set(repo.refs.filter((ref) => ref.kind === 'remote').map((ref) => withoutRemote(repo, ref)));
+  const onRemote = namesOnRemote(repo);
+  const factsOf = (ref: Ref) => branchFacts(repo, ref, { website, onRemote, chooseUpstream: expert });
+  const tools = { client, start, report };
+
+  useMenu((chosen, { ref }) => {
+    const action = BRANCH_ACTIONS.find((candidate) => `branch.${candidate.id}` === chosen);
+    if (!action || (busy && !action.whileBusy)) return;
+    const branch = all.find((candidate) => candidate.fullName === ref);
+    if (!branch) return explain('That branch isn’t there anymore.');
+    const facts = factsOf(branch);
+    if (!action.applies(facts)) {
+      return explain('That isn’t possible for this branch anymore.', 'Right-click it again to see what you can do.');
+    }
+    action.run(facts, tools);
+  });
 
   return (
-    <section aria-label="Branches">
+    <section aria-label="Branches" data-vscode-context={JSON.stringify({ gitplexRoot: repo.root })}>
       <div className="title-row">
         <h2>Branches</h2>
         {localNames.size > 1 && (
@@ -92,17 +108,7 @@ export function Branches({ repo, expert, website }: { repo: RepoState; expert: b
       )}
       <ul className="file-list" aria-label="Your branches">
         {local.map((ref) => (
-          <LocalBranch
-            key={ref.fullName}
-            branch={ref}
-            current={isCurrent(ref)}
-            head={currentVersion(repo.head)}
-            elsewhere={repo.worktrees.find((tree) => tree.branch === ref.name && !tree.current) ?? null}
-            upstreams={expert ? upstreams.map((other) => other.name) : []}
-            sameName={upstreams.find((other) => withoutRemote(repo, other) === ref.name)?.name ?? null}
-            // The host refuses those that aren’t on a remote, so only offer the ones that look pushed.
-            website={website?.available && (onRemote.has(ref.name) || (ref.upstream !== undefined && !ref.upstreamGone)) ? website : null}
-          />
+          <LocalBranch key={ref.fullName} facts={factsOf(ref)} />
         ))}
       </ul>
       {filter && local.length + remote.length === 0 && <p className="hint">No branch matches “{filter}”.</p>}
@@ -113,36 +119,24 @@ export function Branches({ repo, expert, website }: { repo: RepoState; expert: b
             <Count value={remote.length} />
           </summary>
           <ul className="file-list" aria-label="Remote branches">
-            {remote.map((ref) => (
-              <li key={ref.fullName} className="row">
-                <button
-                  type="button"
-                  className="row-main"
-                  title={`Work on ${ref.name}`}
-                  disabled={busy}
-                  onClick={() => void start({ type: 'trackBranch', remoteBranch: ref.name })}
-                >
-                  <Icon name="remote" />
-                  <span className="row-name">{ref.name}</span>
-                </button>
-                <span className="row-actions">
-                  {website?.available && <BranchLinks branch={ref} server={website.name} />}
-                  <CompareButton branch={ref} head={currentVersion(repo.head)} />
-                  <IconButton
-                    icon="merge"
-                    label={`Merge ${ref.name} into the current branch`}
+            {remote.map((ref) => {
+              const facts = factsOf(ref);
+              return (
+                <li key={ref.fullName} className="row" data-vscode-context={JSON.stringify(branchContext(facts))}>
+                  <button
+                    type="button"
+                    className="row-main"
+                    title={`Work on ${ref.name}`}
                     disabled={busy}
-                    onClick={() => void start({ type: 'merge', source: ref.name, strategy: 'auto' })}
-                  />
-                  <IconButton
-                    icon="code:trash"
-                    label={`Delete ${ref.name} on the remote`}
-                    disabled={busy}
-                    onClick={() => void start({ type: 'deleteRemoteBranch', branch: ref.name })}
-                  />
-                </span>
-              </li>
-            ))}
+                    onClick={() => branchAction('track').run(facts, tools)}
+                  >
+                    <Icon name="remote" />
+                    <span className="row-name">{ref.name}</span>
+                  </button>
+                  <RowActions facts={facts} buttons={REMOTE_BUTTONS} />
+                </li>
+              );
+            })}
           </ul>
         </details>
       )}
@@ -150,45 +144,35 @@ export function Branches({ repo, expert, website }: { repo: RepoState; expert: b
   );
 }
 
-function CompareButton({ branch, head }: { branch: Ref; head: string | null }) {
+function RowActions({ facts, buttons }: { facts: BranchFacts; buttons: readonly string[] }) {
   const client = useClient();
-  if (!head) return null;
+  const { start, busy, report } = useOperations();
   return (
-    <IconButton
-      icon="code:git-compare"
-      label={`Compare ${branch.name} with the current branch`}
-      onClick={() => void client.request('openCompare', { left: head, right: branch.fullName })}
-    />
+    <span className="row-actions">
+      {buttons
+        .map(branchAction)
+        .filter((action) => action.applies(facts))
+        .map((action) => (
+          <IconButton
+            key={action.id}
+            icon={action.icon}
+            label={action.label(facts)}
+            disabled={busy && !action.whileBusy}
+            onClick={() => action.run(facts, { client, start, report })}
+          />
+        ))}
+    </span>
   );
 }
 
-function LocalBranch({
-  branch,
-  current,
-  head,
-  elsewhere,
-  upstreams,
-  sameName,
-  website,
-}: {
-  branch: Ref;
-  current: boolean;
-  head: string | null;
-  /** Another folder that has this branch open. */
-  elsewhere: Worktree | null;
-  /** Remote branches to link it to. */
-  upstreams: readonly string[];
-  /** The remote branch with the same name, which is most often the right one. */
-  sameName: string | null;
-  website: WebsiteInfo | null;
-}) {
+function LocalBranch({ facts }: { facts: BranchFacts }) {
   const client = useClient();
   const { start, busy, report } = useOperations();
-  const { name, ahead = 0, behind = 0, upstream, upstreamGone } = branch;
-  const linked = upstream && !upstreamGone ? upstream : null;
+  const { branch, current, elsewhere } = facts;
+  const { name, ahead = 0, behind = 0 } = branch;
   const details = [elsewhere && `open in ${elsewhere.name}`, ahead > 0 && `${ahead} to push`, behind > 0 && `${behind} to pull`].filter(Boolean).join(', ');
   return (
-    <li className="row" aria-current={current ? 'true' : undefined}>
+    <li className="row" aria-current={current ? 'true' : undefined} data-vscode-context={JSON.stringify(branchContext(facts))}>
       <button
         type="button"
         className="row-main"
@@ -197,68 +181,14 @@ function LocalBranch({
         aria-disabled={current}
         onClick={() => {
           if (elsewhere) client.request('openWorktree', { path: elsewhere.path }).catch(report);
-          else if (!current) void start({ type: 'switchBranch', branch: name });
+          else if (!current) branchAction('switch').run(facts, { client, start, report });
         }}
       >
         <Icon name={current ? 'code:check' : elsewhere ? 'worktree' : 'branch'} />
         <span className="row-name">{name}</span>
         {details && <span className="row-detail">{details}</span>}
       </button>
-      <span className="row-actions">
-        {!current && !elsewhere && linked && behind > 0 && ahead === 0 && (
-          <IconButton
-            icon="pull"
-            label={`Update ${name} without switching to it`}
-            disabled={busy}
-            onClick={() => void start({ type: 'updateBranch', branch: name })}
-          />
-        )}
-        {website && <BranchLinks branch={branch} server={website.name} />}
-        {!current && <CompareButton branch={branch} head={head} />}
-        {!current && (
-          <IconButton
-            icon="merge"
-            label={`Merge ${name} into the current branch`}
-            disabled={busy}
-            onClick={() => void start({ type: 'merge', source: name, strategy: 'auto' })}
-          />
-        )}
-        {!current && !elsewhere && (
-          <IconButton
-            icon="worktree"
-            label={`Open ${name} in its own folder`}
-            disabled={busy}
-            onClick={() => void start({ type: 'addWorktree', branch: name, create: false, folder: '' })}
-          />
-        )}
-        {upstreams.length > 0 && (
-          <IconButton
-            icon="code:link"
-            label={`Choose the remote branch for ${name}`}
-            disabled={busy}
-            onClick={() => void start({ type: 'setUpstream', branch: name, upstream: linked ?? sameName }, { upstreams })}
-          />
-        )}
-        <IconButton
-          icon="code:edit"
-          label={`Rename ${name}`}
-          disabled={busy}
-          onClick={() => void start({ type: 'renameBranch', from: name, to: name })}
-        />
-        {!current && !elsewhere && (
-          <IconButton
-            icon="code:trash"
-            label={`Delete ${name}`}
-            disabled={busy}
-            onClick={() => void start({ type: 'deleteBranch', branch: name, force: false })}
-          />
-        )}
-      </span>
+      <RowActions facts={facts} buttons={LOCAL_BUTTONS} />
     </li>
   );
-}
-
-function withoutRemote(repo: RepoState, ref: Ref): string {
-  const remote = repo.remotes.find((name) => ref.name.startsWith(`${name}/`));
-  return remote ? ref.name.slice(remote.length + 1) : ref.name;
 }

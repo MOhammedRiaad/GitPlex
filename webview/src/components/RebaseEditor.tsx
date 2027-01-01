@@ -169,7 +169,9 @@ export function RebaseEditor({
                 </select>
                 {item.action === 'reword' && (
                   <textarea
-                    rows={2}
+                    rows={Math.max(2, Math.min(8, (item.message ?? '').split('\n').length))}
+                    // Where the dialog starts when it was opened to change this message.
+                    data-initial-focus
                     aria-label={`New message for ${name}`}
                     value={item.message ?? ''}
                     onChange={(event) => update(item.commit, { message: event.target.value })}

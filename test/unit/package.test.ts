@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { MINIMUM_GIT_VERSION } from '../../src/core/git/repository';
+import { MENU_ACTIONS } from '../../src/shared/menu';
 
 const root = join(import.meta.dirname, '../..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8').replaceAll('\r\n', '\n');
@@ -40,6 +41,10 @@ const known = (command: string) => commands.has(command) || views.some((view) =>
 /** Commands that were registered but not contributed are for the views, which run them with a target. */
 function commandProblems(contributed: ReadonlySet<string>, extension: string, editor: string): string[] {
   const registered = new Set([...extension.matchAll(/command\('(\w+)'/g)].map((match) => `gitplex.${match[1]}`));
+  // Those of the menus are registered in a loop over their list, which only counts when the loop is there.
+  if (/for \(const (\w+) of MENU_ACTIONS\)[^\n]*\bcommand\(`menu\.\$\{\1\}`/.test(extension)) {
+    for (const action of MENU_ACTIONS) registered.add(`gitplex.menu.${action}`);
+  }
   const internal = new Set([...editor.matchAll(/executeCommand\('(gitplex\.\w+)', target\)/g)].map((match) => match[1]!));
   return [
     ...[...contributed].filter((command) => !registered.has(command)).map((command) => `${command} isn’t registered`),
@@ -124,6 +129,10 @@ describe('the manifest', () => {
     expect(commandProblems(commands, extension, editor)).toEqual([]);
     expect(commandProblems(new Set([...commands, 'gitplex.nothing']), extension, editor)).toEqual(['gitplex.nothing isn’t registered']);
     expect(commandProblems(commands, `${extension}\ncommand('forgotten', () => 1)`, editor)).toEqual(['gitplex.forgotten isn’t contributed']);
+    const missing = MENU_ACTIONS.map((action) => `gitplex.menu.${action} isn’t registered`);
+    expect(commandProblems(commands, extension.replace('of MENU_ACTIONS', 'of []'), editor)).toEqual(missing);
+    const fewer = new Set([...commands].filter((command) => command !== 'gitplex.menu.commit.revert'));
+    expect(commandProblems(fewer, extension, editor)).toEqual(['gitplex.menu.commit.revert isn’t contributed']);
   });
 
   it('only names commands and views that exist in menus, the guide and when clauses', () => {

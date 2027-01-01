@@ -27,9 +27,11 @@ import { readSubmodules } from '../core/git/submodules';
 import { listWorktrees } from '../core/git/worktrees';
 import { OperationService, type PreviewSetting } from '../core/operations/service';
 import type { BlameTarget, CompareTarget, ConflictTarget, GraphTarget, HostMessage, LinesTarget, MethodName, Params, Result, SearchTarget, ViewState } from '../shared/protocol';
+import { isCopy, type MenuAction } from '../shared/menu';
 import type { Mode, OperationRequest, OperationResult, PatchSource, WebTarget } from '../shared/types';
 import { changeCount, type ChangeCount } from '../shared/changeCount';
 import { ignoreChoices } from '../shared/ignoreChoices';
+import { MENU_HINTS, parseMenuArgument, sectionOf } from './menu';
 import { parseWebviewMessage } from './validate';
 
 export interface HostSettings {
@@ -52,7 +54,8 @@ export interface Editor {
   openGraph(): Promise<void>;
   /** Opens a page in the browser. */
   openWebsite(url: string): Promise<void>;
-  copyText(text: string): Promise<void>;
+  /** `done` says what was copied. Without it, that’s a link. */
+  copyText(text: string, done?: string): Promise<void>;
   /** Says why there’s no website, with a button for the setting that would help. */
   offerSettings(message: string, setting: string): void;
   /** Opens the tab for submodules, folders, large files, checks and signing. */
@@ -363,6 +366,35 @@ export class Controller {
   requestFind(): void {
     this.pendingFind = true;
     this.deliverPending();
+  }
+
+  /** A command of the menu that a right click opens, with whatever it was given. */
+  async runMenu(action: MenuAction, argument: unknown): Promise<void> {
+    const click = parseMenuArgument(action, argument);
+    if (!click) throw new Error(MENU_HINTS[sectionOf(action)]);
+    // The type of the view is enough to find it, because there’s one graph and one sidebar.
+    const role = click.view === 'gitplex.graph' ? 'graph' : 'primary';
+    const post = [...this.views].find(([, view]) => view[role] && view.ready)?.[0];
+    if (!post) return;
+    const { repository } = this.sessionFor(post);
+    // A branch named main is in most projects, so it mustn’t be taken for the one in another.
+    if (click.root !== undefined && click.root !== repository.root) {
+      throw new Error('Another repository was opened in the meantime. Right-click again.');
+    }
+    if (!isCopy(action)) {
+      post({ kind: 'menu', action, target: click.target });
+      return;
+    }
+    const { commit, ref } = click.target;
+    if (!(await repository.resolve(commit ?? ref!))) {
+      throw new Error(commit ? 'That commit isn’t there anymore.' : `That ${sectionOf(action)} isn’t there anymore.`);
+    }
+    if (action === 'commit.copyId') await this.editor.copyText(commit!, 'Commit ID copied');
+    else if (action === 'commit.copyMessage') await this.editor.copyText(await repository.message(commit!), 'Commit message copied');
+    else {
+      const name = ref!.replace(/^refs\/(?:heads|remotes|tags)\//, '');
+      await this.editor.copyText(name, action === 'tag.copyName' ? 'Tag name copied' : 'Branch name copied');
+    }
   }
 
   /** Opens the graph, and shows a commit or the history of a file there. */

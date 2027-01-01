@@ -17,7 +17,7 @@ import {
   outsideFlag,
   withPaths,
 } from './planning';
-import { firstRewritten } from './rebaseRange';
+import { firstRewritten, keepSameMessages } from './rebaseRange';
 import { readStack, toRun, toShow, withBranches } from './stacked';
 
 type Request<T extends OperationRequest['type']> = Extract<OperationRequest, { type: T }>;
@@ -56,7 +56,7 @@ export function planCherryPick(commit: string, { state, target, pick }: PlanCont
 
 export function planRebase(request: Request<'rebase'>, context: PlanContext): Planned {
   const { state, range, rewritesPublished } = context;
-  const { items } = request;
+  const items = keepSameMessages(request.items, context.sameMessages);
   const commits = new Map(range.map((commit) => [commit.oid, commit]));
   const stale = refuse('The history changed since you opened this.', 'Close it and start again.');
   if (request.base !== null && !isObjectId(request.base)) return stale;

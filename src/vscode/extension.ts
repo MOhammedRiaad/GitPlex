@@ -10,6 +10,7 @@ import { GIT_FILES, isInsideGitFolder, isOwnGitFile } from '../host/watching';
 import { BlobProvider } from './blobs';
 import { createCounter } from './counter';
 import { VsCodeEditor } from './editor';
+import { MENU_ACTIONS } from '../shared/menu';
 import type { BlameTarget, CompareTarget, ConflictTarget, LinesTarget, SearchTarget } from '../shared/protocol';
 import type { OperationRequest } from '../shared/types';
 import { Views } from './views';
@@ -203,6 +204,8 @@ export async function activate(context: vscode.ExtensionContext) {
       if (state.focused) changed();
     }),
   );
+  // Only for the menus that a right click opens in the views, so they aren’t in the command palette.
+  for (const action of MENU_ACTIONS) context.subscriptions.push(command(`menu.${action}`, (argument: unknown) => controller.runMenu(action, argument).catch(explain)));
   await controller.discover();
   return context.extensionMode === vscode.ExtensionMode.Test ? { controller, counter, attention } : undefined;
 }

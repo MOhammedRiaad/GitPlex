@@ -1,3 +1,4 @@
+import type { MenuTarget, ViewMenuAction } from '../../../src/shared/menu';
 import type { GraphTarget, HostMessage, MethodName, Params, Result, ViewState, WebviewMessage } from '../../../src/shared/protocol';
 import type { OperationRequest } from '../../../src/shared/types';
 
@@ -50,6 +51,8 @@ export class HostClient {
   private readonly operationListener = new Inbox<OperationRequest>();
   private readonly findListener = new Inbox<true>();
   private readonly actedListeners = new Set<() => void>();
+  /** Nothing is kept for later, because a dialog that opens long after the click would surprise. */
+  private readonly menuListeners = new Set<(action: ViewMenuAction, target: MenuTarget) => void>();
   private readonly stateListeners = new Set<(state: ViewState) => void>();
   private readonly onMessage: (event: Event) => void;
   private readonly events: Pick<Window, 'addEventListener'> & Partial<Pick<Window, 'removeEventListener'>>;
@@ -91,6 +94,12 @@ export class HostClient {
   onActed(listener: () => void): () => void {
     this.actedListeners.add(listener);
     return () => this.actedListeners.delete(listener);
+  }
+
+  /** An entry of a menu, chosen in this view. */
+  onMenu(listener: (action: ViewMenuAction, target: MenuTarget) => void): () => void {
+    this.menuListeners.add(listener);
+    return () => this.menuListeners.delete(listener);
   }
 
   onOperation(listener: (operation: OperationRequest) => void): () => void {
@@ -162,6 +171,11 @@ export class HostClient {
         break;
       case 'findAction':
         this.findListener.deliver(true);
+        break;
+      case 'menu':
+        if (typeof message.action === 'string' && typeof message.target === 'object' && message.target !== null) {
+          for (const listener of this.menuListeners) listener(message.action, message.target);
+        }
         break;
       case 'acted':
         for (const listener of this.actedListeners) listener();

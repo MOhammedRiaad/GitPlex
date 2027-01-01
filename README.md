@@ -9,7 +9,7 @@ Use Git from a friendly interface inside VS Code. See what an action will do bef
 - **Do everyday work without the terminal.** Stage, commit, amend, discard, branch, merge, revert, fetch, pull and push. A new branch starts where you are, or from another branch or tag that you choose.
 - **See what will happen first.** Beginner mode shows a preview before every action that changes your history or branches. It lists the commits you'll get, the files likely to conflict, and the exact Git command with an explanation. Expert mode adds more options and previews only the risky actions.
 - **Undo.** Before an action changes your files, commits or branches, GitPlex takes a restore point. Undo puts back branches, staged changes and files, including new files that were never committed. Redo works too. Some things [can't be undone](#what-undo-cant-do).
-- **See your history as a graph.** Every branch, tag and merge, with search and full keyboard support.
+- **See your history as a graph.** Every branch, tag and merge, with search and full keyboard support. Right-click a commit, or a branch or tag there and in the sidebar, to see what you can do with it.
 - **Not sure where something is?** Choose **Find an action** in the sidebar, or run **GitPlex: Find an Action**, and describe what you want to do in your own words. It opens the action, or tells you where it is and what to choose there.
 
 Before a merge, the preview shows the likely conflicts, the commits you'll get and the Git commands:

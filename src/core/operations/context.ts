@@ -1,6 +1,6 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ChosenLines, CommitDetails, CommitSummary, FileChange, Hooks, Identity, LargeFiles, OperationRequest, Ref, Remote, RepoState } from '../../shared/types';
+import type { ChosenLines, CommitDetails, CommitSummary, FileChange, Hooks, Identity, LargeFiles, OperationRequest, RebaseItem, Ref, Remote, RepoState } from '../../shared/types';
 import { type PatchResult, readCommitPatch, readPatch } from '../git/filePatch';
 import { isObjectId, type Repository } from '../git/repository';
 import { mapLimit } from '../git/safePath';
@@ -30,7 +30,7 @@ import { type PastFacts, readPast } from '../git/pastFile';
 import { type FilesInTheWay, findFilesInTheWay, NOTHING_IN_THE_WAY } from './filesInTheWay';
 import { defaultFolder, type FolderFacts, folderNameProblem } from './planWorktrees';
 import { splitRemoteBranch } from './planning';
-import { firstRewritten } from './rebaseRange';
+import { firstRewritten, keepSameMessages } from './rebaseRange';
 import { type FolderChoice, setupContext, type SigningFacts } from './setupContext';
 import { type AlongFacts, readAlong } from './takeAlong';
 import { splitBySize, untrackedPaths } from '../undo/moment';
@@ -91,6 +91,8 @@ export interface PlanContext {
   splitLines: ReadonlyMap<string, PatchResult>;
   /** Whether a remote branch has any of the commits that get rewritten. */
   rewritesPublished: boolean;
+  /** Commits whose “new” message is the one they have. */
+  sameMessages?: ReadonlySet<string>;
   /** The recorded action to bring files back from. */
   recovery: { label: string; tree: string; files: FileChange[] } | null;
   /** Conflicted files that still have conflict markers in them. */
@@ -445,7 +447,8 @@ export async function buildContext(
       if (!head) break;
       const { items } = await repo.commits([head, ...(request.base ? [`^${request.base}`] : [])], MAX_REBASE + 1);
       context.range = items.reverse();
-      const first = firstRewritten(request.items, context.range);
+      context.sameMessages = await readSameMessages(repo, request.items, new Set(context.range.map((commit) => commit.oid)));
+      const first = firstRewritten(keepSameMessages(request.items, context.sameMessages), context.range);
       const oldest = context.range[first];
       context.rewritesPublished = oldest !== undefined && (await repo.isPublished(oldest.oid));
       break;
@@ -697,6 +700,13 @@ export function findRef(state: RepoState, kind: Ref['kind'], name: string): Ref 
 
 export function findMergeable(state: RepoState, name: string): Ref | null {
   return findRef(state, 'local', name) ?? findRef(state, 'remote', name);
+}
+
+/** Opening the message of a commit and closing it again must not build that commit anew. */
+async function readSameMessages(repo: Repository, items: readonly RebaseItem[], known: ReadonlySet<string>): Promise<Set<string>> {
+  const renamed = items.filter(({ action, commit, message }) => action === 'reword' && message?.trim() && known.has(commit));
+  const same = await mapLimit(renamed, 4, async ({ commit, message }) => (await repo.message(commit)).trim() === message!.trim());
+  return new Set(renamed.filter((_, index) => same[index]).map(({ commit }) => commit));
 }
 
 /** What a new branch starts from, when that has a name. A short name means a branch before a tag. */

@@ -1,12 +1,16 @@
-import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type KeyboardEvent, type MouseEvent as ReactMouseEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type GraphRow, layoutGraph } from '../../../src/shared/graph';
+import type { MenuTarget, ViewMenuAction } from '../../../src/shared/menu';
 import type { GraphTarget } from '../../../src/shared/protocol';
-import type { CommitSummary, LineRange, LogPage, Mode, Ref, RepoState, SearchKind } from '../../../src/shared/types';
+import type { CommitDetails, CommitSummary, LineRange, LogPage, Mode, Ref, RepoState, SearchKind, WebsiteInfo } from '../../../src/shared/types';
+import { BRANCH_ACTIONS, branchContext, branchFacts, namesOnRemote, TAG_ACTIONS, tagContext } from '../lib/branchActions';
+import { COMMIT_ACTIONS, type CommitData, commitContext, type CommitFacts } from '../lib/commitActions';
 import { fullDate, plural, shortVersion, splitPath, timeAgo } from '../lib/format';
 import { useEditCommits } from '../lib/editCommits';
-import { lineBetween, whyNotEditable } from '../lib/history';
+import { editableLine, historyOfHead, lineBetween, NOT_EDITABLE, whyNotEditable } from '../lib/history';
 import { useClient } from '../lib/host';
 import { useOperations } from '../lib/operations';
+import { useMenu } from '../lib/menu';
 import { laneColor } from '../lib/lanes';
 import { Avatar } from './Avatar';
 import { CommitPanel } from './CommitPanel';
@@ -203,6 +207,39 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
     [commits, repo.head.oid, selectedCommit],
   );
 
+  // For the menus of the rows: once for every history, and not for each row.
+  const headHistory = useMemo(() => historyOfHead(commits ?? [], repo.head.oid), [commits, repo.head.oid]);
+  const editableCommits = useMemo(() => {
+    const line = editableLine(commits ?? [], repo.head.oid, MAX_EDITABLE);
+    return { line, at: new Map(line.map((commit, index) => [commit.oid, index])) };
+  }, [commits, repo.head.oid]);
+  const factsOf = (commit: CommitSummary): CommitFacts => {
+    const editable = editableCommits.at.has(commit.oid);
+    // With only the main lines, a commit can be in the history through a line that isn’t listed.
+    const elsewhere = headHistory !== null && !filter.firstParent && indexByOid.has(commit.oid);
+    return {
+      repo,
+      oid: commit.oid,
+      parents: commit.parents.length,
+      inHead: editable || headHistory?.has(commit.oid) ? true : elsewhere ? false : null,
+      editable,
+      expert: mode === 'expert',
+      website: website?.available === true,
+    };
+  };
+
+  const onRemote = useMemo(() => namesOnRemote(repo), [repo]);
+  const branchOf = (ref: Ref) => branchFacts(repo, ref, { website, onRemote });
+  const labelContext = (ref: Ref) => JSON.stringify(ref.kind === 'tag' ? tagContext(ref) : branchContext(branchOf(ref)));
+  useGraphMenu({ repo, commits, listed, factsOf, editableCommits: editableCommits.line, branchOf, server: website?.name ?? null });
+  const menu = {
+    commit: (commit: CommitSummary) => JSON.stringify(commitContext(factsOf(commit))),
+    // With the keyboard, the menu opens for the list, which has the focus.
+    list: (commit: CommitSummary | undefined) =>
+      JSON.stringify({ gitplexRoot: repo.root, ...(commit ? commitContext(factsOf(commit)) : {}) }),
+    label: labelContext,
+  };
+
   const submit = (backwards: boolean) => {
     if (kind !== 'message') {
       if (search.trim()) void searchAll(kind, search.trim());
@@ -330,6 +367,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             noted={noted}
             selected={selectedCommit}
             matches={null}
+            menu={menu}
             onSelect={setSelected}
             onReachEnd={() => {}}
           />
@@ -345,6 +383,7 @@ export function Graph({ repo, mode }: { repo: RepoState; mode: Mode }) {
             noted={noted}
             selected={selectedCommit}
             matches={matchSet}
+            menu={menu}
             onSelect={setSelected}
             onReachEnd={() => page!.hasMore && commits.length === limit && setLimit(limit + PAGE)}
           />
@@ -414,6 +453,98 @@ function describeFound({ query: text, page, error }: Found): string {
   return hasMore ? `The newest ${commits.length} commits for “${query}”` : `${plural(commits.length, 'commit')} for “${query}”`;
 }
 
+interface RowMenu {
+  commit(commit: CommitSummary): string;
+  list(selected: CommitSummary | undefined): string;
+  label(ref: Ref): string;
+}
+
+const GONE = 'Right-click it again to see what you can do.';
+
+/** Runs what was chosen in the menu of a commit, or of a label in a row. */
+function useGraphMenu({
+  repo,
+  commits,
+  listed,
+  factsOf,
+  editableCommits,
+  branchOf,
+  server,
+}: {
+  repo: RepoState;
+  /** Those of the graph, and those that are shown. */
+  commits: CommitSummary[] | undefined;
+  listed: CommitSummary[] | undefined;
+  factsOf: (commit: CommitSummary) => CommitFacts;
+  editableCommits: CommitSummary[];
+  branchOf: (ref: Ref) => ReturnType<typeof branchFacts>;
+  server: WebsiteInfo['name'] | null;
+}) {
+  const client = useClient();
+  const { start, busy, report, explain } = useOperations();
+  // Something can have started while the details of a commit were read.
+  const running = useRef(busy);
+  running.current = busy;
+  const tools = { client, start, report };
+
+  const onCommit = async (chosen: ViewMenuAction, oid: string | undefined) => {
+    const action = COMMIT_ACTIONS.find((candidate) => `commit.${candidate.id}` === chosen);
+    if (!action || (busy && !action.whileBusy)) return;
+    const commit = listed?.find((candidate) => candidate.oid === oid) ?? commits?.find((candidate) => candidate.oid === oid);
+    if (!commit) return explain('That commit isn’t shown anymore.', GONE);
+    const at = editableCommits.findIndex((candidate) => candidate.oid === commit.oid);
+    let data: CommitData = {
+      ...factsOf(commit),
+      commit,
+      details: null,
+      line: at === -1 ? null : editableCommits.slice(0, at + 1),
+      sinceThen: null,
+      server,
+    };
+    const refuse = () => {
+      const why = commits && whyNotEditable(commits, repo.head.oid, commit.oid, MAX_EDITABLE);
+      if (['changeMessage', 'edit', 'split'].includes(action.id) && !data.editable && why) return explain(NOT_EDITABLE[why]);
+      if (action.id === 'split' && data.files === 0) return explain('This commit changes no files, so there’s nothing to split.');
+      explain('That isn’t possible for this commit anymore.', GONE);
+    };
+    if (!action.applies(data)) return refuse();
+    if (action.needsDetails) {
+      let details: CommitDetails;
+      try {
+        details = await client.request('getCommit', { oid: commit.oid });
+      } catch (error) {
+        return report(error);
+      }
+      if (running.current || document.querySelector('dialog[open]')) return;
+      data = { ...data, details, inHead: details.inHead, files: details.files.length };
+      if (!action.applies(data)) return refuse();
+    }
+    action.run(data, tools);
+  };
+
+  const onRef = (chosen: ViewMenuAction, name: string | undefined) => {
+    const ref = repo.refs.find((candidate) => candidate.fullName === name);
+    const [section, id] = chosen.split('.');
+    if (section === 'tag') {
+      const action = TAG_ACTIONS.find((candidate) => candidate.id === id);
+      if (!action || busy) return;
+      if (!ref) return explain('That tag isn’t there anymore.');
+      return action.run({ repo, tag: ref }, tools);
+    }
+    const action = BRANCH_ACTIONS.find((candidate) => candidate.id === id);
+    if (!action || (busy && !action.whileBusy)) return;
+    if (!ref) return explain('That branch isn’t there anymore.');
+    const facts = branchOf(ref);
+    if (!action.applies(facts)) return explain('That isn’t possible for this branch anymore.', GONE);
+    action.run(facts, tools);
+  };
+
+  useMenu((action, target: MenuTarget) => {
+    if (action.startsWith('commit.')) void onCommit(action, target.commit);
+    else onRef(action, target.ref);
+  });
+}
+
 function CommitList({
   label,
   commits,
@@ -424,6 +555,7 @@ function CommitList({
   noted,
   selected,
   matches,
+  menu,
   onSelect,
   onReachEnd,
 }: {
@@ -437,6 +569,8 @@ function CommitList({
   noted: ReadonlySet<string>;
   selected: string | null;
   matches: Set<string> | null;
+  /** What the menu of a right click is told. */
+  menu: RowMenu;
   onSelect: (oid: string) => void;
   onReachEnd: () => void;
 }) {
@@ -492,6 +626,19 @@ function CommitList({
     onSelect(commits[Math.min(commits.length - 1, Math.max(0, target))]!.oid);
   };
 
+  /** With the keyboard, the list has the focus, and the menu would open in the middle of it. */
+  const onContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
+    if (event.target !== event.currentTarget) return;
+    const row = selected && event.currentTarget.querySelector<HTMLElement>(`[id="commit-${selected}"]`);
+    const byMouse = event.button === 2 || event.ctrlKey;
+    if (!byMouse && !row) return;
+    // The empty part below the commits isn’t about any of them.
+    event.preventDefault();
+    if (byMouse || !row) return;
+    const { left, bottom } = (row.querySelector('.commit-subject') ?? row).getBoundingClientRect();
+    row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left, clientY: bottom }));
+  };
+
   return (
     <div
       ref={scroller}
@@ -499,8 +646,10 @@ function CommitList({
       role="listbox"
       aria-label={label}
       tabIndex={0}
+      data-vscode-context={menu.list(commits[selectedIndex])}
       aria-activedescendant={selected && selectedIndex >= first && selectedIndex < last ? `commit-${selected}` : undefined}
       onKeyDown={onKeyDown}
+      onContextMenu={onContextMenu}
       onScroll={(event) => {
         const { scrollTop, clientHeight, scrollHeight } = event.currentTarget;
         updateWindow(scrollTop, clientHeight);
@@ -523,6 +672,9 @@ function CommitList({
               className={`commit-row${rows ? '' : ' without-graph'}${matches && !matches.has(commit.oid) ? ' dimmed' : ''}`}
               style={{ top: index * ROW, height: ROW }}
               onClick={() => onSelect(commit.oid)}
+              // So that it’s clear what the menu is about.
+              onContextMenu={() => onSelect(commit.oid)}
+              data-vscode-context={menu.commit(commit)}
             >
               {rows && (
                 <Lanes row={rows[index]!} previous={rows[index - 1]} width={width} isHead={isHead} merge={commit.parents.length > 1} />
@@ -541,6 +693,7 @@ function CommitList({
                     kind={ref.kind}
                     current={ref.kind === 'local' && ref.name === repo.head.branch}
                     lane={lane}
+                    context={menu.label(ref)}
                   />
                 ))}
                 <span className="ellipsis">{commit.subject || '(no message)'}</span>
@@ -578,15 +731,18 @@ export function RefLabel({
   kind,
   current,
   lane,
+  context,
 }: {
   name: string;
   kind: Ref['kind'];
   current: boolean;
   lane: number;
+  /** For the menu of a right click, where the label has one. */
+  context?: string;
 }) {
   const icon = kind === 'tag' ? 'code:tag' : kind === 'remote' ? 'remote' : current ? 'code:check' : 'branch';
   return (
-    <span className={`ref ref-${current ? 'current' : kind}${name.length <= 8 ? ' ref-short' : ''}`} style={tone(lane)} title={name}>
+    <span className={`ref ref-${current ? 'current' : kind}${name.length <= 8 ? ' ref-short' : ''}`} style={tone(lane)} title={name} data-vscode-context={context}>
       <Icon name={icon} />
       {current && <span className="visually-hidden">Current branch: </span>}
       <span className="ref-name">{name}</span>

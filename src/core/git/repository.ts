@@ -435,6 +435,13 @@ export class Repository {
     return { ...summary, body: (fields[6] ?? '').trim(), files, published, inHead, signature };
   }
 
+  /** The whole message, as it was written. */
+  async message(oid: string): Promise<string> {
+    assertSafeRef(oid, 'commit');
+    const { stdout } = await this.read(['log', '-1', '--format=%B', oid, '--']);
+    return stdout.trimEnd();
+  }
+
   /** Files changed by a commit. Merges are compared with their first parent. */
   private async commitFiles(commit: CommitSummary): Promise<FileChange[]> {
     const range = commit.parents[0] ? [commit.parents[0], commit.oid] : ['--root', commit.oid];

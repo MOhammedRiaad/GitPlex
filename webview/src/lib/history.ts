@@ -54,3 +54,35 @@ export function whyNotEditable(commits: readonly CommitSummary[], head: string |
   }
   return 'too-far';
 }
+
+/**
+ * Every loaded commit that `head` has, through all parents. Null when `head` isn’t loaded. Git lists every
+ * commit before its parents, so with `head` loaded, a loaded commit that isn’t reached isn’t in its history.
+ */
+export function historyOfHead(commits: readonly CommitSummary[], head: string | null): Set<string> | null {
+  const byOid = new Map(commits.map((commit) => [commit.oid, commit]));
+  if (head === null || !byOid.has(head)) return null;
+  const reached = new Set([head]);
+  const waiting = [head];
+  while (waiting.length > 0) {
+    for (const parent of byOid.get(waiting.pop()!)?.parents ?? []) {
+      if (reached.has(parent)) continue;
+      reached.add(parent);
+      waiting.push(parent);
+    }
+  }
+  return reached;
+}
+
+/** The commits that can be edited, newest first: the latest `maxLength` from `head` without a merge. */
+export function editableLine(commits: readonly CommitSummary[], head: string | null, maxLength: number): CommitSummary[] {
+  const byOid = new Map(commits.map((commit) => [commit.oid, commit]));
+  const line: CommitSummary[] = [];
+  for (let next = head; next !== null && line.length < maxLength; ) {
+    const commit = byOid.get(next);
+    if (!commit || commit.parents.length > 1) break;
+    line.push(commit);
+    next = commit.parents[0] ?? null;
+  }
+  return line;
+}
