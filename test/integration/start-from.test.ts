@@ -86,6 +86,48 @@ it('refuses a branch that was deleted after the preview', async () => {
   expect(await local.git('branch', '--list', 'topic')).toBe('');
 });
 
+it('refuses to go on when the start moved after the preview', async () => {
+  const plan = await planned(create('refs/heads/other'));
+  const moved = await local.git('commit-tree', 'other^{tree}', '-p', 'other', '-m', 'Moved');
+  await local.git('update-ref', 'refs/heads/other', moved);
+  expect(await local.service.execute(create('refs/heads/other'), plan.fingerprint)).toMatchObject({ status: 'changed' });
+  expect(await local.git('branch', '--list', 'topic')).toBe('');
+});
+
+describe('names that Git looks up somewhere else first', () => {
+  /** On main, where Git ignores a file that the branch “hidden” has. */
+  beforeEach(async () => {
+    await local.commitFile('.gitignore', '.env\n');
+    await local.git('switch', '--quiet', '--create', 'hidden');
+    await local.write('.env', 'theirs\n');
+    await local.git('add', '--force', '.env');
+    await local.git('commit', '--quiet', '-m', 'Add a file that’s ignored');
+    await local.git('switch', '--quiet', 'main');
+    await local.write('.env', 'mine\n');
+  });
+
+  it.each(['heads/hidden', 'ORIG_HEAD', 'orig_head', 'HEAD', '@', 'stash', 'origin', 'BISECT_EXPECTED_REV', 'worktree/gitplex/1'])('starts at the tag %s, and keeps the ignored file', async (name) => {
+    const [start, hidden] = [await tip('main~1'), await tip('hidden')];
+    await local.git('update-ref', `refs/tags/${name}`, start);
+    for (const ref of ['ORIG_HEAD', 'refs/stash', 'refs/worktree/gitplex/1']) await local.git('update-ref', ref, hidden);
+    await local.write('.git/BISECT_EXPECTED_REV', `${hidden}\n`);
+    await local.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
+    // Asked too, because some of these only go wrong where upper and lower case are the same.
+    expect((await planned(create(`refs/tags/${name}`))).steps[0]!.args.at(-1)).toBe(`refs/tags/${name}`);
+    await local.performOk(create(`refs/tags/${name}`));
+    expect(await tip('refs/heads/topic')).toBe(start);
+    expect(await local.read('.env')).toBe('mine\n');
+  });
+
+  it('tells a branch from a tag that only differs in upper and lower case', async () => {
+    await local.git('branch', 'Release');
+    await local.git('tag', 'release', 'main~1');
+    expect((await planned(create('refs/heads/Release'))).steps[0]!.args.at(-1)).toBe('refs/heads/Release');
+    await local.performOk(create('refs/heads/Release'));
+    expect(await tip('refs/heads/topic')).toBe(await tip('main'));
+  });
+});
+
 it('keeps uncommitted changes that aren’t in the way', async () => {
   await local.write('new.txt', 'new\n');
   expect((await planned(create('refs/heads/other'))).steps).toHaveLength(1);

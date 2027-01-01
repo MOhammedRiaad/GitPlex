@@ -198,9 +198,27 @@ export function localNames(state: RepoState): string[] {
   return state.refs.filter((ref) => ref.kind === 'local').map((ref) => ref.name);
 }
 
-/** The short name, or the full one when another ref has the same short name or it starts with a dash. */
+/**
+ * Short names that Git looks up somewhere else first: files such as `.git/ORIG_HEAD`, folders such as
+ * `refs/heads`, and complete object IDs.
+ */
+const TAKEN =
+  /^(?:@|[a-z_]*HEAD|AUTO_MERGE|MERGE_AUTOSTASH|NOTES_MERGE_REF|NOTES_MERGE_PARTIAL|BISECT_EXPECTED_REV|stash|[0-9a-f]{40}|[0-9a-f]{64})$|^(?:refs|heads|tags|remotes|notes|stash|bisect|replace|rewritten|original|prefetch|worktree|worktrees|main-worktree)\//i;
+
+/**
+ * The short name, or the full one when Git could take the short one for something else. That’s more than a
+ * wrong start: `git switch --create` only notices after it has changed the files.
+ */
 export function refArgument(state: RepoState, ref: Ref): string {
-  const ambiguous = ref.name.startsWith('-') || state.refs.some((other) => other.name === ref.name && other.fullName !== ref.fullName);
+  // Windows and macOS find `refs/tags/release` for a branch named Release.
+  const name = ref.name.toLowerCase();
+  const ambiguous =
+    // A dash starts an option. A push takes a plus sign off, and overwrites the branch with the rest of the name.
+    /^[-+]/.test(name) ||
+    TAKEN.test(name) ||
+    state.refs.some((other) => other.name.toLowerCase() === name && other.fullName !== ref.fullName) ||
+    // The name of a remote stands for its main branch.
+    state.remotes.some((remote) => remote.toLowerCase() === name);
   return ambiguous ? ref.fullName : ref.name;
 }
 

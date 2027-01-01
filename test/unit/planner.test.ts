@@ -503,6 +503,22 @@ describe('where a new branch starts', () => {
     expect(plans('feature', state).steps[0]!.command).toBe('git switch --create x refs/heads/feature');
   });
 
+  it.each([
+    ...['HEAD', 'ORIG_HEAD', 'fetch_head', '@', 'stash', 'heads/x', 'Tags/x', 'remotes/origin/x', 'worktree/gitplex/1', 'prefetch/x', 'BISECT_EXPECTED_REV'],
+    ...['a'.repeat(40), 'A'.repeat(64), '-x', '+x', 'origin', 'ORIGIN', 'Feature'],
+  ])('uses the full name for a tag named %s, which Git could take for something else', (name) => {
+    const state = { refs: [...refs, tag(name)], remotes: ['origin'] };
+    expect(plans(`refs/tags/${name}`, state).steps[0]!.args.at(-1)).toBe(`refs/tags/${name}`);
+  });
+
+  it.each(['abc1234', 'a'.repeat(39), 'header', 'headless', 'stash2', 'my/heads/x', 'v1.0', 'x+y', 'originals'])('keeps the short name for a tag named %s', (name) => {
+    expect(plans(`refs/tags/${name}`, { refs: [...refs, tag(name)], remotes: ['origin'] }).steps[0]!.args.at(-1)).toBe(name);
+  });
+
+  it.each(['remotes/origin/main', 'worktree/gitplex/1', 'HEAD~1', ':/text', 'abc1234'])('refuses %s, which is no branch, tag or complete ID', (startPoint) => {
+    expect(refused(create(startPoint), context(elsewhere, { target: target() })).problem).toBe('The starting point wasn’t found.');
+  });
+
   it.each(['refs/heads/gone', 'refs/remotes/origin/gone', 'refs/tags/gone'])('refuses %s once it’s gone, even if Git would find something', (startPoint) => {
     expect(refused(create(startPoint), context(elsewhere, { target: target() })).problem).toBe('The starting point wasn’t found.');
   });

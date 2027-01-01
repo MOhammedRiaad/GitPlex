@@ -554,7 +554,7 @@ function planCreateBranch(
   const { startPoint } = request;
   const ref = startPoint ? findStart(state, startPoint) : null;
   // A branch or tag that was chosen and is gone must not turn into something else that Git finds by that name.
-  if (startPoint && (!target || (startPoint.startsWith('refs/') && !ref))) {
+  if (startPoint && (!target || (!ref && !isObjectId(startPoint)))) {
     return refuse('The starting point wasn’t found.', 'Choose where the branch starts.');
   }
   if (!state.head.oid) return refuse('Make your first commit before creating branches.');
@@ -574,6 +574,8 @@ function planCreateBranch(
         : step(['branch', ...noTrack, request.name, ...start], 'Creates the branch.'),
     ],
     ...orphanNotice(orphans, 'safe'),
+    // The steps only have the name of a branch or tag, which can move after the preview.
+    ...(target ? { seal: target.oid } : {}),
     undo: UNDO_YES,
     confirmLabel: 'Create branch',
     label: `Create branch ${request.name}`,

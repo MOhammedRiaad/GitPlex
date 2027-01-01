@@ -120,3 +120,16 @@ describe('deleting a branch on the remote', () => {
     expect(await local.plan({ type: 'deleteRemoteBranch', branch: 'origin/gone' })).toMatchObject({ ok: false });
   });
 });
+
+it('pushes a branch named +release, and doesn’t overwrite the one named release', async () => {
+  const { local, remote } = await TestRepo.withRemote();
+  await local.git('branch', 'release');
+  // Somebody else has pushed to it, and this computer doesn’t know.
+  const theirs = await remote.git('commit-tree', 'main^{tree}', '-p', 'main', '-m', 'Theirs');
+  await remote.git('update-ref', 'refs/heads/release', theirs);
+  await local.git('switch', '--quiet', '--create', '+release');
+  const mine = await local.commitFile('mine.txt', 'mine\n');
+  await local.performOk({ type: 'push', force: false });
+  expect(await remote.git('rev-parse', 'refs/heads/release')).toBe(theirs);
+  expect(await remote.git('rev-parse', 'refs/heads/+release')).toBe(mine);
+});

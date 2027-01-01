@@ -86,7 +86,7 @@ export const operationSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('createBranch'),
     name: text,
-    startPoint: revision.optional(),
+    startPoint: z.union([fullRef, oid]).optional(),
     checkout: z.boolean(),
   }),
   z.strictObject({ type: z.literal('switchBranch'), branch: revision }),
