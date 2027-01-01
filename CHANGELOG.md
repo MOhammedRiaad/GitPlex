@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.0](https://github.com/MOhammedRiaad/GitPlex/compare/v0.1.1...v0.2.0) (2027-01-01)
+
+### New
+
+* Choose where a new branch starts ([638d54e](https://github.com/MOhammedRiaad/GitPlex/commit/638d54e8f304ef951ef6318c9bc2a0fad6387292))
+* Reorder commits by dragging them, from a button above the graph ([56e3dff](https://github.com/MOhammedRiaad/GitPlex/commit/56e3dff5f1f9791252a43b144d6764504e0187b2))
+* Right-click commits, branches and tags to see what you can do ([6312e14](https://github.com/MOhammedRiaad/GitPlex/commit/6312e14eb6ac966be58951d03a8be0a32244c235))
+* Select several commits with Ctrl or Shift ([6bc650d](https://github.com/MOhammedRiaad/GitPlex/commit/6bc650d52e9d69098a60927a8c39db8022b66a88))
+* Show how many files have changes on the GitPlex icon ([7863f28](https://github.com/MOhammedRiaad/GitPlex/commit/7863f28646f7558ab21088faa831e003e9ab3b01))
+
+### Fixed
+
+* Combine, edit and select commits more reliably ([884773a](https://github.com/MOhammedRiaad/GitPlex/commit/884773a85bbac9cd60981f6743c2e9a6677b86b2))
+* Don't let a project change your previews or restore points ([04b49d1](https://github.com/MOhammedRiaad/GitPlex/commit/04b49d19f39e061e38dac3c9e1c6c53cc8ab5fb5))
+* Never take the name of a branch or tag for something else ([cd0df77](https://github.com/MOhammedRiaad/GitPlex/commit/cd0df77e3f42087bcec4389a55a2eb6191a0a31f))
+
 ## [0.1.1](https://github.com/MOhammedRiaad/GitPlex/compare/v0.1.0...v0.1.1) (2026-12-31)
 
 ### Fixed
